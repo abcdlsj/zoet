@@ -1,11 +1,19 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{State, WebviewWindow};
+use tauri::{Emitter, State, WebviewWindow};
+use url::Url;
 use zoet_player_core::{
-    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlayerController, VideoDimensions,
-    ViewportRect, WindowMode,
+    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlayerController, UpscaleManager,
+    UpscalePreset, UpscaleStatus, VideoDimensions, ViewportRect, WindowMode,
+};
+use zoet_plugin_runtime::{
+    is_url_permitted, self_signed_allowed, HttpProxyRequest, HttpProxyResponse, PluginCatalog,
+    PluginDescriptor, PluginHttpProxy, PluginStorage,
 };
 
 use crate::compositor::NativeCompositor;
@@ -16,6 +24,7 @@ use crate::window_geometry;
 /// deterministically without spawning a live OS window or `libmpv` instance.
 pub trait HostWindowBridge: Send + Sync {
     fn current_mode(&self) -> WindowMode;
+    fn viewport_physical_height(&self) -> Option<u32>;
     fn set_viewport(&self, mode: WindowMode, mini_rect: Option<ViewportRect>);
     fn set_window_controls_visible(&self, visible: bool);
     fn set_cursor_visible(&self, visible: bool);
@@ -38,6 +47,10 @@ impl TauriWindowBridge {
 impl HostWindowBridge for TauriWindowBridge {
     fn current_mode(&self) -> WindowMode {
         self.compositor.current_mode()
+    }
+
+    fn viewport_physical_height(&self) -> Option<u32> {
+        self.window.inner_size().ok().map(|s| s.height)
     }
 
     fn set_viewport(&self, mode: WindowMode, mini_rect: Option<ViewportRect>) {
@@ -73,10 +86,33 @@ impl HostWindowBridge for TauriWindowBridge {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginExternalSub {
+    pub title: String,
+    pub language: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPlayRequest {
+    pub url: String,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    pub title: Option<String>,
+    pub start_position: Option<f64>,
+    #[serde(default)]
+    pub external_subtitles: Vec<PluginExternalSub>,
+}
+
 /// Testable application command service decoupling IPC orchestration from Tauri macros.
 pub struct CommandCore {
     pub engine: Arc<dyn PlayerController>,
+    pub upscale: Arc<Mutex<UpscaleManager>>,
     pub startup_file: Option<String>,
+    pub startup_upscale: Option<UpscalePreset>,
+    pub startup_split_compare: bool,
 }
 
 impl CommandCore {
@@ -86,10 +122,68 @@ impl CommandCore {
         path: &str,
         options: Option<LoadOptions>,
     ) -> Result<(), String> {
+        // Default local/direct opens to strict TLS verification.
+        let _ = self.engine.set_tls_verify(true);
         host.set_viewport(WindowMode::Play, None);
         self.engine
             .load_file(path, options)
             .map_err(|e| e.to_string())
+    }
+
+    pub fn open_plugin_media(
+        &self,
+        host: &dyn HostWindowBridge,
+        catalog: &PluginCatalog,
+        storage: &PluginStorage,
+        plugin_id: &str,
+        req: PluginPlayRequest,
+    ) -> Result<(), String> {
+        let plugin = catalog
+            .get(plugin_id)
+            .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+        if !plugin.manifest.permissions.player {
+            return Err(format!("plugin '{plugin_id}' lacks 'player' permission"));
+        }
+
+        let parsed = Url::parse(&req.url).map_err(|e| format!("invalid media URL: {e}"))?;
+        if !is_url_permitted(&plugin.manifest.permissions, &parsed) {
+            return Err(format!(
+                "plugin '{plugin_id}' is not permitted to stream from {}",
+                parsed.host_str().unwrap_or("unknown")
+            ));
+        }
+
+        // Propagate user-approved self-signed TLS trust to libmpv per DESIGN.md §5.3 & §7.2.
+        let allow_self_signed =
+            self_signed_allowed(plugin_id, &plugin.manifest.permissions, storage, &parsed)
+                .map_err(|e| e.to_string())?;
+        let _ = self.engine.set_tls_verify(!allow_self_signed);
+
+        let headers: Vec<(String, String)> = req.headers.into_iter().collect();
+        host.set_viewport(WindowMode::Play, None);
+        self.engine
+            .load_file(
+                &req.url,
+                Some(LoadOptions {
+                    start_position: req.start_position,
+                    title: req.title,
+                    headers,
+                }),
+            )
+            .map_err(|e| e.to_string())?;
+
+        for sub in &req.external_subtitles {
+            if let Ok(sub_url) = Url::parse(&sub.url) {
+                if is_url_permitted(&plugin.manifest.permissions, &sub_url) {
+                    let _ = self.engine.add_external_sub(
+                        &sub.url,
+                        Some(&sub.title),
+                        Some(&sub.language),
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn stop_playback(&self, host: &dyn HostWindowBridge) -> Result<(), String> {
@@ -132,24 +226,108 @@ impl CommandCore {
         Ok(())
     }
 
-    /// Routes an engine `HudEvent` through host compositor side-effects and returns
-    /// `Some(event)` when it should be forwarded to the frontend `Channel`.
-    pub fn handle_engine_event(host: &dyn HostWindowBridge, event: HudEvent) -> Option<HudEvent> {
+    pub fn get_upscale_status(&self) -> UpscaleStatus {
+        self.upscale.lock().map(|m| m.status()).unwrap_or_default()
+    }
+
+    pub fn set_upscale_preset(&self, preset: UpscalePreset) -> Result<UpscaleStatus, String> {
+        let (status, shaders, deband) = self
+            .upscale
+            .lock()
+            .map_err(|_| "upscale state lock poisoned".to_string())?
+            .set_preset(preset);
+        self.apply_upscale_chain(&shaders, deband)?;
+        tracing::info!(
+            selected = ?status.selected_preset,
+            effective = ?status.effective_preset,
+            auto_bypassed = status.auto_bypassed,
+            shader_count = shaders.len(),
+            deband,
+            "applied GPU super-resolution preset"
+        );
+        Ok(status)
+    }
+
+    pub fn set_upscale_split_compare(&self, enabled: bool) -> Result<UpscaleStatus, String> {
+        let (status, shaders, deband) = self
+            .upscale
+            .lock()
+            .map_err(|_| "upscale state lock poisoned".to_string())?
+            .set_split_compare(enabled);
+        self.apply_upscale_chain(&shaders, deband)?;
+        Ok(status)
+    }
+
+    pub fn downgrade_upscale(&self) -> Result<UpscaleStatus, String> {
+        let next = self.get_upscale_status().selected_preset.lighter_fallback();
+        self.set_upscale_preset(next)
+    }
+
+    pub fn dismiss_upscale_overload(&self) -> UpscaleStatus {
+        self.upscale
+            .lock()
+            .map(|mut m| m.dismiss_overload())
+            .unwrap_or_default()
+    }
+
+    fn apply_upscale_chain(&self, shaders: &[String], deband: bool) -> Result<(), String> {
+        self.engine
+            .set_glsl_shaders(shaders)
+            .map_err(|e| e.to_string())?;
+        self.engine.set_deband(deband).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Routes an engine `HudEvent` through compositor & upscaling side-effects and returns
+    /// zero or more events to forward to the frontend `Channel`.
+    pub fn handle_engine_event(
+        engine: &dyn PlayerController,
+        upscale: &Mutex<UpscaleManager>,
+        host: &dyn HostWindowBridge,
+        event: HudEvent,
+    ) -> Vec<HudEvent> {
         match &event {
             HudEvent::NativeWindowReady { window_id } => {
                 tracing::info!(window_id = *window_id, "received libmpv window-id");
                 host.attach_mpv_window(*window_id);
-                return None;
+                return Vec::new();
             }
             HudEvent::VideoDimensionsChanged { dimensions } => {
+                let dims = *dimensions;
                 tracing::info!(
-                    width = dimensions.width,
-                    height = dimensions.height,
+                    width = dims.width,
+                    height = dims.height,
                     "resolved video display dimensions"
                 );
                 if host.current_mode() == WindowMode::Play {
-                    host.fit_window_to_video(*dimensions);
+                    host.fit_window_to_video(dims);
                 }
+                let mut out = vec![event];
+                if let Ok(mut mgr) = upscale.lock() {
+                    let vp_h = host.viewport_physical_height();
+                    let (status, shaders, deband) = mgr.update_geometry(Some(dims.height), vp_h);
+                    let _ = engine.set_glsl_shaders(&shaders);
+                    let _ = engine.set_deband(deband);
+                    out.push(HudEvent::UpscaleStatusChanged { status });
+                }
+                return out;
+            }
+            HudEvent::FrameDropSample {
+                delayed_frames,
+                fps,
+            } => {
+                if let Ok(mut mgr) = upscale.lock() {
+                    if let Some(status) =
+                        mgr.record_frame_drops(Instant::now(), *delayed_frames, *fps)
+                    {
+                        tracing::warn!(
+                            ?status.overload_alert,
+                            "GPU upscaling circuit breaker tripped"
+                        );
+                        return vec![HudEvent::UpscaleStatusChanged { status }];
+                    }
+                }
+                return Vec::new();
             }
             HudEvent::FileLoaded { .. } => {
                 tracing::info!("libmpv reported file-loaded");
@@ -163,13 +341,16 @@ impl CommandCore {
             }
             _ => {}
         }
-        Some(event)
+        vec![event]
     }
 }
 
 pub struct AppState {
     pub core: CommandCore,
     pub compositor: Arc<NativeCompositor>,
+    pub plugins: Arc<PluginCatalog>,
+    pub plugin_storage: Arc<PluginStorage>,
+    pub plugin_proxy: Arc<PluginHttpProxy>,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,6 +360,8 @@ pub struct PlatformInfo {
     pub arch: &'static str,
     pub libmpv_api: String,
     pub startup_file: Option<String>,
+    pub startup_upscale: Option<UpscalePreset>,
+    pub startup_split_compare: bool,
 }
 
 #[tauri::command]
@@ -193,11 +376,13 @@ pub async fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInf
         arch: std::env::consts::ARCH,
         libmpv_api: format!("{major}.{minor}"),
         startup_file: state.core.startup_file.clone(),
+        startup_upscale: state.core.startup_upscale,
+        startup_split_compare: state.core.startup_split_compare,
     })
 }
 
-/// Attaches the frontend Tauri `Channel` to receive throttled 12 Hz progress telemetry
-/// and immediate discrete playback state events directly from `player-core`.
+/// Attaches the frontend Tauri `Channel` to receive throttled 12 Hz progress telemetry,
+/// upscaling status updates, and discrete playback state transitions directly from `player-core`.
 #[tauri::command]
 pub async fn subscribe_player_events(
     window: WebviewWindow,
@@ -206,15 +391,28 @@ pub async fn subscribe_player_events(
 ) -> Result<PlaybackSnapshot, String> {
     tracing::info!("IPC subscribe_player_events attached");
     let bridge = Arc::new(TauriWindowBridge::new(
-        window,
+        window.clone(),
         Arc::clone(&state.compositor),
     ));
+    let engine = Arc::clone(&state.core.engine);
+    let upscale = Arc::clone(&state.core.upscale);
 
     state.core.engine.set_hud_sink(Arc::new(move |event| {
-        if let Some(forward) = CommandCore::handle_engine_event(bridge.as_ref(), event) {
+        for forward in
+            CommandCore::handle_engine_event(engine.as_ref(), &upscale, bridge.as_ref(), event)
+        {
             let _ = channel.send(forward);
         }
     }));
+
+    // Wire the 0.1 Hz plugin progress gateway (bypassed on pause, seek, eof) to Tauri events.
+    let win_for_plugin = window;
+    state
+        .core
+        .engine
+        .set_plugin_progress_sink(Arc::new(move |progress| {
+            let _ = win_for_plugin.emit("zoet://plugin-progress", progress);
+        }));
 
     Ok(state.core.engine.snapshot())
 }
@@ -403,10 +601,212 @@ pub async fn set_hud_chrome_visible(
     state.core.set_hud_chrome_visible(&bridge, visible)
 }
 
+// ---------- GPU Super-Resolution Commands ----------
+
+#[tauri::command]
+pub async fn get_upscale_status(state: State<'_, AppState>) -> Result<UpscaleStatus, String> {
+    Ok(state.core.get_upscale_status())
+}
+
+#[tauri::command]
+pub async fn set_upscale_preset(
+    state: State<'_, AppState>,
+    preset: UpscalePreset,
+) -> Result<UpscaleStatus, String> {
+    state.core.set_upscale_preset(preset)
+}
+
+#[tauri::command]
+pub async fn set_upscale_split_compare(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<UpscaleStatus, String> {
+    state.core.set_upscale_split_compare(enabled)
+}
+
+#[tauri::command]
+pub async fn downgrade_upscale(state: State<'_, AppState>) -> Result<UpscaleStatus, String> {
+    state.core.downgrade_upscale()
+}
+
+#[tauri::command]
+pub async fn dismiss_upscale_overload(state: State<'_, AppState>) -> Result<UpscaleStatus, String> {
+    Ok(state.core.dismiss_upscale_overload())
+}
+
+// ---------- Source-Agnostic Plugin Runtime Commands ----------
+
+#[tauri::command]
+pub async fn list_plugins(state: State<'_, AppState>) -> Result<Vec<PluginDescriptor>, String> {
+    Ok(state.plugins.list())
+}
+
+#[tauri::command]
+pub async fn plugin_http_fetch(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    request: HttpProxyRequest,
+) -> Result<HttpProxyResponse, String> {
+    let plugin = state
+        .plugins
+        .get(&plugin_id)
+        .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    state
+        .plugin_proxy
+        .fetch(
+            &plugin_id,
+            &plugin.manifest.permissions,
+            &state.plugin_storage,
+            request,
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_set_trusted_origin(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    origin: String,
+    trusted: bool,
+) -> Result<(), String> {
+    let plugin = state
+        .plugins
+        .get(&plugin_id)
+        .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    if !plugin.manifest.permissions.allow_self_signed_tls {
+        return Err(format!(
+            "plugin '{plugin_id}' did not declare 'allowSelfSignedTls' permission"
+        ));
+    }
+    state
+        .plugin_storage
+        .set_trusted_origin(&plugin_id, &origin, trusted)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_list_trusted_origins(
+    state: State<'_, AppState>,
+    plugin_id: String,
+) -> Result<Vec<String>, String> {
+    state
+        .plugin_storage
+        .list_trusted_origins(&plugin_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_storage_get(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+) -> Result<Option<Value>, String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .kv_get(&plugin_id, &key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_storage_set(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+    value: Value,
+) -> Result<(), String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .kv_set(&plugin_id, &key, &value)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_storage_delete(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+) -> Result<(), String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .kv_delete(&plugin_id, &key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_secret_get(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+) -> Result<Option<String>, String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .secret_get(&plugin_id, &key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_secret_set(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .secret_set(&plugin_id, &key, &value)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_secret_delete(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    key: String,
+) -> Result<(), String> {
+    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    state
+        .plugin_storage
+        .secret_delete(&plugin_id, &key)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn plugin_play_media(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    plugin_id: String,
+    request: PluginPlayRequest,
+) -> Result<(), String> {
+    let bridge = TauriWindowBridge::new(window, Arc::clone(&state.compositor));
+    state.core.open_plugin_media(
+        &bridge,
+        &state.plugins,
+        &state.plugin_storage,
+        &plugin_id,
+        request,
+    )
+}
+
+fn ensure_storage_permission(catalog: &PluginCatalog, plugin_id: &str) -> Result<(), String> {
+    let plugin = catalog
+        .get(plugin_id)
+        .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    if !plugin.manifest.permissions.storage {
+        return Err(format!("plugin '{plugin_id}' lacks 'storage' permission"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::path::PathBuf;
     use zoet_player_core::{HudEventSink, PlayerError, PluginProgressSink, Result as CoreResult};
 
     #[derive(Default)]
@@ -415,6 +815,9 @@ mod tests {
         loaded: Mutex<Vec<String>>,
         stopped_count: Mutex<usize>,
         fail_load: Mutex<bool>,
+        shaders_applied: Mutex<Vec<Vec<String>>>,
+        deband_applied: Mutex<Vec<bool>>,
+        tls_verify_applied: Mutex<Vec<bool>>,
     }
 
     impl PlayerController for FakePlayer {
@@ -499,13 +902,19 @@ mod tests {
         fn cycle_audio_track(&self, _forward: bool) -> CoreResult<()> {
             Ok(())
         }
-        fn set_glsl_shaders(&self, _shader_paths: &[String]) -> CoreResult<()> {
+        fn set_glsl_shaders(&self, shader_paths: &[String]) -> CoreResult<()> {
+            self.shaders_applied
+                .lock()
+                .unwrap()
+                .push(shader_paths.to_vec());
             Ok(())
         }
-        fn set_deband(&self, _enabled: bool) -> CoreResult<()> {
+        fn set_deband(&self, enabled: bool) -> CoreResult<()> {
+            self.deband_applied.lock().unwrap().push(enabled);
             Ok(())
         }
-        fn set_tls_verify(&self, _verify: bool) -> CoreResult<()> {
+        fn set_tls_verify(&self, verify: bool) -> CoreResult<()> {
+            self.tls_verify_applied.lock().unwrap().push(verify);
             Ok(())
         }
         fn shutdown(&self) {}
@@ -514,6 +923,7 @@ mod tests {
     #[derive(Default)]
     struct FakeWindowBridge {
         mode: Mutex<WindowMode>,
+        viewport_height: Mutex<Option<u32>>,
         mini_rect: Mutex<Option<ViewportRect>>,
         controls_visible: Mutex<bool>,
         cursor_visible: Mutex<bool>,
@@ -525,6 +935,9 @@ mod tests {
     impl HostWindowBridge for FakeWindowBridge {
         fn current_mode(&self) -> WindowMode {
             *self.mode.lock().unwrap()
+        }
+        fn viewport_physical_height(&self) -> Option<u32> {
+            *self.viewport_height.lock().unwrap()
         }
         fn set_viewport(&self, mode: WindowMode, mini_rect: Option<ViewportRect>) {
             *self.mode.lock().unwrap() = mode;
@@ -553,13 +966,21 @@ mod tests {
         }
     }
 
+    fn make_core(player: Arc<FakePlayer>) -> CommandCore {
+        let shader_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/shaders");
+        CommandCore {
+            engine: player,
+            upscale: Arc::new(Mutex::new(UpscaleManager::new(shader_dir))),
+            startup_file: None,
+            startup_upscale: None,
+            startup_split_compare: false,
+        }
+    }
+
     #[test]
     fn open_and_stop_media_coordinate_viewport_chrome_and_player_lifecycle() {
         let player = Arc::new(FakePlayer::default());
-        let core = CommandCore {
-            engine: player.clone(),
-            startup_file: None,
-        };
+        let core = make_core(player.clone());
         let host = FakeWindowBridge::default();
 
         core.open_media(&host, "/videos/clip.mkv", None).unwrap();
@@ -582,10 +1003,7 @@ mod tests {
     #[test]
     fn mini_player_switch_preserves_playback_and_suppresses_auto_aspect_resize() {
         let player = Arc::new(FakePlayer::default());
-        let core = CommandCore {
-            engine: player.clone(),
-            startup_file: None,
-        };
+        let core = make_core(player.clone());
         let host = FakeWindowBridge::default();
         let rect = ViewportRect {
             x: 900.0,
@@ -601,21 +1019,23 @@ mod tests {
         assert!(*host.controls_visible.lock().unwrap());
         assert_eq!(*player.stopped_count.lock().unwrap(), 0);
 
-        // Video dimensions arriving while in MiniPlayer must not resize the main window.
         let dims = VideoDimensions {
             width: 1920,
             height: 1080,
         };
         let forwarded = CommandCore::handle_engine_event(
+            player.as_ref(),
+            &core.upscale,
             &host,
             HudEvent::VideoDimensionsChanged { dimensions: dims },
         );
-        assert!(forwarded.is_some());
+        assert!(!forwarded.is_empty());
         assert!(host.fitted_dims.lock().unwrap().is_empty());
 
-        // Returning to Play Mode enables automatic aspect-ratio window fit.
         core.set_window_mode(&host, WindowMode::Play, None).unwrap();
         CommandCore::handle_engine_event(
+            player.as_ref(),
+            &core.upscale,
             &host,
             HudEvent::VideoDimensionsChanged { dimensions: dims },
         );
@@ -624,12 +1044,16 @@ mod tests {
 
     #[test]
     fn native_window_ready_attaches_compositor_and_is_not_forwarded_to_js() {
+        let player = Arc::new(FakePlayer::default());
+        let core = make_core(player.clone());
         let host = FakeWindowBridge::default();
         let forwarded = CommandCore::handle_engine_event(
+            player.as_ref(),
+            &core.upscale,
             &host,
             HudEvent::NativeWindowReady { window_id: 999_001 },
         );
-        assert!(forwarded.is_none());
+        assert!(forwarded.is_empty());
         assert_eq!(
             host.attached_mpv_windows.lock().unwrap().as_slice(),
             &[999_001]
@@ -637,15 +1061,59 @@ mod tests {
     }
 
     #[test]
+    fn upscale_presets_apply_shaders_deband_and_auto_bypass_for_native_4k() {
+        let player = Arc::new(FakePlayer::default());
+        let core = make_core(player.clone());
+        let host = FakeWindowBridge::default();
+        *host.viewport_height.lock().unwrap() = Some(2160);
+
+        let st = core
+            .set_upscale_preset(UpscalePreset::AnimeDenoise)
+            .unwrap();
+        assert_eq!(st.effective_preset, UpscalePreset::AnimeDenoise);
+        assert!(!player
+            .shaders_applied
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .is_empty());
+        assert!(*player.deband_applied.lock().unwrap().last().unwrap());
+
+        // Native 4K video automatically bypasses upscaling shaders while remembering selection.
+        let events = CommandCore::handle_engine_event(
+            player.as_ref(),
+            &core.upscale,
+            &host,
+            HudEvent::VideoDimensionsChanged {
+                dimensions: VideoDimensions {
+                    width: 3840,
+                    height: 2160,
+                },
+            },
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            HudEvent::UpscaleStatusChanged { status }
+                if status.auto_bypassed
+                    && status.selected_preset == UpscalePreset::AnimeDenoise
+                    && status.effective_preset == UpscalePreset::Off
+        )));
+        assert!(player
+            .shaders_applied
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
     fn scale_window_and_error_propagation_behave_safely() {
         let player = Arc::new(FakePlayer::default());
-        let core = CommandCore {
-            engine: player.clone(),
-            startup_file: None,
-        };
+        let core = make_core(player.clone());
         let host = FakeWindowBridge::default();
 
-        // No-op when dimensions have not resolved yet.
         core.scale_window_to_video(&host, 2.0).unwrap();
         assert!(host.scaled_calls.lock().unwrap().is_empty());
 

@@ -22,6 +22,7 @@ tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url = "2"
 zoet-ai-pipeline = { path = "../../../crates/ai-pipeline" }
 zoet-os-integration = { path = "../../../crates/os-integration" }
 zoet-plugin-runtime = { path = "../../../crates/plugin-runtime" }

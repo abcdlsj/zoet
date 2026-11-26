@@ -3,15 +3,115 @@ mod compositor;
 mod window_geometry;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tauri::{Manager, WindowEvent};
-use tracing::info;
+use tauri::http::{header, Response, StatusCode};
+use tauri::{Emitter, Manager, WindowEvent};
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
-use zoet_player_core::{PlayerConfig, PlayerController, PlayerEngine};
+use zoet_player_core::{
+    PlayerConfig, PlayerController, PlayerEngine, UpscaleManager, UpscalePreset,
+};
+use zoet_plugin_runtime::{PluginCatalog, PluginHttpProxy, PluginStorage};
 
 use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
+
+const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn parse_cli_args() -> (Option<String>, Option<UpscalePreset>, bool) {
+    let mut startup_file = None;
+    let mut startup_upscale = None;
+    let mut startup_split_compare = false;
+
+    for arg in std::env::args().skip(1) {
+        if let Some(val) = arg.strip_prefix("--upscale=") {
+            startup_upscale = match val.to_ascii_lowercase().as_str() {
+                "off" => Some(UpscalePreset::Off),
+                "animeclean" | "anime-clean" | "artcnn" => Some(UpscalePreset::AnimeClean),
+                "animedenoise" | "anime-denoise" | "anime4k" => Some(UpscalePreset::AnimeDenoise),
+                "cinemasharp" | "cinema-sharp" | "fsrcnnx" => Some(UpscalePreset::CinemaSharp),
+                _ => None,
+            };
+        } else if arg == "--split-compare" {
+            startup_split_compare = true;
+        } else if !arg.starts_with('-') && PathBuf::from(&arg).exists() && startup_file.is_none() {
+            startup_file = Some(arg);
+        }
+    }
+
+    (startup_file, startup_upscale, startup_split_compare)
+}
+
+fn resolve_shader_dir(app: &tauri::App) -> PathBuf {
+    if let Ok(env_dir) = std::env::var("ZOET_SHADERS_DIR") {
+        let p = PathBuf::from(env_dir);
+        if p.is_dir() {
+            return p;
+        }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let bundled = res_dir.join("assets").join("shaders");
+        if bundled.is_dir() {
+            return bundled;
+        }
+    }
+    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/shaders");
+    if workspace.is_dir() {
+        return workspace;
+    }
+    PathBuf::from("assets/shaders")
+}
+
+fn resolve_plugin_dirs(app: &tauri::App) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(custom) = std::env::var("ZOET_PLUGINS_DIR") {
+        for part in std::env::split_paths(&custom) {
+            if part.is_dir() {
+                dirs.push(part);
+            }
+        }
+    }
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let user_plugins = data_dir.join("plugins");
+        let _ = std::fs::create_dir_all(&user_plugins);
+        dirs.push(user_plugins);
+    }
+    // Workspace plugins folder for local development and official reference plugins.
+    let workspace_plugins = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins");
+    if workspace_plugins.is_dir() {
+        dirs.push(workspace_plugins);
+    }
+    dirs
+}
+
+fn resolve_plugin_db_path(app: &tauri::App) -> PathBuf {
+    if let Ok(custom) = std::env::var("ZOET_PLUGIN_DB") {
+        return PathBuf::from(custom);
+    }
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("zoet"))
+        .join("zoet-plugins.db")
+}
+
+fn parse_plugin_uri(uri: &tauri::http::Uri) -> Option<(String, String)> {
+    // Handles both `plugin://<id>/<path>` (macOS/Linux) and `http://plugin.localhost/<id>/<path>`.
+    let host = uri.host().unwrap_or_default();
+    let path = uri.path();
+    if !host.is_empty() && host != "plugin.localhost" {
+        return Some((host.to_string(), path.to_string()));
+    }
+    let trimmed = path.trim_start_matches('/');
+    let mut parts = trimmed.splitn(2, '/');
+    let id = parts.next()?.to_string();
+    let rel = parts.next().unwrap_or("").to_string();
+    if id.is_empty() {
+        None
+    } else {
+        Some((id, rel))
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -21,50 +121,126 @@ pub fn run() {
         )
         .try_init();
 
-    // Support opening a local media file directly via CLI argument (e.g. `zoet movie.mkv`).
-    let startup_file = std::env::args()
-        .skip(1)
-        .find(|arg| !arg.starts_with('-') && PathBuf::from(arg).exists());
+    let (startup_file, startup_upscale, startup_split_compare) = parse_cli_args();
+
+    // Shared plugin catalog populated during `setup()` and served by the `plugin://` scheme.
+    let shared_catalog: Arc<Mutex<Option<Arc<PluginCatalog>>>> = Arc::new(Mutex::new(None));
+    let catalog_for_proto = Arc::clone(&shared_catalog);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol("plugin", move |_ctx, request| {
+            let guard = catalog_for_proto.lock().ok();
+            let Some(catalog) = guard.as_ref().and_then(|g| g.as_ref()) else {
+                return Response::builder()
+                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                    .body(Vec::new())
+                    .unwrap();
+            };
+
+            let Some((plugin_id, rel_path)) = parse_plugin_uri(request.uri()) else {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(b"Invalid plugin URI".to_vec())
+                    .unwrap();
+            };
+
+            match catalog.read_asset(&plugin_id, &rel_path) {
+                Ok((bytes, mime)) => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, mime)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header(
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'self' plugin: data: blob:; style-src 'self' 'unsafe-inline' plugin:; script-src 'self' 'unsafe-inline' plugin:; img-src 'self' plugin: data: blob: http: https:;",
+                    )
+                    .body(bytes)
+                    .unwrap(),
+                Err(err) => {
+                    warn!(plugin_id = %plugin_id, path = %rel_path, error = %err, "plugin:// asset rejected");
+                    Response::builder()
+                        .status(StatusCode::NOT_FOUND)
+                        .body(err.to_string().into_bytes())
+                        .unwrap()
+                }
+            }
+        })
         .setup(move |app| {
             let window = app
                 .get_webview_window("main")
                 .ok_or_else(|| "missing main webview window".to_string())?;
 
+            let shader_dir = resolve_shader_dir(app);
+            let plugin_dirs = resolve_plugin_dirs(app);
+            let plugin_db = resolve_plugin_db_path(app);
+
+            let plugins = Arc::new(PluginCatalog::load_from_dirs(&plugin_dirs, HOST_VERSION));
+            if let Ok(mut guard) = shared_catalog.lock() {
+                *guard = Some(Arc::clone(&plugins));
+            }
+            let plugin_storage =
+                Arc::new(PluginStorage::open(&plugin_db).map_err(|e| e.to_string())?);
+            let plugin_proxy = Arc::new(PluginHttpProxy::new().map_err(|e| e.to_string())?);
+
+            info!(
+                shader_dir = %shader_dir.display(),
+                plugin_count = plugins.list().len(),
+                "loaded Zoet shaders and plugin catalog"
+            );
+
             let compositor = Arc::new(NativeCompositor::attach(&window)?);
             let config = PlayerConfig::new(compositor.wid());
             let engine: Arc<dyn PlayerController> =
                 Arc::new(PlayerEngine::new(config).map_err(|e| e.to_string())?);
+            let upscale = Arc::new(Mutex::new(UpscaleManager::new(shader_dir)));
 
             info!(
                 wid = compositor.wid(),
                 "initialized Zoet desktop host and libmpv engine"
             );
 
-            // Synchronize native video surface geometry on window resize, move, or DPI change.
+            let core = CommandCore {
+                engine: Arc::clone(&engine),
+                upscale: Arc::clone(&upscale),
+                startup_file,
+                startup_upscale,
+                startup_split_compare,
+            };
+
+            // Synchronize native video surface geometry & upscaling auto-bypass on resize/DPI changes.
             let comp_for_events = Arc::clone(&compositor);
             let win_for_events = window.clone();
-            let engine_for_close = Arc::clone(&engine);
+            let engine_for_events = Arc::clone(&engine);
+            let upscale_for_events = Arc::clone(&upscale);
             window.on_window_event(move |event| match event {
-                WindowEvent::Resized(_)
-                | WindowEvent::Moved(_)
-                | WindowEvent::ScaleFactorChanged { .. } => {
+                WindowEvent::Resized(size) => {
+                    comp_for_events.sync_bounds(&win_for_events);
+                    if let Ok(mut mgr) = upscale_for_events.lock() {
+                        let prev = mgr.status().effective_preset;
+                        let (status, shaders, deband) =
+                            mgr.update_geometry(None, Some(size.height));
+                        if status.effective_preset != prev {
+                            let _ = engine_for_events.set_glsl_shaders(&shaders);
+                            let _ = engine_for_events.set_deband(deband);
+                            let _ = win_for_events.emit("zoet://upscale-status", status);
+                        }
+                    }
+                }
+                WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     comp_for_events.sync_bounds(&win_for_events);
                 }
                 WindowEvent::Destroyed => {
-                    engine_for_close.shutdown();
+                    engine_for_events.shutdown();
                 }
                 _ => {}
             });
 
             app.manage(AppState {
-                core: CommandCore {
-                    engine,
-                    startup_file,
-                },
+                core,
                 compositor,
+                plugins,
+                plugin_storage,
+                plugin_proxy,
             });
             Ok(())
         })
@@ -92,6 +268,22 @@ pub fn run() {
             commands::set_window_mode,
             commands::scale_window_to_video,
             commands::set_hud_chrome_visible,
+            commands::get_upscale_status,
+            commands::set_upscale_preset,
+            commands::set_upscale_split_compare,
+            commands::downgrade_upscale,
+            commands::dismiss_upscale_overload,
+            commands::list_plugins,
+            commands::plugin_http_fetch,
+            commands::plugin_set_trusted_origin,
+            commands::plugin_list_trusted_origins,
+            commands::plugin_storage_get,
+            commands::plugin_storage_set,
+            commands::plugin_storage_delete,
+            commands::plugin_secret_get,
+            commands::plugin_secret_set,
+            commands::plugin_secret_delete,
+            commands::plugin_play_media,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zoet desktop application");
