@@ -68,6 +68,7 @@ export function MediaCard(props: MediaCardProps) {
   };
 
   const progressPct = () => {
+    if (!isPlayable()) return 0;
     if (props.item.playedPercentage > 0 && props.item.playedPercentage < 100) {
       return Math.max(2, Math.min(100, props.item.playedPercentage));
     }

@@ -75,7 +75,32 @@ function makeArtworkSvg(item, imageType) {
 </svg>`;
   }
 
-  if (imageType === "Backdrop" || imageType === "Thumb" || item.Type === "Episode") {
+  if (imageType === "Backdrop") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${c1}"/>
+      <stop offset="100%" stop-color="${c2}"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="78%" cy="32%" r="54%">
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="25%" cy="82%" r="48%">
+      <stop offset="0%" stop-color="${c1}" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="${c2}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect width="1280" height="720" fill="url(#glow1)"/>
+  <rect width="1280" height="720" fill="url(#glow2)"/>
+  <circle cx="980" cy="230" r="240" fill="none" stroke="${accent}" stroke-opacity="0.16" stroke-width="1.5"/>
+  <circle cx="980" cy="230" r="150" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+  <path d="M0 590 Q 420 510 880 575 T 1280 520 L 1280 720 L 0 720 Z" fill="#000000" fill-opacity="0.18"/>
+</svg>`;
+  }
+
+  if (imageType === "Thumb" || item.Type === "Episode") {
     const lines = wrapTitle(title, 26);
     return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
   <defs>
@@ -600,7 +625,7 @@ export async function startMockEmbyServer({
     }
 
     clean.UserData = {
-      PlaybackPositionTicks: raw.Type === "Series" ? (state.positions.get("ep-1") ?? 0) : pos,
+      PlaybackPositionTicks: raw.Type === "Series" ? 0 : pos,
       Played: isPlayed,
       IsFavorite: isFav,
       ...(unplayedItemCount != null ? { UnplayedItemCount: unplayedItemCount } : {}),

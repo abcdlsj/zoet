@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { EmbyApiClient } from "../api/client.ts";
 import type { MediaItem } from "../api/types.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
@@ -79,6 +79,9 @@ export function SearchView(props: SearchViewProps) {
     return () => clearTimeout(timer);
   });
 
+  const posterResults = createMemo(() => results().filter((item) => item.type !== "Episode"));
+  const episodeResults = createMemo(() => results().filter((item) => item.type === "Episode"));
+
   return (
     <div class="view-stage search-stage">
       <div class="library-header">
@@ -138,21 +141,51 @@ export function SearchView(props: SearchViewProps) {
             </div>
           }
         >
-          <div class="poster-grid">
-            <For each={results()}>
-              {(item) => (
-                <MediaCard
-                  item={item}
-                  variant="poster"
-                  onOpen={props.onOpenItem}
-                  onQuickPlay={props.onQuickPlay}
-                  proxyCache={props.proxyCache}
-                  proxyHeaders={props.proxyHeaders}
-                  useProxy={props.useProxy}
-                />
-              )}
-            </For>
-          </div>
+          <Show when={posterResults().length > 0}>
+            <div class="search-section">
+              <Show when={episodeResults().length > 0}>
+                <h2 class="section-title">Titles &amp; Collections</h2>
+              </Show>
+              <div class="poster-grid">
+                <For each={posterResults()}>
+                  {(item) => (
+                    <MediaCard
+                      item={item}
+                      variant="poster"
+                      onOpen={props.onOpenItem}
+                      onQuickPlay={props.onQuickPlay}
+                      proxyCache={props.proxyCache}
+                      proxyHeaders={props.proxyHeaders}
+                      useProxy={props.useProxy}
+                    />
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+
+          <Show when={episodeResults().length > 0}>
+            <div class="search-section">
+              <Show when={posterResults().length > 0}>
+                <h2 class="section-title">Episodes</h2>
+              </Show>
+              <div class="landscape-grid">
+                <For each={episodeResults()}>
+                  {(item) => (
+                    <MediaCard
+                      item={item}
+                      variant="landscape"
+                      onOpen={props.onOpenItem}
+                      onQuickPlay={props.onQuickPlay}
+                      proxyCache={props.proxyCache}
+                      proxyHeaders={props.proxyHeaders}
+                      useProxy={props.useProxy}
+                    />
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
         </Show>
       </Show>
     </div>

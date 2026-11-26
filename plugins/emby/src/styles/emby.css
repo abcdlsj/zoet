@@ -282,9 +282,18 @@ body,
 }
 
 .select-input {
-  padding: 6px 10px;
+  padding: 6px 26px 6px 10px;
   font-size: 12.5px;
   cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--zoet-text-secondary) 50%),
+    linear-gradient(135deg, var(--zoet-text-secondary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 13px) 50%,
+    calc(100% - 8px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
 }
 
 .segmented {
@@ -1223,6 +1232,18 @@ body,
   gap: 16px;
 }
 
+.landscape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 16px;
+}
+
+.search-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .pagination-bar {
   display: flex;
   align-items: center;
@@ -1414,10 +1435,19 @@ body,
 
 .hero-select {
   height: 36px;
-  padding: 0 10px;
+  padding: 0 28px 0 12px;
   border-radius: var(--zoet-radius-btn);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(20, 20, 24, 0.65);
+  background-color: rgba(20, 20, 24, 0.65);
+  background-image: linear-gradient(45deg, transparent 50%, rgba(245, 245, 247, 0.78) 50%),
+    linear-gradient(135deg, rgba(245, 245, 247, 0.78) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  appearance: none;
+  -webkit-appearance: none;
   color: #f5f5f7;
   font-family: inherit;
   font-size: 12.5px;
