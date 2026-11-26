@@ -7,13 +7,14 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 
+use crate::controller::{HudEventSink, PlayerController, PluginProgressSink};
 use crate::error::{PlayerError, Result};
+use crate::events::{DispatchBatch, EventProcessor, MpvCoreEvent, MpvPropertyUpdate};
 use crate::ffi;
 use crate::surface::baseline_mpv_options;
-use crate::throttle::ProgressThrottle;
 use crate::types::{
-    EndFileReason, HudEvent, LoadOptions, MediaTrack, PlaybackSnapshot, PlaybackState,
-    PlayerConfig, PluginProgressSnapshot, TrackType, VideoDimensions,
+    EndFileReason, LoadOptions, MediaTrack, PlaybackSnapshot, PlaybackState, PlayerConfig,
+    TrackType,
 };
 
 // Reply userdata identifiers for observed libmpv properties.
@@ -36,9 +37,8 @@ const PROP_TRACK_LIST: u64 = 16;
 const PROP_AID: u64 = 17;
 const PROP_SID: u64 = 18;
 const PROP_WINDOW_ID: u64 = 19;
-
-pub type HudEventSink = Arc<dyn Fn(HudEvent) + Send + Sync + 'static>;
-pub type PluginProgressSink = Arc<dyn Fn(PluginProgressSnapshot) + Send + Sync + 'static>;
+const PROP_VO_DELAYED_FRAMES: u64 = 20;
+const PROP_ESTIMATED_FPS: u64 = 21;
 
 /// Thread-safe wrapper around raw `mpv_handle`.
 ///
@@ -64,7 +64,7 @@ impl MpvHandle {
 /// - Never blocks the OS UI main thread; all interactive commands use async libmpv APIs.
 /// - Dedicated event thread blocks on `mpv_wait_event` and wakes via `mpv_wakeup` (zero polling).
 /// - High-frequency telemetry (`time-pos`, `demuxer-cache-time`) is throttled to ~12 Hz for HUD
-///   and 0.1 Hz for future plugins (bypassing throttle on pause, seek, and EOF).
+///   and 0.1 Hz for plugins (bypassing throttle on pause, seek, and EOF).
 pub struct PlayerEngine {
     handle: Arc<MpvHandle>,
     snapshot: Arc<RwLock<PlaybackSnapshot>>,
@@ -89,7 +89,6 @@ impl PlayerEngine {
 
         let handle = Arc::new(MpvHandle { raw });
 
-        // Apply baseline options before `mpv_initialize`.
         if let Err(err) = configure_mpv(&handle, &config) {
             unsafe { ffi::mpv_terminate_destroy(handle.as_ptr()) };
             return Err(err);
@@ -102,7 +101,6 @@ impl PlayerEngine {
             return Err(err);
         }
 
-        // Request warning-level libmpv logs for diagnostics without leaking media content.
         let warn_level = CString::new("warn").expect("static string has no NUL");
         unsafe {
             ffi::mpv_request_log_messages(handle.as_ptr(), warn_level.as_ptr());
@@ -155,27 +153,22 @@ impl PlayerEngine {
         })
     }
 
-    /// Registers or replaces the HUD telemetry sink (wired to Tauri `Channel` in the host).
     pub fn set_hud_sink(&self, sink: HudEventSink) {
         if let Ok(mut guard) = self.hud_sink.write() {
             *guard = Some(sink);
         }
     }
 
-    /// Registers the Phase 2 plugin progress callback sink (0.1 Hz steady state,
-    /// bypassed on pause, seek, and EOF).
     pub fn set_plugin_progress_sink(&self, sink: PluginProgressSink) {
         if let Ok(mut guard) = self.plugin_sink.write() {
             *guard = Some(sink);
         }
     }
 
-    /// Returns a cloned snapshot of current player state without touching libmpv.
     pub fn snapshot(&self) -> PlaybackSnapshot {
         self.snapshot.read().map(|g| g.clone()).unwrap_or_default()
     }
 
-    /// Loads a local file path or media URL into the single persistent libmpv instance.
     pub fn load_file(&self, path_or_url: &str, options: Option<LoadOptions>) -> Result<()> {
         self.ensure_alive()?;
         if path_or_url.trim().is_empty() {
@@ -184,7 +177,6 @@ impl PlayerEngine {
 
         let opts = options.unwrap_or_default();
 
-        // Reset/apply optional per-session HTTP headers (Phase 2 plugin contract).
         if !opts.headers.is_empty() {
             let header_csv = opts
                 .headers
@@ -193,16 +185,18 @@ impl PlayerEngine {
                 .collect::<Vec<_>>()
                 .join(",");
             self.set_property_string_async("http-header-fields", &header_csv)?;
+        } else {
+            // Clear stale headers from a previous network session so local or subsequent
+            // streams never leak credentials across origins.
+            let _ = self.set_property_string_async("http-header-fields", "");
         }
 
-        // Apply optional start position (for resume playback).
         let start_val = match opts.start_position {
             Some(pos) if pos > 0.0 => format!("{pos:.3}"),
             _ => "none".to_string(),
         };
         self.set_property_string_async("start", &start_val)?;
 
-        // Update optimistic snapshot state before async load finishes.
         if let Ok(mut snap) = self.snapshot.write() {
             snap.state = PlaybackState::Loading;
             snap.path = Some(path_or_url.to_string());
@@ -212,13 +206,11 @@ impl PlayerEngine {
             snap.eof_reached = false;
             snap.dimensions = None;
         }
-        // Unpause so loading a new file after EOF/pause starts playback immediately.
         let _ = self.set_flag_async("pause", false);
 
         self.command_async(&["loadfile", path_or_url, "replace"])
     }
 
-    /// Stops current playback and returns libmpv to idle without destroying the instance.
     pub fn stop(&self) -> Result<()> {
         self.ensure_alive()?;
         self.command_async(&["stop"])
@@ -232,7 +224,6 @@ impl PlayerEngine {
     pub fn toggle_pause(&self) -> Result<()> {
         self.ensure_alive()?;
         let snap = self.snapshot();
-        // If playback hit EOF with keep-open=yes, pressing play restarts from 0.
         if snap.eof_reached && snap.paused {
             let _ = self.seek_absolute(0.0);
         }
@@ -341,7 +332,23 @@ impl PlayerEngine {
         self.set_sub_delay(next)
     }
 
-    /// Extension hook for Phase 2 real-time GLSL upscaling shader chains.
+    pub fn add_external_sub(
+        &self,
+        url_or_path: &str,
+        title: Option<&str>,
+        lang: Option<&str>,
+    ) -> Result<()> {
+        self.ensure_alive()?;
+        let mut args = vec!["sub-add", url_or_path, "auto"];
+        if let Some(t) = title {
+            args.push(t);
+            if let Some(l) = lang {
+                args.push(l);
+            }
+        }
+        self.command_async(&args)
+    }
+
     pub fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()> {
         self.ensure_alive()?;
         #[cfg(target_os = "windows")]
@@ -352,7 +359,16 @@ impl PlayerEngine {
         self.set_property_string_async("glsl-shaders", &joined)
     }
 
-    /// Gracefully shuts down the event thread and destroys the libmpv context.
+    pub fn set_deband(&self, enabled: bool) -> Result<()> {
+        self.ensure_alive()?;
+        self.set_flag_async("deband", enabled)
+    }
+
+    pub fn set_tls_verify(&self, verify: bool) -> Result<()> {
+        self.ensure_alive()?;
+        self.set_flag_async("tls-verify", verify)
+    }
+
     pub fn shutdown(&self) {
         if self.shutdown.swap(true, Ordering::SeqCst) {
             return;
@@ -384,8 +400,8 @@ impl PlayerEngine {
         let mut ptrs: Vec<*const c_char> = c_strings.iter().map(|s| s.as_ptr()).collect();
         ptrs.push(ptr::null());
 
-        // SAFETY: `ptrs` is a NUL-terminated array valid for the duration of `mpv_command_async`,
-        // which copies all string arguments internally before returning.
+        // SAFETY: `ptrs` is NUL-terminated and valid for the duration of `mpv_command_async`,
+        // which copies all argument strings internally before returning.
         let rc = unsafe { ffi::mpv_command_async(self.handle.as_ptr(), 0, ptrs.as_ptr()) };
         check_mpv(rc)
     }
@@ -441,6 +457,129 @@ impl PlayerEngine {
     }
 }
 
+impl PlayerController for PlayerEngine {
+    fn set_hud_sink(&self, sink: HudEventSink) {
+        PlayerEngine::set_hud_sink(self, sink);
+    }
+
+    fn set_plugin_progress_sink(&self, sink: PluginProgressSink) {
+        PlayerEngine::set_plugin_progress_sink(self, sink);
+    }
+
+    fn snapshot(&self) -> PlaybackSnapshot {
+        PlayerEngine::snapshot(self)
+    }
+
+    fn load_file(&self, path_or_url: &str, options: Option<LoadOptions>) -> Result<()> {
+        PlayerEngine::load_file(self, path_or_url, options)
+    }
+
+    fn stop(&self) -> Result<()> {
+        PlayerEngine::stop(self)
+    }
+
+    fn set_paused(&self, paused: bool) -> Result<()> {
+        PlayerEngine::set_paused(self, paused)
+    }
+
+    fn toggle_pause(&self) -> Result<()> {
+        PlayerEngine::toggle_pause(self)
+    }
+
+    fn seek_absolute(&self, seconds: f64) -> Result<()> {
+        PlayerEngine::seek_absolute(self, seconds)
+    }
+
+    fn seek_relative(&self, delta_seconds: f64) -> Result<()> {
+        PlayerEngine::seek_relative(self, delta_seconds)
+    }
+
+    fn frame_step(&self) -> Result<()> {
+        PlayerEngine::frame_step(self)
+    }
+
+    fn frame_back_step(&self) -> Result<()> {
+        PlayerEngine::frame_back_step(self)
+    }
+
+    fn set_volume(&self, volume: f64) -> Result<()> {
+        PlayerEngine::set_volume(self, volume)
+    }
+
+    fn add_volume(&self, delta: f64) -> Result<()> {
+        PlayerEngine::add_volume(self, delta)
+    }
+
+    fn set_muted(&self, muted: bool) -> Result<()> {
+        PlayerEngine::set_muted(self, muted)
+    }
+
+    fn toggle_mute(&self) -> Result<()> {
+        PlayerEngine::toggle_mute(self)
+    }
+
+    fn set_speed(&self, speed: f64) -> Result<()> {
+        PlayerEngine::set_speed(self, speed)
+    }
+
+    fn set_sub_visibility(&self, visible: bool) -> Result<()> {
+        PlayerEngine::set_sub_visibility(self, visible)
+    }
+
+    fn toggle_sub_visibility(&self) -> Result<()> {
+        PlayerEngine::toggle_sub_visibility(self)
+    }
+
+    fn set_sub_track(&self, id: Option<i64>) -> Result<()> {
+        PlayerEngine::set_sub_track(self, id)
+    }
+
+    fn cycle_sub_track(&self, forward: bool) -> Result<()> {
+        PlayerEngine::cycle_sub_track(self, forward)
+    }
+
+    fn set_sub_delay(&self, delay_seconds: f64) -> Result<()> {
+        PlayerEngine::set_sub_delay(self, delay_seconds)
+    }
+
+    fn add_sub_delay(&self, delta_seconds: f64) -> Result<()> {
+        PlayerEngine::add_sub_delay(self, delta_seconds)
+    }
+
+    fn add_external_sub(
+        &self,
+        url_or_path: &str,
+        title: Option<&str>,
+        lang: Option<&str>,
+    ) -> Result<()> {
+        PlayerEngine::add_external_sub(self, url_or_path, title, lang)
+    }
+
+    fn set_audio_track(&self, id: Option<i64>) -> Result<()> {
+        PlayerEngine::set_audio_track(self, id)
+    }
+
+    fn cycle_audio_track(&self, forward: bool) -> Result<()> {
+        PlayerEngine::cycle_audio_track(self, forward)
+    }
+
+    fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()> {
+        PlayerEngine::set_glsl_shaders(self, shader_paths)
+    }
+
+    fn set_deband(&self, enabled: bool) -> Result<()> {
+        PlayerEngine::set_deband(self, enabled)
+    }
+
+    fn set_tls_verify(&self, verify: bool) -> Result<()> {
+        PlayerEngine::set_tls_verify(self, verify)
+    }
+
+    fn shutdown(&self) {
+        PlayerEngine::shutdown(self);
+    }
+}
+
 impl Drop for PlayerEngine {
     fn drop(&mut self) {
         self.shutdown();
@@ -460,8 +599,6 @@ fn configure_mpv(handle: &MpvHandle, config: &PlayerConfig) -> Result<()> {
         let rc =
             unsafe { ffi::mpv_set_option_string(handle.as_ptr(), c_name.as_ptr(), c_val.as_ptr()) };
         if rc < 0 {
-            // Log non-fatal optional option mismatches (e.g. font/backend differences across builds)
-            // while still failing fast on critical options like `vo`.
             if name == "vo" {
                 return check_mpv(rc);
             }
@@ -507,6 +644,16 @@ fn register_observers(handle: &MpvHandle) -> Result<()> {
         (PROP_AID, "aid", ffi::MPV_FORMAT_STRING),
         (PROP_SID, "sid", ffi::MPV_FORMAT_STRING),
         (PROP_WINDOW_ID, "window-id", ffi::MPV_FORMAT_INT64),
+        (
+            PROP_VO_DELAYED_FRAMES,
+            "vo-delayed-frame-count",
+            ffi::MPV_FORMAT_INT64,
+        ),
+        (
+            PROP_ESTIMATED_FPS,
+            "estimated-vf-fps",
+            ffi::MPV_FORMAT_DOUBLE,
+        ),
     ];
 
     for &(id, name, fmt) in props {
@@ -515,14 +662,6 @@ fn register_observers(handle: &MpvHandle) -> Result<()> {
         check_mpv(rc)?;
     }
     Ok(())
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ProgressSample {
-    position: f64,
-    duration: f64,
-    cache_time: f64,
-    paused: bool,
 }
 
 fn run_event_loop(
@@ -534,20 +673,11 @@ fn run_event_loop(
     hud_interval: Duration,
     plugin_interval: Duration,
 ) {
-    let mut hud_throttle: ProgressThrottle<ProgressSample> = ProgressThrottle::new(hud_interval);
-    let mut plugin_throttle: ProgressThrottle<PluginProgressSnapshot> =
-        ProgressThrottle::new(plugin_interval);
-
-    let mut pending_dwidth: Option<u32> = None;
-    let mut pending_dheight: Option<u32> = None;
-    let mut last_emitted_dims: Option<VideoDimensions> = None;
+    let mut processor = EventProcessor::new(hud_interval, plugin_interval);
 
     while !shutdown.load(Ordering::Acquire) {
         let now = Instant::now();
-        let timeout = next_wait_timeout(
-            hud_throttle.next_deadline(now),
-            plugin_throttle.next_deadline(now),
-        );
+        let timeout = processor.next_wait_timeout_secs(now);
 
         // SAFETY: Dedicated single consumer thread for `mpv_wait_event`.
         let ev_ptr = unsafe { ffi::mpv_wait_event(handle.as_ptr(), timeout) };
@@ -557,460 +687,134 @@ fn run_event_loop(
         let ev = unsafe { &*ev_ptr };
         let event_now = Instant::now();
 
-        match ev.event_id {
-            ffi::MPV_EVENT_SHUTDOWN => break,
-            ffi::MPV_EVENT_NONE => {
-                // Deadline wakeup or explicit mpv_wakeup; flush any due coalesced telemetry.
-            }
-            ffi::MPV_EVENT_START_FILE => {
-                pending_dwidth = None;
-                pending_dheight = None;
-                last_emitted_dims = None;
-                hud_throttle.clear();
-                plugin_throttle.clear();
-                let snap = update_snapshot(&snapshot, |s| {
-                    s.state = PlaybackState::Loading;
-                    s.position = 0.0;
-                    s.cache_time = 0.0;
-                    s.eof_reached = false;
-                });
-                emit_hud(&hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-            ffi::MPV_EVENT_FILE_LOADED => {
-                let snap = update_snapshot(&snapshot, |s| {
-                    s.state = if s.paused {
-                        PlaybackState::Paused
-                    } else {
-                        PlaybackState::Playing
-                    };
-                });
-                emit_hud(
-                    &hud_sink,
-                    HudEvent::FileLoaded {
-                        path: snap.path.clone().unwrap_or_default(),
-                        title: snap.title.clone(),
-                    },
-                );
-                emit_hud(&hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-            ffi::MPV_EVENT_VIDEO_RECONFIG => {
-                if let (Some(w), Some(h)) = (pending_dwidth, pending_dheight) {
-                    maybe_emit_dimensions(w, h, &mut last_emitted_dims, &snapshot, &hud_sink);
-                }
-            }
-            ffi::MPV_EVENT_PLAYBACK_RESTART => {
-                let snap = snapshot.read().map(|g| g.clone()).unwrap_or_default();
-                emit_hud(
-                    &hud_sink,
-                    HudEvent::SeekCompleted {
-                        position: snap.position,
-                    },
-                );
-                let sample = ProgressSample {
-                    position: snap.position,
-                    duration: snap.duration,
-                    cache_time: snap.cache_time,
-                    paused: snap.paused,
-                };
-                if let Some(emitted) = hud_throttle.push(sample, event_now, true) {
-                    emit_progress(&hud_sink, emitted);
-                }
-                if let Some(plugin_ev) =
-                    plugin_throttle.push(to_plugin_progress(&snap), event_now, true)
-                {
-                    emit_plugin_progress(&plugin_sink, plugin_ev);
-                }
-            }
-            ffi::MPV_EVENT_END_FILE => {
-                let (reason, error) = if !ev.data.is_null() {
-                    let end = unsafe { &*(ev.data as *const ffi::mpv_event_end_file) };
-                    let reason = match end.reason {
-                        ffi::MPV_END_FILE_REASON_EOF => EndFileReason::Eof,
-                        ffi::MPV_END_FILE_REASON_STOP => EndFileReason::Stop,
-                        ffi::MPV_END_FILE_REASON_QUIT => EndFileReason::Quit,
-                        ffi::MPV_END_FILE_REASON_ERROR => EndFileReason::Error,
-                        ffi::MPV_END_FILE_REASON_REDIRECT => EndFileReason::Redirect,
-                        _ => EndFileReason::Unknown,
-                    };
-                    let err_msg = if end.error < 0 {
-                        Some(mpv_error_text(end.error))
-                    } else {
-                        None
-                    };
-                    (reason, err_msg)
+        if ev.event_id == ffi::MPV_EVENT_SHUTDOWN {
+            break;
+        }
+
+        if ev.event_id == ffi::MPV_EVENT_LOG_MESSAGE {
+            if !ev.data.is_null() {
+                let msg = unsafe { &*(ev.data as *const ffi::mpv_event_log_message) };
+                let prefix = cstr_to_string(msg.prefix);
+                let text = cstr_to_string(msg.text);
+                if msg.log_level <= 20 {
+                    warn!(target: "libmpv", prefix = %prefix, "{}", text.trim_end());
                 } else {
-                    (EndFileReason::Unknown, None)
-                };
-
-                let snap = update_snapshot(&snapshot, |s| {
-                    s.state = match reason {
-                        EndFileReason::Eof => PlaybackState::Ended,
-                        EndFileReason::Error => PlaybackState::Error,
-                        _ => PlaybackState::Idle,
-                    };
-                    if reason == EndFileReason::Eof {
-                        s.eof_reached = true;
-                    }
-                    if reason == EndFileReason::Stop {
-                        s.path = None;
-                        s.title.clear();
-                        s.position = 0.0;
-                        s.duration = 0.0;
-                        s.cache_time = 0.0;
-                        s.dimensions = None;
-                        s.tracks.clear();
-                    }
-                });
-                emit_hud(&hud_sink, HudEvent::EndFile { reason, error });
-                emit_hud(
-                    &hud_sink,
-                    HudEvent::StateChanged {
-                        snapshot: snap.clone(),
-                    },
-                );
-                if reason == EndFileReason::Eof {
-                    if let Some(plugin_ev) =
-                        plugin_throttle.push(to_plugin_progress(&snap), event_now, true)
-                    {
-                        emit_plugin_progress(&plugin_sink, plugin_ev);
-                    }
+                    debug!(target: "libmpv", prefix = %prefix, "{}", text.trim_end());
                 }
             }
-            ffi::MPV_EVENT_LOG_MESSAGE => {
-                if !ev.data.is_null() {
-                    let msg = unsafe { &*(ev.data as *const ffi::mpv_event_log_message) };
-                    let prefix = cstr_to_string(msg.prefix);
-                    let text = cstr_to_string(msg.text);
-                    if msg.log_level <= 20 {
-                        warn!(target: "libmpv", prefix = %prefix, "{}", text.trim_end());
-                    } else {
-                        debug!(target: "libmpv", prefix = %prefix, "{}", text.trim_end());
-                    }
-                }
-            }
-            ffi::MPV_EVENT_PROPERTY_CHANGE => {
-                if ev.data.is_null() {
-                    continue;
-                }
-                let prop = unsafe { &*(ev.data as *const ffi::mpv_event_property) };
-                handle_property_change(
-                    ev.reply_userdata,
-                    prop,
-                    event_now,
-                    &snapshot,
-                    &hud_sink,
-                    &plugin_sink,
-                    &mut hud_throttle,
-                    &mut plugin_throttle,
-                    &mut pending_dwidth,
-                    &mut pending_dheight,
-                    &mut last_emitted_dims,
-                );
-            }
-            _ => {}
+            continue;
         }
 
-        // Flush any coalesced progress updates whose interval has elapsed.
-        if let Some(emitted) = hud_throttle.flush_if_due(event_now) {
-            emit_progress(&hud_sink, emitted);
-        }
-        if let Some(plugin_ev) = plugin_throttle.flush_if_due(event_now) {
-            emit_plugin_progress(&plugin_sink, plugin_ev);
-        }
+        let batch = if let Some(core_event) = translate_ffi_event(ev) {
+            let mut guard = snapshot
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            processor.process(core_event, &mut guard, event_now)
+        } else {
+            processor.flush_due(event_now)
+        };
+
+        dispatch_batch(batch, &hud_sink, &plugin_sink);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_property_change(
-    prop_id: u64,
-    prop: &ffi::mpv_event_property,
-    now: Instant,
-    snapshot: &Arc<RwLock<PlaybackSnapshot>>,
-    hud_sink: &Arc<RwLock<Option<HudEventSink>>>,
-    plugin_sink: &Arc<RwLock<Option<PluginProgressSink>>>,
-    hud_throttle: &mut ProgressThrottle<ProgressSample>,
-    plugin_throttle: &mut ProgressThrottle<PluginProgressSnapshot>,
-    pending_dwidth: &mut Option<u32>,
-    pending_dheight: &mut Option<u32>,
-    last_emitted_dims: &mut Option<VideoDimensions>,
-) {
+fn translate_ffi_event(ev: &ffi::mpv_event) -> Option<MpvCoreEvent> {
+    match ev.event_id {
+        ffi::MPV_EVENT_START_FILE => Some(MpvCoreEvent::StartFile),
+        ffi::MPV_EVENT_FILE_LOADED => Some(MpvCoreEvent::FileLoaded),
+        ffi::MPV_EVENT_VIDEO_RECONFIG => Some(MpvCoreEvent::VideoReconfig),
+        ffi::MPV_EVENT_PLAYBACK_RESTART => Some(MpvCoreEvent::PlaybackRestart),
+        ffi::MPV_EVENT_END_FILE => {
+            let (reason, error) = if !ev.data.is_null() {
+                let end = unsafe { &*(ev.data as *const ffi::mpv_event_end_file) };
+                let reason = match end.reason {
+                    ffi::MPV_END_FILE_REASON_EOF => EndFileReason::Eof,
+                    ffi::MPV_END_FILE_REASON_STOP => EndFileReason::Stop,
+                    ffi::MPV_END_FILE_REASON_QUIT => EndFileReason::Quit,
+                    ffi::MPV_END_FILE_REASON_ERROR => EndFileReason::Error,
+                    ffi::MPV_END_FILE_REASON_REDIRECT => EndFileReason::Redirect,
+                    _ => EndFileReason::Unknown,
+                };
+                let err_msg = if end.error < 0 {
+                    Some(mpv_error_text(end.error))
+                } else {
+                    None
+                };
+                (reason, err_msg)
+            } else {
+                (EndFileReason::Unknown, None)
+            };
+            Some(MpvCoreEvent::EndFile { reason, error })
+        }
+        ffi::MPV_EVENT_PROPERTY_CHANGE => {
+            if ev.data.is_null() {
+                return None;
+            }
+            let prop = unsafe { &*(ev.data as *const ffi::mpv_event_property) };
+            translate_property(ev.reply_userdata, prop).map(MpvCoreEvent::Property)
+        }
+        _ => None,
+    }
+}
+
+fn translate_property(prop_id: u64, prop: &ffi::mpv_event_property) -> Option<MpvPropertyUpdate> {
     match prop_id {
-        PROP_TIME_POS => {
-            if let Some(pos) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.position = pos.max(0.0));
-                let sample = ProgressSample {
-                    position: snap.position,
-                    duration: snap.duration,
-                    cache_time: snap.cache_time,
-                    paused: snap.paused,
-                };
-                if let Some(emitted) = hud_throttle.push(sample, now, false) {
-                    emit_progress(hud_sink, emitted);
-                }
-                if let Some(plugin_ev) = plugin_throttle.push(to_plugin_progress(&snap), now, false)
-                {
-                    emit_plugin_progress(plugin_sink, plugin_ev);
-                }
-            }
-        }
-        PROP_CACHE_TIME => {
-            if let Some(cache_time) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.cache_time = cache_time.max(0.0));
-                let sample = ProgressSample {
-                    position: snap.position,
-                    duration: snap.duration,
-                    cache_time: snap.cache_time,
-                    paused: snap.paused,
-                };
-                if let Some(emitted) = hud_throttle.push(sample, now, false) {
-                    emit_progress(hud_sink, emitted);
-                }
-            }
-        }
-        PROP_DURATION => {
-            if let Some(duration) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.duration = duration.max(0.0));
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_PAUSE => {
-            if let Some(paused) = read_flag(prop) {
-                let snap = update_snapshot(snapshot, |s| {
-                    s.paused = paused;
-                    if s.path.is_some() && s.state != PlaybackState::Ended {
-                        s.state = if paused {
-                            PlaybackState::Paused
-                        } else {
-                            PlaybackState::Playing
-                        };
-                    }
-                });
-                emit_hud(
-                    hud_sink,
-                    HudEvent::StateChanged {
-                        snapshot: snap.clone(),
-                    },
-                );
-                // Pause/resume bypasses plugin throttle immediately per DESIGN.md 2.2.
-                if let Some(plugin_ev) = plugin_throttle.push(to_plugin_progress(&snap), now, true)
-                {
-                    emit_plugin_progress(plugin_sink, plugin_ev);
-                }
-            }
-        }
-        PROP_EOF_REACHED => {
-            if let Some(eof) = read_flag(prop) {
-                let snap = update_snapshot(snapshot, |s| {
-                    s.eof_reached = eof;
-                    if eof {
-                        s.state = PlaybackState::Ended;
-                    }
-                });
-                emit_hud(
-                    hud_sink,
-                    HudEvent::StateChanged {
-                        snapshot: snap.clone(),
-                    },
-                );
-                if eof {
-                    if let Some(plugin_ev) =
-                        plugin_throttle.push(to_plugin_progress(&snap), now, true)
-                    {
-                        emit_plugin_progress(plugin_sink, plugin_ev);
-                    }
-                }
-            }
-        }
-        PROP_VOLUME => {
-            if let Some(volume) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.volume = volume);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_MUTE => {
-            if let Some(muted) = read_flag(prop) {
-                let snap = update_snapshot(snapshot, |s| s.muted = muted);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_SPEED => {
-            if let Some(speed) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.speed = speed);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_SUB_VISIBILITY => {
-            if let Some(visible) = read_flag(prop) {
-                let snap = update_snapshot(snapshot, |s| s.sub_visible = visible);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_SUB_DELAY => {
-            if let Some(delay) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.sub_delay = delay);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_AUDIO_DELAY => {
-            if let Some(delay) = read_double(prop) {
-                let snap = update_snapshot(snapshot, |s| s.audio_delay = delay);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_DWIDTH => {
-            if let Some(w) = read_i64(prop).filter(|&v| v > 0) {
-                *pending_dwidth = Some(w as u32);
-                if let Some(h) = *pending_dheight {
-                    maybe_emit_dimensions(w as u32, h, last_emitted_dims, snapshot, hud_sink);
-                }
-            }
-        }
-        PROP_DHEIGHT => {
-            if let Some(h) = read_i64(prop).filter(|&v| v > 0) {
-                *pending_dheight = Some(h as u32);
-                if let Some(w) = *pending_dwidth {
-                    maybe_emit_dimensions(w, h as u32, last_emitted_dims, snapshot, hud_sink);
-                }
-            }
-        }
-        PROP_MEDIA_TITLE => {
-            if let Some(title) = read_string(prop).filter(|t| !t.trim().is_empty()) {
-                let snap = update_snapshot(snapshot, |s| s.title = title);
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
-        PROP_FILENAME => {
-            if let Some(filename) = read_string(prop).filter(|f| !f.trim().is_empty()) {
-                let snap = update_snapshot(snapshot, |s| {
-                    if s.title.is_empty() {
-                        s.title = filename;
-                    }
-                });
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-            }
-        }
+        PROP_TIME_POS => read_double(prop).map(MpvPropertyUpdate::TimePos),
+        PROP_CACHE_TIME => read_double(prop).map(MpvPropertyUpdate::CacheTime),
+        PROP_DURATION => read_double(prop).map(MpvPropertyUpdate::Duration),
+        PROP_PAUSE => read_flag(prop).map(MpvPropertyUpdate::Pause),
+        PROP_EOF_REACHED => read_flag(prop).map(MpvPropertyUpdate::EofReached),
+        PROP_VOLUME => read_double(prop).map(MpvPropertyUpdate::Volume),
+        PROP_MUTE => read_flag(prop).map(MpvPropertyUpdate::Mute),
+        PROP_SPEED => read_double(prop).map(MpvPropertyUpdate::Speed),
+        PROP_SUB_VISIBILITY => read_flag(prop).map(MpvPropertyUpdate::SubVisibility),
+        PROP_SUB_DELAY => read_double(prop).map(MpvPropertyUpdate::SubDelay),
+        PROP_AUDIO_DELAY => read_double(prop).map(MpvPropertyUpdate::AudioDelay),
+        PROP_DWIDTH => read_i64(prop)
+            .filter(|&v| v > 0)
+            .map(|v| MpvPropertyUpdate::Dwidth(v as u32)),
+        PROP_DHEIGHT => read_i64(prop)
+            .filter(|&v| v > 0)
+            .map(|v| MpvPropertyUpdate::Dheight(v as u32)),
+        PROP_MEDIA_TITLE => read_string(prop).map(MpvPropertyUpdate::MediaTitle),
+        PROP_FILENAME => read_string(prop).map(MpvPropertyUpdate::Filename),
         PROP_TRACK_LIST => {
             if prop.format == ffi::MPV_FORMAT_NODE && !prop.data.is_null() {
                 let node = unsafe { &*(prop.data as *const ffi::mpv_node) };
-                let tracks = parse_track_list(node);
-                let active_audio_id = tracks
-                    .iter()
-                    .find(|t| t.track_type == TrackType::Audio && t.selected)
-                    .map(|t| t.id);
-                let active_sub_id = tracks
-                    .iter()
-                    .find(|t| t.track_type == TrackType::Sub && t.selected)
-                    .map(|t| t.id);
-                let snap = update_snapshot(snapshot, |s| {
-                    s.tracks = tracks;
-                    s.active_audio_id = active_audio_id;
-                    s.active_sub_id = active_sub_id;
-                });
-                emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
+                Some(MpvPropertyUpdate::TrackList(parse_track_list(node)))
+            } else {
+                None
             }
         }
-        PROP_AID => {
-            let aid = read_string(prop).and_then(|v| v.parse::<i64>().ok());
-            let snap = update_snapshot(snapshot, |s| s.active_audio_id = aid);
-            emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-        }
-        PROP_SID => {
-            let sid = read_string(prop).and_then(|v| v.parse::<i64>().ok());
-            let snap = update_snapshot(snapshot, |s| s.active_sub_id = sid);
-            emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-        }
-        PROP_WINDOW_ID => {
-            if let Some(window_id) = read_i64(prop).filter(|&id| id != 0) {
-                emit_hud(hud_sink, HudEvent::NativeWindowReady { window_id });
-            }
-        }
-        _ => {}
+        PROP_AID => Some(MpvPropertyUpdate::Aid(
+            read_string(prop).and_then(|v| v.parse::<i64>().ok()),
+        )),
+        PROP_SID => Some(MpvPropertyUpdate::Sid(
+            read_string(prop).and_then(|v| v.parse::<i64>().ok()),
+        )),
+        PROP_WINDOW_ID => read_i64(prop).map(MpvPropertyUpdate::WindowId),
+        PROP_VO_DELAYED_FRAMES => read_i64(prop).map(MpvPropertyUpdate::DelayedFrameCount),
+        PROP_ESTIMATED_FPS => read_double(prop).map(MpvPropertyUpdate::EstimatedFps),
+        _ => None,
     }
 }
 
-fn maybe_emit_dimensions(
-    width: u32,
-    height: u32,
-    last_emitted: &mut Option<VideoDimensions>,
-    snapshot: &Arc<RwLock<PlaybackSnapshot>>,
+fn dispatch_batch(
+    batch: DispatchBatch,
     hud_sink: &Arc<RwLock<Option<HudEventSink>>>,
+    plugin_sink: &Arc<RwLock<Option<PluginProgressSink>>>,
 ) {
-    let dims = VideoDimensions { width, height };
-    if !dims.is_valid() || *last_emitted == Some(dims) {
-        return;
-    }
-    *last_emitted = Some(dims);
-    let snap = update_snapshot(snapshot, |s| s.dimensions = Some(dims));
-    emit_hud(
-        hud_sink,
-        HudEvent::VideoDimensionsChanged { dimensions: dims },
-    );
-    emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
-}
-
-fn next_wait_timeout(d1: Option<Duration>, d2: Option<Duration>) -> c_double {
-    match (d1, d2) {
-        (None, None) => -1.0,
-        (Some(a), None) | (None, Some(a)) => a.as_secs_f64().max(0.005),
-        (Some(a), Some(b)) => a.min(b).as_secs_f64().max(0.005),
-    }
-}
-
-fn update_snapshot<F>(snapshot: &Arc<RwLock<PlaybackSnapshot>>, f: F) -> PlaybackSnapshot
-where
-    F: FnOnce(&mut PlaybackSnapshot),
-{
-    match snapshot.write() {
-        Ok(mut guard) => {
-            f(&mut guard);
-            guard.clone()
-        }
-        Err(poisoned) => {
-            let mut guard = poisoned.into_inner();
-            f(&mut guard);
-            guard.clone()
+    if !batch.hud_events.is_empty() {
+        if let Some(cb) = hud_sink.read().ok().and_then(|g| g.clone()) {
+            for event in batch.hud_events {
+                cb(event);
+            }
         }
     }
-}
-
-fn emit_hud(sink: &Arc<RwLock<Option<HudEventSink>>>, event: HudEvent) {
-    let cb = sink.read().ok().and_then(|g| g.clone());
-    if let Some(cb) = cb {
-        cb(event);
-    }
-}
-
-fn emit_progress(sink: &Arc<RwLock<Option<HudEventSink>>>, sample: ProgressSample) {
-    emit_hud(
-        sink,
-        HudEvent::Progress {
-            position: sample.position,
-            duration: sample.duration,
-            cache_time: sample.cache_time,
-            paused: sample.paused,
-        },
-    );
-}
-
-fn emit_plugin_progress(
-    sink: &Arc<RwLock<Option<PluginProgressSink>>>,
-    snapshot: PluginProgressSnapshot,
-) {
-    let cb = sink.read().ok().and_then(|g| g.clone());
-    if let Some(cb) = cb {
-        cb(snapshot);
-    }
-}
-
-fn to_plugin_progress(s: &PlaybackSnapshot) -> PluginProgressSnapshot {
-    PluginProgressSnapshot {
-        position: s.position,
-        duration: s.duration,
-        paused: s.paused,
-        eof_reached: s.eof_reached,
-        volume: s.volume,
-        active_audio_id: s.active_audio_id,
-        active_sub_id: s.active_sub_id,
+    if let Some(plugin_ev) = batch.plugin_progress {
+        if let Some(cb) = plugin_sink.read().ok().and_then(|g| g.clone()) {
+            cb(plugin_ev);
+        }
     }
 }
 

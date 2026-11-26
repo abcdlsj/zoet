@@ -147,6 +147,7 @@ pub struct PlaybackSnapshot {
     pub sub_visible: bool,
     pub sub_delay: f64,
     pub audio_delay: f64,
+    pub fps: Option<f64>,
     pub dimensions: Option<VideoDimensions>,
     pub tracks: Vec<MediaTrack>,
     pub active_audio_id: Option<i64>,
@@ -170,6 +171,7 @@ impl Default for PlaybackSnapshot {
             sub_visible: true,
             sub_delay: 0.0,
             audio_delay: 0.0,
+            fps: None,
             dimensions: None,
             tracks: Vec::new(),
             active_audio_id: None,
@@ -217,6 +219,9 @@ pub enum HudEvent {
     /// Used by the macOS `macvk` host adapter to reparent mpv's MetalLayer view
     /// into our single-window compositor when upstream libmpv ignores `wid`.
     NativeWindowReady { window_id: i64 },
+    /// Frame delay telemetry observed from `vo-delayed-frame-count` for the
+    /// GPU upscaling dropped-frame circuit breaker (DESIGN.md 4.1).
+    FrameDropSample { delayed_frames: u64, fps: f64 },
 }
 
 /// Throttled (0.1 Hz steady-state, immediate on pause/seek/eof) progress payload
