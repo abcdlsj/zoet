@@ -1,0 +1,486 @@
+import { createZoetHost } from "@zoet/plugin-sdk";
+import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
+import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
+import { TopNav } from "./components/TopNav.tsx";
+import { ProxiedImageCache, shouldProxyImages } from "./lib/imageLoader.ts";
+import { applyDerivedThemeState } from "./lib/theme.ts";
+import { EmbyPlaybackController } from "./state/playbackController.ts";
+import { NavigationStack, type Route } from "./state/router.ts";
+import { type ActiveSession, EmbySessionStore, type SignInParams } from "./state/sessionStore.ts";
+import { DetailView } from "./views/DetailView.tsx";
+import { type HomeData, HomeView } from "./views/HomeView.tsx";
+import { LibraryView } from "./views/LibraryView.tsx";
+import { LoginView } from "./views/LoginView.tsx";
+import { SearchView } from "./views/SearchView.tsx";
+
+export function App() {
+  const host = createZoetHost();
+  const sessionStore = new EmbySessionStore(host);
+  const imageCache = new ProxiedImageCache(host);
+  const nav = new NavigationStack();
+
+  const [booting, setBooting] = createSignal(true);
+  const [session, setSession] = createSignal<ActiveSession | null>(null);
+  const [servers, setServers] = createSignal<ServerProfile[]>([]);
+  const [preferences, setPreferences] = createSignal<PluginPreferences>({ autoPlayNext: true });
+  const [addingServer, setAddingServer] = createSignal(false);
+  const [loginPrefill, setLoginPrefill] = createSignal<{
+    serverUrl?: string;
+    username?: string;
+    trustSelfSigned?: boolean;
+    notice?: string;
+  }>({});
+
+  const [route, setRoute] = createSignal<Route>(nav.current().route);
+  const [canGoBack, setCanGoBack] = createSignal(false);
+  const [searchQuery, setSearchQuery] = createSignal("");
+  const [libraries, setLibraries] = createSignal<MediaLibrary[]>([]);
+  const [homeData, setHomeData] = createSignal<HomeData | null>(null);
+  const [homeLoading, setHomeLoading] = createSignal(false);
+  const [homeError, setHomeError] = createSignal("");
+  const [refreshToken, setRefreshToken] = createSignal(0);
+  const [toast, setToast] = createSignal("");
+
+  let scrollEl: HTMLDivElement | undefined;
+  let searchInputEl: HTMLInputElement | undefined;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let homeLoadSeq = 0;
+
+  const apiClient = createMemo<EmbyApiClient | null>(() => {
+    const active = session();
+    if (!active) return null;
+    return new EmbyApiClient(host, {
+      serverUrl: active.profile.serverUrl,
+      userId: active.profile.userId,
+      token: active.token,
+      deviceId: sessionStore.getDeviceId(),
+    });
+  });
+
+  const useProxy = createMemo(() => {
+    const active = session();
+    if (!active) return false;
+    return shouldProxyImages(active.profile.serverUrl, active.profile.trustSelfSigned);
+  });
+
+  const proxyHeaders = createMemo(() => apiClient()?.authHeaders());
+
+  const playback = new EmbyPlaybackController(host, () => apiClient());
+
+  const showToast = (msg: string) => {
+    if (toastTimer) clearTimeout(toastTimer);
+    setToast(msg);
+    toastTimer = setTimeout(() => setToast(""), 2400);
+  };
+
+  const syncRouteState = (scrollTop?: number) => {
+    setRoute(nav.current().route);
+    setCanGoBack(nav.canGoBack());
+    requestAnimationFrame(() => {
+      if (scrollEl) scrollEl.scrollTop = scrollTop ?? nav.current().scrollTop;
+    });
+  };
+
+  const pushRoute = (next: Route) => {
+    nav.push(next, scrollEl?.scrollTop ?? 0);
+    syncRouteState(0);
+  };
+
+  const goBack = () => {
+    if (!nav.canGoBack()) return;
+    const prev = nav.back();
+    if (prev.route.kind !== "search") setSearchQuery("");
+    syncRouteState(prev.scrollTop);
+  };
+
+  const handleUnauthorized = () => {
+    const active = session();
+    setLoginPrefill({
+      serverUrl: active?.profile.serverUrl,
+      username: active?.profile.username,
+      trustSelfSigned: active?.profile.trustSelfSigned,
+      notice: "Your session expired. Sign in again to continue.",
+    });
+    setSession(null);
+    setAddingServer(false);
+  };
+
+  const loadWorkspaceData = async (silent = false) => {
+    const api = apiClient();
+    if (!api) return;
+    const seq = ++homeLoadSeq;
+    if (!silent) {
+      setHomeLoading(true);
+      setHomeError("");
+    }
+
+    try {
+      const [allLibs, resume, nextUp] = await Promise.all([
+        api.getLibraries(),
+        api.getResumeItems(16).catch(() => [] as MediaItem[]),
+        api.getNextUp(16).catch(() => [] as MediaItem[]),
+      ]);
+      if (seq !== homeLoadSeq) return;
+
+      const videoLibs = allLibs.filter((lib) => isVideoLibrary(lib.collectionType));
+      setLibraries(videoLibs);
+
+      // Fetch Latest rows for up to 5 primary libraries (excluding boxsets which are collections).
+      const latestTargets = videoLibs
+        .filter((lib) => lib.collectionType.toLowerCase() !== "boxsets")
+        .slice(0, 5);
+
+      const latestRows = await Promise.all(
+        latestTargets.map(async (lib) => ({
+          library: lib,
+          items: await api.getLatestItems(lib.id, 16).catch(() => [] as MediaItem[]),
+        })),
+      );
+      if (seq !== homeLoadSeq) return;
+
+      setHomeData({ resume, nextUp, latestRows });
+    } catch (err) {
+      if (seq !== homeLoadSeq) return;
+      if (err instanceof EmbyApiError && err.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!silent) {
+        setHomeError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (seq === homeLoadSeq) setHomeLoading(false);
+    }
+  };
+
+  const resetToHome = () => {
+    setSearchQuery("");
+    nav.reset({ kind: "home" });
+    syncRouteState(0);
+  };
+
+  const handleSignIn = async (params: SignInParams) => {
+    const nextSession = await sessionStore.signIn(params);
+    imageCache.clear();
+    setServers(sessionStore.getServers());
+    setSession(nextSession);
+    setAddingServer(false);
+    setLoginPrefill({});
+    setHomeData(null);
+    resetToHome();
+    await loadWorkspaceData();
+  };
+
+  const handleSwitchServer = async (serverId: string) => {
+    const nextSession = await sessionStore.switchServer(serverId);
+    imageCache.clear();
+    setServers(sessionStore.getServers());
+    if (!nextSession) {
+      setSession(null);
+      return;
+    }
+    setSession(nextSession);
+    setAddingServer(false);
+    setHomeData(null);
+    resetToHome();
+    await loadWorkspaceData();
+  };
+
+  const handleSignOut = async () => {
+    const fallbackSession = await sessionStore.signOut();
+    imageCache.clear();
+    setServers(sessionStore.getServers());
+    setHomeData(null);
+    setLibraries([]);
+    setSession(fallbackSession);
+    if (fallbackSession) {
+      resetToHome();
+      await loadWorkspaceData();
+    }
+  };
+
+  const handleOpenItem = (item: MediaItem) => {
+    // Clicking an episode card from Search opens its parent Series (or the episode itself if standalone).
+    const targetId = item.type === "Episode" && item.seriesId ? item.seriesId : item.id;
+    pushRoute({ kind: "detail", itemId: targetId, titleHint: item.seriesName ?? item.name });
+  };
+
+  const handlePlayItem = async (
+    item: MediaItem,
+    playlist?: MediaItem[],
+    options?: { resume?: boolean; mediaSourceId?: string },
+  ) => {
+    const api = apiClient();
+    if (!api) return;
+    try {
+      let effectivePlaylist = playlist;
+      // When launching an Episode directly from Home (Continue Watching / Next Up), load its
+      // season episodes in the background so Next/Prev episode buttons work in Zoet's HUD.
+      if (!effectivePlaylist && item.type === "Episode" && item.seriesId) {
+        effectivePlaylist = await api
+          .getEpisodes(item.seriesId, item.seasonId)
+          .catch(() => [item]);
+      }
+      await playback.playItem(item, effectivePlaylist ?? [item], {
+        resume: options?.resume ?? item.resumeSeconds > 0,
+        mediaSourceId: options?.mediaSourceId,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to start playback");
+    }
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    const trimmed = value.trim();
+    if (trimmed) {
+      if (nav.current().route.kind === "search") {
+        nav.replaceTop({ kind: "search", query: value });
+        setRoute(nav.current().route);
+      } else {
+        pushRoute({ kind: "search", query: value });
+      }
+    } else if (nav.current().route.kind === "search") {
+      goBack();
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+    if (nav.current().route.kind === "search") {
+      goBack();
+    }
+  };
+
+  const handleRefresh = () => {
+    setRefreshToken((n) => n + 1);
+    void loadWorkspaceData();
+  };
+
+  const handleToggleAutoPlayNext = async () => {
+    const next = await sessionStore.setPreferences({
+      autoPlayNext: !preferences().autoPlayNext,
+    });
+    setPreferences(next);
+  };
+
+  onMount(() => {
+    // Initialize derived theme state from initial media query until host pushes theme:update.
+    applyDerivedThemeState({});
+
+    const unsubTheme = host.onThemeChange((vars) => {
+      applyDerivedThemeState(vars);
+    });
+
+    playback.attach({
+      getAutoPlayNext: () => preferences().autoPlayNext,
+      onStopped: () => {
+        // Silently refresh progress and active view after playback ends.
+        setRefreshToken((n) => n + 1);
+        void loadWorkspaceData(true);
+      },
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        Boolean(target?.isContentEditable);
+
+      if (e.key === "/" && !inInput && session() && !addingServer()) {
+        e.preventDefault();
+        searchInputEl?.focus();
+        searchInputEl?.select();
+        return;
+      }
+      if (((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !inInput)) && canGoBack()) {
+        e.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    void (async () => {
+      try {
+        const restored = await sessionStore.restore();
+        setServers(sessionStore.getServers());
+        setPreferences(sessionStore.getPreferences());
+        setSession(restored);
+        if (restored) {
+          await loadWorkspaceData();
+        }
+      } finally {
+        setBooting(false);
+      }
+    })();
+
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKeyDown);
+      unsubTheme();
+      playback.detach();
+      imageCache.clear();
+      if (toastTimer) clearTimeout(toastTimer);
+      host.dispose();
+    });
+  });
+
+  return (
+    <div class="emby-root">
+      <Show
+        when={!booting()}
+        fallback={
+          <div class="boot-stage">
+            <div class="boot-spinner" />
+          </div>
+        }
+      >
+        <Show
+          when={session() && !addingServer()}
+          fallback={
+            <LoginView
+              initialServerUrl={loginPrefill().serverUrl}
+              initialUsername={loginPrefill().username}
+              initialTrustSelfSigned={loginPrefill().trustSelfSigned}
+              notice={loginPrefill().notice}
+              savedServers={servers()}
+              canCancel={Boolean(session()) && addingServer()}
+              onSignIn={handleSignIn}
+              onSelectSavedServer={(id) => void handleSwitchServer(id)}
+              onCancel={() => setAddingServer(false)}
+            />
+          }
+        >
+          <TopNav
+            route={route()}
+            canGoBack={canGoBack()}
+            libraries={libraries()}
+            activeServer={session()!.profile}
+            servers={servers()}
+            preferences={preferences()}
+            searchQuery={searchQuery()}
+            searchInputRef={(el) => {
+              searchInputEl = el;
+            }}
+            onBack={goBack}
+            onSelectHome={resetToHome}
+            onSelectLibrary={(lib) => {
+              setSearchQuery("");
+              pushRoute({
+                kind: "library",
+                libraryId: lib.id,
+                title: lib.name,
+                collectionType: lib.collectionType,
+              });
+            }}
+            onSearchChange={handleSearchChange}
+            onClearSearch={handleClearSearch}
+            onSwitchServer={(id) => void handleSwitchServer(id)}
+            onAddServer={() => {
+              setLoginPrefill({});
+              setAddingServer(true);
+            }}
+            onRefresh={handleRefresh}
+            onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+            onSignOut={() => void handleSignOut()}
+          />
+
+          <main ref={scrollEl} class="emby-scroll">
+            <Switch>
+              <Match when={route().kind === "home"}>
+                <HomeView
+                  data={homeData()}
+                  loading={homeLoading()}
+                  error={homeError()}
+                  onOpenItem={handleOpenItem}
+                  onQuickPlay={(item) => void handlePlayItem(item)}
+                  onOpenLibrary={(lib) =>
+                    pushRoute({
+                      kind: "library",
+                      libraryId: lib.id,
+                      title: lib.name,
+                      collectionType: lib.collectionType,
+                    })
+                  }
+                  onRefresh={handleRefresh}
+                  proxyCache={imageCache}
+                  proxyHeaders={proxyHeaders()}
+                  useProxy={useProxy()}
+                />
+              </Match>
+
+              <Match when={route().kind === "library" && apiClient()}>
+                {(_) => {
+                  const r = () => route() as Extract<Route, { kind: "library" }>;
+                  return (
+                    <LibraryView
+                      api={apiClient()!}
+                      libraryId={r().libraryId}
+                      title={r().title}
+                      collectionType={r().collectionType}
+                      refreshToken={refreshToken()}
+                      onOpenItem={handleOpenItem}
+                      onQuickPlay={(item) => void handlePlayItem(item)}
+                      onUnauthorized={handleUnauthorized}
+                      proxyCache={imageCache}
+                      proxyHeaders={proxyHeaders()}
+                      useProxy={useProxy()}
+                    />
+                  );
+                }}
+              </Match>
+
+              <Match when={route().kind === "detail" && apiClient()}>
+                {(_) => {
+                  const r = () => route() as Extract<Route, { kind: "detail" }>;
+                  return (
+                    <DetailView
+                      api={apiClient()!}
+                      itemId={r().itemId}
+                      refreshToken={refreshToken()}
+                      onPlayItem={(item, playlist, opts) =>
+                        void handlePlayItem(item, playlist, opts)
+                      }
+                      onOpenItem={handleOpenItem}
+                      onNotify={showToast}
+                      onUnauthorized={handleUnauthorized}
+                      proxyCache={imageCache}
+                      proxyHeaders={proxyHeaders()}
+                      useProxy={useProxy()}
+                    />
+                  );
+                }}
+              </Match>
+
+              <Match when={route().kind === "search" && apiClient()}>
+                {(_) => {
+                  const r = () => route() as Extract<Route, { kind: "search" }>;
+                  return (
+                    <SearchView
+                      api={apiClient()!}
+                      query={r().query}
+                      onOpenItem={handleOpenItem}
+                      onQuickPlay={(item) => void handlePlayItem(item)}
+                      onUnauthorized={handleUnauthorized}
+                      proxyCache={imageCache}
+                      proxyHeaders={proxyHeaders()}
+                      useProxy={useProxy()}
+                    />
+                  );
+                }}
+              </Match>
+            </Switch>
+          </main>
+        </Show>
+      </Show>
+
+      <Show when={toast()}>
+        <div class="toast-pill" role="status" aria-live="polite">
+          {toast()}
+        </div>
+      </Show>
+    </div>
+  );
+}

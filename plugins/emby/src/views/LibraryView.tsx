@@ -1,0 +1,271 @@
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { EmbyApiClient } from "../api/client.ts";
+import type {
+  GenreInfo,
+  LibraryCollectionType,
+  LibraryFilterMode,
+  LibrarySortField,
+  MediaItem,
+  SortOrder,
+} from "../api/types.ts";
+import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import { RefreshIcon, SortOrderIcon } from "../components/Icons.tsx";
+import { MediaCard } from "../components/MediaCard.tsx";
+
+const PAGE_SIZE = 60;
+
+const SORT_OPTIONS: Array<{ value: LibrarySortField; label: string }> = [
+  { value: "SortName", label: "Title" },
+  { value: "DateCreated", label: "Date Added" },
+  { value: "PremiereDate", label: "Release Date" },
+  { value: "CommunityRating", label: "Rating" },
+  { value: "DatePlayed", label: "Recently Played" },
+  { value: "Random", label: "Random" },
+];
+
+const FILTER_OPTIONS: Array<{ value: LibraryFilterMode; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "unplayed", label: "Unplayed" },
+  { value: "played", label: "Played" },
+  { value: "favorites", label: "Favorites" },
+];
+
+interface LibraryViewProps {
+  api: EmbyApiClient;
+  libraryId: string;
+  title: string;
+  collectionType: LibraryCollectionType;
+  refreshToken: number;
+  onOpenItem: (item: MediaItem) => void;
+  onQuickPlay: (item: MediaItem) => void;
+  onUnauthorized: () => void;
+  proxyCache?: ProxiedImageCache | null;
+  proxyHeaders?: Record<string, string>;
+  useProxy?: boolean;
+}
+
+export function LibraryView(props: LibraryViewProps) {
+  const [sortBy, setSortBy] = createSignal<LibrarySortField>("SortName");
+  const [sortOrder, setSortOrder] = createSignal<SortOrder>("Ascending");
+  const [filter, setFilter] = createSignal<LibraryFilterMode>("all");
+  const [genre, setGenre] = createSignal("");
+  const [genres, setGenres] = createSignal<GenreInfo[]>([]);
+  const [items, setItems] = createSignal<MediaItem[]>([]);
+  const [totalCount, setTotalCount] = createSignal(0);
+  const [loading, setLoading] = createSignal(true);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  const [error, setError] = createSignal("");
+
+  let requestSeq = 0;
+
+  // Reset genre filter when switching libraries and fetch available genres.
+  createEffect(() => {
+    const libId = props.libraryId;
+    setGenre("");
+    void props.api.getGenres(libId).then((list) => {
+      if (props.libraryId === libId) {
+        setGenres(list);
+      }
+    });
+  });
+
+  const loadPage = async (startIndex: number, append: boolean) => {
+    const seq = ++requestSeq;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError("");
+
+    try {
+      const res = await props.api.getLibraryItems({
+        parentId: props.libraryId,
+        collectionType: props.collectionType,
+        sortBy: sortBy(),
+        sortOrder: sortOrder(),
+        filter: filter(),
+        genre: genre() || undefined,
+        startIndex,
+        limit: PAGE_SIZE,
+      });
+      if (seq !== requestSeq) return;
+      setItems((prev) => (append ? [...prev, ...res.items] : res.items));
+      setTotalCount(res.totalCount);
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 401) {
+        props.onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (seq === requestSeq) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  };
+
+  createEffect(() => {
+    void props.libraryId;
+    void props.collectionType;
+    void props.refreshToken;
+    void sortBy();
+    void sortOrder();
+    void filter();
+    void genre();
+    void loadPage(0, false);
+  });
+
+  const handleSortChange = (next: LibrarySortField) => {
+    setSortBy(next);
+    if (next === "DateCreated" || next === "PremiereDate" || next === "CommunityRating" || next === "DatePlayed") {
+      setSortOrder("Descending");
+    } else {
+      setSortOrder("Ascending");
+    }
+  };
+
+  return (
+    <div class="view-stage library-stage">
+      <div class="library-header">
+        <div class="library-title-group">
+          <h1 class="page-title">{props.title}</h1>
+          <Show when={!loading()}>
+            <span class="count-pill tabular-nums">{totalCount()}</span>
+          </Show>
+        </div>
+
+        <div class="library-toolbar">
+          <div class="segmented" role="tablist" aria-label="Filter items">
+            <For each={FILTER_OPTIONS}>
+              {(opt) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={filter() === opt.value}
+                  class="segmented-item"
+                  classList={{ "is-active": filter() === opt.value }}
+                  onClick={() => setFilter(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              )}
+            </For>
+          </div>
+
+          <Show when={genres().length > 0}>
+            <select
+              class="select-input"
+              aria-label="Filter by genre"
+              value={genre()}
+              onChange={(e) => setGenre(e.currentTarget.value)}
+            >
+              <option value="">All Genres</option>
+              <For each={genres()}>
+                {(g) => <option value={g.name}>{g.name}</option>}
+              </For>
+            </select>
+          </Show>
+
+          <div class="sort-control">
+            <select
+              class="select-input"
+              aria-label="Sort by"
+              value={sortBy()}
+              onChange={(e) => handleSortChange(e.currentTarget.value as LibrarySortField)}
+            >
+              <For each={SORT_OPTIONS}>
+                {(opt) => <option value={opt.value}>{opt.label}</option>}
+              </For>
+            </select>
+            <button
+              type="button"
+              class="icon-btn icon-btn-bordered"
+              title={sortOrder() === "Ascending" ? "Sort Ascending" : "Sort Descending"}
+              aria-label="Toggle sort order"
+              onClick={() =>
+                setSortOrder((cur) => (cur === "Ascending" ? "Descending" : "Ascending"))
+              }
+            >
+              <SortOrderIcon size={15} descending={sortOrder() === "Descending"} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <Show when={error()}>
+        <div class="inline-error-bar">
+          <span>{error()}</span>
+          <button type="button" class="btn btn-sm" onClick={() => void loadPage(0, false)}>
+            <RefreshIcon size={13} />
+            <span>Retry</span>
+          </button>
+        </div>
+      </Show>
+
+      <Show
+        when={!loading()}
+        fallback={
+          <div class="poster-grid">
+            <For each={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}>
+              {() => <div class="skeleton-card-poster" />}
+            </For>
+          </div>
+        }
+      >
+        <Show
+          when={items().length > 0}
+          fallback={
+            <div class="empty-state">
+              <h2 class="empty-title">No matching items</h2>
+              <p class="empty-copy">Try clearing your active filter or genre selection.</p>
+              <Show when={filter() !== "all" || genre() !== ""}>
+                <button
+                  type="button"
+                  class="btn"
+                  onClick={() => {
+                    setFilter("all");
+                    setGenre("");
+                  }}
+                >
+                  Clear Filters
+                </button>
+              </Show>
+            </div>
+          }
+        >
+          <div class="poster-grid">
+            <For each={items()}>
+              {(item) => (
+                <MediaCard
+                  item={item}
+                  variant="poster"
+                  onOpen={props.onOpenItem}
+                  onQuickPlay={props.onQuickPlay}
+                  proxyCache={props.proxyCache}
+                  proxyHeaders={props.proxyHeaders}
+                  useProxy={props.useProxy}
+                />
+              )}
+            </For>
+          </div>
+
+          <Show when={items().length < totalCount()}>
+            <div class="pagination-bar">
+              <span class="pagination-meta tabular-nums">
+                Showing {items().length} of {totalCount()}
+              </span>
+              <button
+                type="button"
+                class="btn"
+                disabled={loadingMore()}
+                onClick={() => void loadPage(items().length, true)}
+              >
+                {loadingMore() ? "Loading…" : "Load More"}
+              </button>
+            </div>
+          </Show>
+        </Show>
+      </Show>
+    </div>
+  );
+}

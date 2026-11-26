@@ -1,7 +1,7 @@
 {
   "id": "media.emby",
   "name": "Emby",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minHostVersion": "0.1.0",
   "entry": "index.html",
   "sidebar": {

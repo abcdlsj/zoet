@@ -1,8 +1,13 @@
-# Emby Reference Plugin (`media.emby`)
+# Emby Plugin (`media.emby`)
 
-Official reference plugin validating Zoet's sandboxed plugin architecture (`docs/DESIGN.md` chapter 5):
+Official general-purpose Emby client plugin for Zoet (compatible with standard Emby servers and Jellyfin where the MediaBrowser REST API overlaps). See [docs/plugins/EMBY.md](../../docs/plugins/EMBY.md) for the full design and API contract.
 
-- **Protocol & Sandbox**: Served over `plugin://media.emby/` inside `<iframe sandbox="allow-scripts allow-forms">` with zero access to host DOM or Tauri internals.
-- **CORS Proxy & Self-Signed Opt-In**: Uses `host.http.fetch` and `host.http.setTrustedOrigin` for LAN/NAS servers.
-- **Isolated Persistence**: Stores server metadata in `host.storage` and access tokens in `host.secrets`.
-- **Full Playback Loop**: Poster wall, series/episode view, resume from `PlaybackPositionTicks`, intro markers (`Skip Intro`), `playback:started` / `playback:progress` / `playback:stopped` / `playback:next` / `playback:prev` lifecycle sync, and HLS transcode fallback on `playback:error`.
+## Development
+
+```bash
+pnpm --filter @zoet/plugin-emby typecheck
+pnpm --filter @zoet/plugin-emby test
+pnpm --filter @zoet/plugin-emby build
+```
+
+The compiled output in `dist/` (`app.js`, `app.css`) is committed because Zoet's `PluginCatalog` serves `plugins/emby` directly from disk at runtime (`docs/DECISIONS.md` ADR-013).
