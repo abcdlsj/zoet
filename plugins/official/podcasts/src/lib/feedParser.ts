@@ -404,5 +404,11 @@ export function parsePodcastFeed(xml: string, feedUrl: string): ParsedFeed {
     return parseAtomFeed(root, feedUrl);
   }
 
+  if (root.local === "html") {
+    throw new Error(
+      "The feed URL returned a web page instead of RSS. The host may be blocking this network, or the feed has moved.",
+    );
+  }
+
   throw new Error(`Unsupported feed root element <${root.tag}>`);
 }

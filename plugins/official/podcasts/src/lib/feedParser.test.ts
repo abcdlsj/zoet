@@ -163,4 +163,9 @@ describe("Podcast feed parser & sanitizer", () => {
     expect(clean).toContain("<p>Safe <b>bold</b></p>");
     expect(htmlToPlainText(dirty)).toBe("click Safe bold");
   });
+
+  it("explains when a feed URL returns an HTML page instead of RSS", () => {
+    const blocked = "<!doctype html><html><head><title>403</title></head><body>Forbidden</body></html>";
+    expect(() => parsePodcastFeed(blocked, "https://feeds.example.com/show")).toThrow(/web page instead of RSS/);
+  });
 });
