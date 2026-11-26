@@ -8,9 +8,9 @@ use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use zoet_player_core::{PlayerConfig, PlayerEngine};
+use zoet_player_core::{PlayerConfig, PlayerController, PlayerEngine};
 
-use crate::commands::AppState;
+use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -35,7 +35,8 @@ pub fn run() {
 
             let compositor = Arc::new(NativeCompositor::attach(&window)?);
             let config = PlayerConfig::new(compositor.wid());
-            let engine = Arc::new(PlayerEngine::new(config).map_err(|e| e.to_string())?);
+            let engine: Arc<dyn PlayerController> =
+                Arc::new(PlayerEngine::new(config).map_err(|e| e.to_string())?);
 
             info!(
                 wid = compositor.wid(),
@@ -59,9 +60,11 @@ pub fn run() {
             });
 
             app.manage(AppState {
-                engine,
+                core: CommandCore {
+                    engine,
+                    startup_file,
+                },
                 compositor,
-                startup_file,
             });
             Ok(())
         })
