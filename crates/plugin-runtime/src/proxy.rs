@@ -1,0 +1,344 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, LOCATION};
+use reqwest::redirect::Policy;
+use reqwest::{Client, Method, StatusCode};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::manifest::{is_url_permitted, PluginPermissions};
+use crate::storage::PluginStorage;
+use crate::PluginRuntimeError;
+
+const MAX_REDIRECTS: usize = 10;
+
+/// Sensitive authentication headers stripped automatically when following
+/// cross-origin HTTP redirects (`docs/DESIGN.md` section 7.2).
+const SENSITIVE_REDIRECT_HEADERS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "proxy-authorization",
+    "x-emby-token",
+    "x-mediabrowser-token",
+    "x-plex-token",
+    "x-api-key",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpProxyRequest {
+    pub url: String,
+    #[serde(default = "default_method")]
+    pub method: String,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    pub body: Option<String>,
+}
+
+fn default_method() -> String {
+    "GET".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpProxyResponse {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: String,
+}
+
+/// Controlled CORS-free HTTP proxy for sandboxed plugins (`docs/DESIGN.md` §§5.3 & 7.2).
+///
+/// Security invariants:
+/// - Enforces per-plugin `permissions.network` allowlist on the initial URL and every redirect hop.
+/// - Disables TLS verification ONLY when the plugin declares `allowSelfSignedTls: true` AND
+///   the user has explicitly trusted that exact origin in `PluginStorage`.
+/// - Strips credential headers whenever a redirect crosses scheme, host, or port boundaries.
+pub struct PluginHttpProxy {
+    strict_client: Client,
+    self_signed_client: Client,
+}
+
+impl PluginHttpProxy {
+    pub fn new() -> Result<Self, PluginRuntimeError> {
+        let strict_client = Client::builder()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+
+        let self_signed_client = Client::builder()
+            .redirect(Policy::none())
+            .timeout(Duration::from_secs(30))
+            .danger_accept_invalid_certs(true)
+            .build()
+            .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+
+        Ok(Self {
+            strict_client,
+            self_signed_client,
+        })
+    }
+
+    pub async fn fetch(
+        &self,
+        plugin_id: &str,
+        permissions: &PluginPermissions,
+        storage: &PluginStorage,
+        request: HttpProxyRequest,
+    ) -> Result<HttpProxyResponse, PluginRuntimeError> {
+        let mut current_url = Url::parse(&request.url)
+            .map_err(|e| PluginRuntimeError::NetworkError(format!("invalid URL: {e}")))?;
+
+        let mut method = Method::from_bytes(request.method.trim().to_ascii_uppercase().as_bytes())
+            .map_err(|e| PluginRuntimeError::NetworkError(format!("invalid HTTP method: {e}")))?;
+
+        let mut headers = build_header_map(&request.headers)?;
+        let mut body = request.body;
+
+        for _hop in 0..=MAX_REDIRECTS {
+            if !is_url_permitted(permissions, &current_url) {
+                return Err(PluginRuntimeError::PermissionDenied {
+                    plugin_id: plugin_id.to_string(),
+                    capability: format!("network access to {}", url_origin(&current_url)),
+                });
+            }
+
+            let use_self_signed =
+                self_signed_allowed(plugin_id, permissions, storage, &current_url)?;
+            let client = if use_self_signed {
+                &self.self_signed_client
+            } else {
+                &self.strict_client
+            };
+
+            let mut req_builder = client
+                .request(method.clone(), current_url.clone())
+                .headers(headers.clone());
+            if let Some(ref b) = body {
+                req_builder = req_builder.body(b.clone());
+            }
+
+            let resp = req_builder
+                .send()
+                .await
+                .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+
+            if is_redirect(resp.status()) {
+                if let Some(loc_val) = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()) {
+                    let next_url = current_url.join(loc_val).map_err(|e| {
+                        PluginRuntimeError::NetworkError(format!("invalid redirect location: {e}"))
+                    })?;
+
+                    if !same_origin(&current_url, &next_url) {
+                        strip_sensitive_headers(&mut headers);
+                    }
+
+                    // Follow RFC 9110 method semantics for 301/302/303 redirects.
+                    if resp.status() == StatusCode::SEE_OTHER
+                        || ((resp.status() == StatusCode::MOVED_PERMANENTLY
+                            || resp.status() == StatusCode::FOUND)
+                            && method == Method::POST)
+                    {
+                        method = Method::GET;
+                        body = None;
+                    }
+
+                    current_url = next_url;
+                    continue;
+                }
+            }
+
+            let status = resp.status().as_u16();
+            let mut resp_headers = HashMap::new();
+            for (k, v) in resp.headers() {
+                if let Ok(val_str) = v.to_str() {
+                    resp_headers.insert(k.as_str().to_string(), val_str.to_string());
+                }
+            }
+            let resp_body = resp
+                .text()
+                .await
+                .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+
+            return Ok(HttpProxyResponse {
+                status,
+                headers: resp_headers,
+                body: resp_body,
+            });
+        }
+
+        Err(PluginRuntimeError::NetworkError(
+            "too many HTTP redirects".into(),
+        ))
+    }
+}
+
+/// Returns true only when the plugin declared `allowSelfSignedTls` and the user
+/// explicitly trusted the exact origin (`scheme://host[:port]`).
+pub fn self_signed_allowed(
+    plugin_id: &str,
+    permissions: &PluginPermissions,
+    storage: &PluginStorage,
+    url: &Url,
+) -> Result<bool, PluginRuntimeError> {
+    if url.scheme() != "https" || !permissions.allow_self_signed_tls {
+        return Ok(false);
+    }
+    let origin = url_origin(url);
+    storage.is_trusted_origin(plugin_id, &origin)
+}
+
+pub fn url_origin(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    match url.port() {
+        Some(port) => format!("{}://{}:{}", url.scheme(), host, port),
+        None => format!("{}://{}", url.scheme(), host),
+    }
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str().map(str::to_ascii_lowercase) == b.host_str().map(str::to_ascii_lowercase)
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+fn is_redirect(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::MOVED_PERMANENTLY
+            | StatusCode::FOUND
+            | StatusCode::SEE_OTHER
+            | StatusCode::TEMPORARY_REDIRECT
+            | StatusCode::PERMANENT_REDIRECT
+    )
+}
+
+fn strip_sensitive_headers(headers: &mut HeaderMap) {
+    for &name in SENSITIVE_REDIRECT_HEADERS {
+        headers.remove(name);
+    }
+}
+
+fn build_header_map(raw: &HashMap<String, String>) -> Result<HeaderMap, PluginRuntimeError> {
+    let mut map = HeaderMap::new();
+    for (k, v) in raw {
+        let name = HeaderName::from_bytes(k.as_bytes()).map_err(|e| {
+            PluginRuntimeError::NetworkError(format!("invalid header name '{k}': {e}"))
+        })?;
+        let val = HeaderValue::from_str(v).map_err(|e| {
+            PluginRuntimeError::NetworkError(format!("invalid header value for '{k}': {e}"))
+        })?;
+        map.insert(name, val);
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn spawn_http_once(response_fn: impl FnOnce(String) -> String + Send + 'static) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req_text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let resp = response_fn(req_text);
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn strips_auth_headers_on_cross_origin_redirect_while_preserving_safe_headers() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let proxy = PluginHttpProxy::new().unwrap();
+
+        // Target server on a distinct port (different origin) echoes received request headers.
+        let target_port = spawn_http_once(|req| {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                req.len(),
+                req
+            )
+        })
+        .await;
+
+        // Origin server redirects to target_port (cross-origin due to port change).
+        let origin_port = spawn_http_once(move |_req| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{target_port}/object\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+        })
+        .await;
+
+        let perms = PluginPermissions {
+            network: vec!["127.0.0.1".into()],
+            allow_self_signed_tls: false,
+            storage: false,
+            player: false,
+            overlay: false,
+        };
+
+        let mut headers = HashMap::new();
+        headers.insert("Authorization".into(), "Bearer super-secret".into());
+        headers.insert("X-Emby-Token".into(), "emby-secret-token".into());
+        headers.insert("X-Client-Trace".into(), "safe-header".into());
+
+        let resp = proxy
+            .fetch(
+                "media.test",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: format!("http://127.0.0.1:{origin_port}/redirect"),
+                    method: "GET".into(),
+                    headers,
+                    body: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status, 200);
+        let lower_req = resp.body.to_ascii_lowercase();
+        assert!(!lower_req.contains("authorization:"));
+        assert!(!lower_req.contains("x-emby-token:"));
+        assert!(!lower_req.contains("super-secret"));
+        assert!(lower_req.contains("x-client-trace: safe-header"));
+    }
+
+    #[tokio::test]
+    async fn blocks_disallowed_network_host() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let proxy = PluginHttpProxy::new().unwrap();
+        let perms = PluginPermissions {
+            network: vec!["nas.local".into()],
+            ..Default::default()
+        };
+
+        let err = proxy
+            .fetch(
+                "media.test",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: "http://127.0.0.1:8096/Items".into(),
+                    method: "GET".into(),
+                    headers: HashMap::new(),
+                    body: None,
+                },
+            )
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, PluginRuntimeError::PermissionDenied { .. }));
+    }
+}
