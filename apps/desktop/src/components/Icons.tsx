@@ -1,0 +1,182 @@
+import type { JSX } from "solid-js";
+
+interface IconProps {
+  size?: number;
+  class?: string;
+}
+
+const baseProps = (size = 18) => ({
+  width: size,
+  height: size,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  "stroke-width": 1.65,
+  "stroke-linecap": "round" as const,
+  "stroke-linejoin": "round" as const,
+});
+
+export function PlayIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
+      <path d="M7.5 5.4c0-.9.98-1.45 1.75-.98l10.2 6.6c.72.46.72 1.5 0 1.96l-10.2 6.6c-.77.47-1.75-.08-1.75-.98V5.4z" />
+    </svg>
+  );
+}
+
+export function PauseIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
+      <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
+      <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+    </svg>
+  );
+}
+
+export function RewindIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M11 17 6 12l5-5" />
+      <path d="M18 17 13 12l5-5" />
+    </svg>
+  );
+}
+
+export function ForwardIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="m13 17 5-5-5-5" />
+      <path d="m6 17 5-5-5-5" />
+    </svg>
+  );
+}
+
+export function VolumeIcon(props: IconProps & { level: number; muted: boolean }): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M11 6.5 6.8 10H4a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h2.8L11 17.5V6.5z" />
+      {props.muted || props.level <= 0 ? (
+        <>
+          <path d="m16 9.5 5 5" />
+          <path d="m21 9.5-5 5" />
+        </>
+      ) : props.level < 50 ? (
+        <path d="M15.5 9.2a4.5 4.5 0 0 1 0 5.6" />
+      ) : (
+        <>
+          <path d="M15.2 9.4a4.2 4.2 0 0 1 0 5.2" />
+          <path d="M18.2 6.8a8 8 0 0 1 0 10.4" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function SubtitlesIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
+      <path d="M7 13h4" />
+      <path d="M13 13h4" />
+      <path d="M7 15.8h7" />
+    </svg>
+  );
+}
+
+export function FullscreenIcon(props: IconProps & { active: boolean }): JSX.Element {
+  return props.active ? (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M9 4v4a1 1 0 0 1-1 1H4" />
+      <path d="M20 9h-4a1 1 0 0 1-1-1V4" />
+      <path d="M15 20v-4a1 1 0 0 1 1-1h4" />
+      <path d="M4 15h4a1 1 0 0 1 1 1v4" />
+    </svg>
+  ) : (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M4 9V5a1 1 0 0 1 1-1h4" />
+      <path d="M15 4h4a1 1 0 0 1 1 1v4" />
+      <path d="M20 15v4a1 1 0 0 1-1 1h-4" />
+      <path d="M9 20H5a1 1 0 0 1-1-1v-4" />
+    </svg>
+  );
+}
+
+export function PinIcon(props: IconProps & { active?: boolean }): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path
+        d="M15 4.5 19.5 9l-2 2-1.5-.5-3.5 3.5.5 2.5-1.5 1.5-3-3-3.5 3.5-1-1 3.5-3.5-3-3L6 9.5 8.5 10 12 6.5 11.5 5l2-2z"
+        fill={props.active ? "currentColor" : "none"}
+      />
+    </svg>
+  );
+}
+
+export function MiniPlayerIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <rect x="11.5" y="11" width="7" height="5" rx="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function BackIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="m14.5 6.5-5.5 5.5 5.5 5.5" />
+    </svg>
+  );
+}
+
+export function FolderOpenIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.9l2 2.2h7.1A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5V7.5z" />
+    </svg>
+  );
+}
+
+export function CloseIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M6 6 18 18" />
+      <path d="M18 6 6 18" />
+    </svg>
+  );
+}
+
+export function MinimizeIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function MaximizeIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" />
+    </svg>
+  );
+}
+
+export function ExpandIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M14 5h5v5" />
+      <path d="M10 19H5v-5" />
+      <path d="M19 5 13 11" />
+      <path d="M5 19 11 13" />
+    </svg>
+  );
+}
+
+export function CheckIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}

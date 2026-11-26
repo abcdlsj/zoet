@@ -1,0 +1,85 @@
+/* Design tokens aligned with docs/DESIGN.md section 6.2. */
+
+:root {
+  /* Typography */
+  --font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", -apple-system,
+    BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+
+  /* Dark Vibrancy Glass (mandatory for Play Mode HUD) */
+  --glass-bg: rgba(20, 20, 22, 0.72);
+  --glass-bg-elevated: rgba(24, 24, 28, 0.84);
+  --glass-blur: blur(24px) saturate(140%);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Neutral Monochrome Palette */
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-muted: rgba(245, 245, 247, 0.48);
+  --control-hover: rgba(255, 255, 255, 0.12);
+  --control-active: rgba(255, 255, 255, 0.20);
+  --rail-track: rgba(255, 255, 255, 0.18);
+  --rail-buffered: rgba(255, 255, 255, 0.24);
+  --rail-played: #ffffff;
+  --rail-ai-ready: rgba(160, 210, 255, 0.35);
+
+  /* Radii & Spacing Scale (4 / 8 / 16 / 24) */
+  --radius-capsule: 14px;
+  --radius-popover: 12px;
+  --radius-btn: 8px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  /* Browse Mode Surface (dark default; adapts to system light preference below) */
+  --browse-bg: #111114;
+  --browse-surface: #18181c;
+  --browse-surface-hover: #212127;
+  --browse-border: rgba(255, 255, 255, 0.08);
+  --browse-text: #f5f5f7;
+  --browse-text-secondary: #a1a1aa;
+  --browse-accent: #f5f5f7;
+  --browse-accent-fg: #111114;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --browse-bg: #f5f5f7;
+    --browse-surface: #ffffff;
+    --browse-surface-hover: #ececf0;
+    --browse-border: rgba(0, 0, 0, 0.08);
+    --browse-text: #141416;
+    --browse-text-secondary: #63636c;
+    --browse-accent: #141416;
+    --browse-accent-fg: #f5f5f7;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
