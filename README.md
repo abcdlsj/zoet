@@ -1,34 +1,44 @@
-# Zoet
+<p align="center">
+  <img src="assets/icon/appicon.svg" width="128" alt="Zoet icon">
+</p>
 
-A cross-platform modular desktop video player built with **Tauri v2 (Rust)** and **`libmpv`** (`vo=gpu-next` / `libplacebo`).
+<h1 align="center">Zoet</h1>
 
-Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); implementation decisions, shader licensing, and platform trade-offs are recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+<p align="center">
+  A minimal desktop video player built on <b>Tauri v2</b> and <b>libmpv</b>, with real-time GPU upscaling and sandboxed plugins for media sources.
+</p>
 
-## Current Milestone Status (Phase 1 + Phase 2)
+<p align="center">
+  <img src="docs/screenshots/emby-home.jpg" width="860" alt="Emby plugin home">
+</p>
 
-- **Core Rendering & Concurrency (`crates/player-core`)**:
-  - Direct `libmpv` v2 C FFI wrapper configured with `vo=gpu-next` (`libplacebo`), `hwdec=auto-safe`, and input/OSD delegation to the HUD layer behind a testable `PlayerController` trait.
-  - Dedicated wakeup-driven event loop (`mpv_wait_event` / `mpv_wakeup`, zero polling) with async command dispatch and tiered throttling (~12 Hz HUD telemetry via Tauri `Channel`; 0.1 Hz plugin progress bypassed on `pause`, `seek`, and `eof`).
-- **GPU Real-Time Super-Resolution (`crates/player-core/src/upscale.rs`, `assets/shaders/`)**:
-  - Built-in hot-switchable GLSL presets: **Clear Lines** (`ArtCNN_C4F16`), **Denoise & Restore** (`Anime4K` + `deband`), and **Cinema Sharpness** (`FSRCNNX_x2_8-0-4-1` + `KrigBilateral`).
-  - Automatic bypass for native 4K (`>= 2160p`) or sources meeting/exceeding the current physical viewport height.
-  - Dropped-frame circuit breaker observing `vo-delayed-frame-count` (> 5% drop rate sustained over 3 seconds) with one-click downgrade alert.
-  - In-frame **A/B Split-Screen Comparison** shaders (`zoet_ab_*.glsl`) compatible with both `LUMA` and `MAIN` shader hooks.
-- **Sandboxed Plugin Runtime (`crates/plugin-runtime`, `packages/plugin-sdk`)**:
-  - 100% media-source-agnostic core: plugin directory scanner, `manifest.json` semver & security validation, root-confined `plugin://` custom URI scheme protocol, and `<iframe sandbox="allow-scripts allow-forms">` isolation kept mounted across Play Mode transitions.
-  - Controlled `reqwest` CORS proxy (`host.http.fetch`) enforcing `permissions.network` allowlists, explicit per-origin self-signed TLS opt-in (mirrored to `libmpv`'s `tls-verify`), and automatic credential-header stripping across cross-origin redirects.
-  - Per-plugin isolated SQLite (WAL) storage (`host.storage`, `host.secrets`, trusted origins) and zero-dependency `@zoet/plugin-sdk` `postMessage` RPC client (`host.player.play`, `host.player.on`).
-- **Official Plugin Collection (`plugins/official/`)**:
-  - Includes the official Emby client plugin (`plugins/official/emby`, `media.emby`) built strictly on the plugin SDK contract: multi-server auth with self-signed TLS opt-in, Home rows, Library browsing, Item detail, Search, resume playback, intro markers, external subtitles, progress/stop reporting, and HLS transcode fallback. See [`docs/plugins/README.md`](docs/plugins/README.md) for adding official plugins.
-- **Native Window Compositing & Minimalist HUD (`apps/desktop`)**:
-  - **macOS (Apple Silicon, verified on macOS 26.4)**:
-    - Four-layer single-window AppKit compositor: native **macOS 26 Liquid Glass** (`NSGlassEffectView` / `NSGlassEffectContainerView`) for Browse Mode window chrome and Play Mode HUD capsules/pills with runtime `NSVisualEffectView` vibrancy fallback on macOS `< 26` (ADR-012), `CAMetalLayer`-backed `MpvContainerView` bridging `mpv`'s `macvk` Metal surface (ADR-002), and transparent `WKWebView` on top.
-    - Center-anchored aspect-ratio window fit (clamped to 85% work area), traffic-light fade sync, and single-instance Browse / Play / Mini-Player transitions.
-  - **Browse Mode Local Video Thumbnails (`crates/player-core/src/thumbnail.rs`)**:
-    - Non-blocking off-main-thread preview extraction (~10% duration via headless `libmpv` `vo=image`) with atomic disk caching keyed by file fingerprint (`path + size + mtime`) and shimmer loading placeholders (ADR-011).
-  - **Windows (implemented, not yet verified on physical hardware)**: Frameless Win32 `WS_DISABLED` child `HWND` at `HWND_BOTTOM` beneath transparent WebView2 (`d3d11` default, `vulkan` selectable) with `SetWindowPos` bounds sync and `OwnedOverlay` compatibility hook; retains CSS `backdrop-filter` glass tokens.
-  - **Linux (scaffolded, not yet verified)**: Startup display-server probe (`WAYLAND_DISPLAY` / `DISPLAY`); retains CSS `backdrop-filter` glass tokens.
-  - Dark Vibrancy / Liquid Glass floating OSC capsule (draggable, seek track with marker notches & timecode tooltip, hover volume, speed/track/upscaling popovers), top-left OSD pill, anti-accidental-click drag guard (`> 4px`), HUD/cursor auto-hide state machine (`2.0s`), core `mpv`/IINA shortcuts, and long-press `Right` (`> 250ms`) temporary `2.0x` speedup.
+## Features
+
+- **libmpv playback.** `vo=gpu-next` (libplacebo) with hardware decoding, a floating Liquid Glass HUD, mpv/IINA-style shortcuts, and a Mini-Player.
+- **Real-time super-resolution.** Hot-switchable GLSL presets (ArtCNN, Anime4K, FSRCNNX), automatic bypass for 4K or oversized sources, a dropped-frame circuit breaker, and an in-frame A/B split comparison.
+- **Native macOS 26 look.** `NSGlassEffectView` Liquid Glass chrome, with an `NSVisualEffectView` fallback on older macOS.
+- **Sandboxed plugins.** Each plugin runs in an isolated iframe served from `plugin://`, talks to the host through `@zoet/plugin-sdk`, and gets its own SQLite storage, secrets, and an allowlisted network proxy. Plugins can be enabled or disabled from the Plugins page.
+- **Official plugins.**
+  - **Emby:** works with Emby and Jellyfin servers. Supports multiple servers, Continue Watching and Next Up rows, library browsing with infinite scroll, search, and resume with progress reporting. You can pick audio and subtitle tracks from the server, choose direct play or HLS transcode, and skip intros and credits.
+  - **Podcasts:** subscribe by RSS/Atom URL or iTunes search, import and export OPML, and manage an Up Next queue. Includes played state, per-episode resume, chapters, speed control, skip buttons, and a sleep timer.
+
+## Screenshots
+
+| Plugins | Emby detail |
+| :---: | :---: |
+| <img src="docs/screenshots/plugins.jpg" alt="Plugins page"> | <img src="docs/screenshots/emby-detail.jpg" alt="Emby item detail with track selection"> |
+
+| Podcasts queue | Podcast show |
+| :---: | :---: |
+| <img src="docs/screenshots/podcasts-queue.jpg" alt="Podcasts queue with Now Playing bar"> | <img src="docs/screenshots/podcasts-show.jpg" alt="Podcast show page"> |
+
+<sub>Screenshots use the local mock Emby server and sample podcast feeds.</sub>
+
+## Documentation
+
+- [`docs/DESIGN.md`](docs/DESIGN.md): architecture and UX specification.
+- [`docs/DECISIONS.md`](docs/DECISIONS.md): implementation ADRs, shader licensing, and platform trade-offs.
+- [`docs/plugins/README.md`](docs/plugins/README.md): how to write and register an official plugin. Design notes for [Emby](docs/plugins/EMBY.md) and [Podcasts](docs/plugins/podcasts.md) are in the same folder.
 
 ## Repository Layout
 
@@ -40,12 +50,14 @@ Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); i
 ├── crates/ai-pipeline/        # Phase 3 boundary: subtitle translation & ASR pipeline contracts
 ├── crates/os-integration/     # Phase 4 boundary: media center, PiP, sleep inhibitor, keychain traits
 ├── packages/plugin-sdk/       # Zero-dependency TypeScript postMessage RPC SDK for plugins
-├── plugins/official/          # Official plugin collection (registry.json + emby/)
+├── plugins/official/          # Official plugin collection (registry.json, emby/, podcasts/)
 ├── assets/shaders/            # Built-in GLSL super-resolution & A/B split shaders + license table
 ├── tests/mock-emby/           # Local Mock Emby Server & E2E test fixture (not shipped)
 └── docs/
     ├── DESIGN.md              # Authoritative architecture & UX specification
-    └── DECISIONS.md           # Implementation ADRs, shader licenses, and platform notes
+    ├── DECISIONS.md           # Implementation ADRs, shader licenses, and platform notes
+    ├── plugins/               # Plugin guide, Emby and Podcasts design notes
+    └── screenshots/           # Images used in this README
 ```
 
 ## Prerequisites
