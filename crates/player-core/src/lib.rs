@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod surface;
 pub mod throttle;
 pub mod types;
+pub mod upscale;
 
 pub use controller::{HudEventSink, PlayerController, PluginProgressSink};
 pub use engine::{libmpv_api_version, PlayerEngine};
@@ -27,4 +28,8 @@ pub use types::{
     EndFileReason, HudEvent, LoadOptions, MediaTrack, PlaybackSnapshot, PlaybackState,
     PlayerConfig, PluginProgressSnapshot, RenderBackend, TrackType, VideoDimensions, ViewportRect,
     WindowMode, WindowsCompositionMode,
+};
+pub use upscale::{
+    evaluate_auto_bypass, resolve_shader_chain, DropFrameGuard, UpscaleManager,
+    UpscaleOverloadAlert, UpscalePreset, UpscaleStatus,
 };

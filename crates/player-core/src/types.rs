@@ -222,6 +222,10 @@ pub enum HudEvent {
     /// Frame delay telemetry observed from `vo-delayed-frame-count` for the
     /// GPU upscaling dropped-frame circuit breaker (DESIGN.md 4.1).
     FrameDropSample { delayed_frames: u64, fps: f64 },
+    /// Updated GPU super-resolution pipeline status (preset, auto-bypass, split compare, overload).
+    UpscaleStatusChanged {
+        status: crate::upscale::UpscaleStatus,
+    },
 }
 
 /// Throttled (0.1 Hz steady-state, immediate on pause/seek/eof) progress payload
