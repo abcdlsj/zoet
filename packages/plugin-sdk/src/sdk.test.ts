@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  createZoetHost,
+  ZOET_RPC_NAMESPACE,
+  type HostRpcEventMessage,
+  type HostRpcRequestMessage,
+  type HostRpcResponseMessage,
+  type MessagePortLike,
+  type MessageSourceLike,
+} from "./index.ts";
+
+class FakeBridgeChannel {
+  public readonly sentToParent: HostRpcRequestMessage[] = [];
+  private listeners = new Set<(event: { data: unknown }) => void>();
+
+  public readonly parentWindow: MessagePortLike = {
+    postMessage: (msg) => {
+      this.sentToParent.push(msg as HostRpcRequestMessage);
+    },
+  };
+
+  public readonly selfWindow: MessageSourceLike = {
+    addEventListener: (_type, listener) => {
+      this.listeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      this.listeners.delete(listener);
+    },
+  };
+
+  reply(msg: HostRpcResponseMessage | HostRpcEventMessage): void {
+    for (const fn of this.listeners) {
+      fn({ data: msg });
+    }
+  }
+}
+
+describe("@zoet/plugin-sdk RPC bridge", () => {
+  it("resolves host.player.play and host.http.fetch promises over postMessage", async () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+      timeoutMs: 1000,
+    });
+
+    const playPromise = host.player.play({
+      sessionId: "sess-1",
+      source: { url: "http://127.0.0.1:8096/Videos/1/stream", headers: { "X-Emby-Token": "tok" } },
+      metadata: { title: "Demo Show", subtitle: "S01E01 Pilot" },
+      startPosition: 42,
+      markers: [{ kind: "intro", startSeconds: 10, endSeconds: 90 }],
+      capabilities: { canNext: true, canPrev: false },
+    });
+
+    assert.equal(ch.sentToParent.length, 1);
+    assert.equal(ch.sentToParent[0].method, "player.play");
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "response",
+      id: ch.sentToParent[0].id,
+      ok: true,
+      result: null,
+    });
+    await playPromise;
+
+    const fetchPromise = host.http.fetch({ url: "http://127.0.0.1:8096/Items" });
+    assert.equal(ch.sentToParent.length, 2);
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "response",
+      id: ch.sentToParent[1].id,
+      ok: true,
+      result: { status: 200, headers: {}, body: '{"Items":[]}' },
+    });
+    const resp = await fetchPromise;
+    assert.equal(resp.status, 200);
+    assert.equal(resp.body, '{"Items":[]}');
+
+    host.dispose();
+  });
+
+  it("delivers bidirectional playback lifecycle events and supports unsubscribe", () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+    });
+
+    const received: number[] = [];
+    const unsub = host.player.on("playback:progress", (ev) => {
+      received.push(ev.positionSeconds);
+    });
+
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "playback:progress",
+      payload: {
+        sessionId: "sess-1",
+        positionSeconds: 12.5,
+        durationSeconds: 120,
+        paused: false,
+        volume: 100,
+      },
+    });
+    assert.deepEqual(received, [12.5]);
+
+    unsub();
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "playback:progress",
+      payload: {
+        sessionId: "sess-1",
+        positionSeconds: 22.5,
+        durationSeconds: 120,
+        paused: false,
+        volume: 100,
+      },
+    });
+    assert.deepEqual(received, [12.5]);
+    host.dispose();
+  });
+
+  it("propagates host RPC errors cleanly", async () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+    });
+
+    const req = host.storage.get("k");
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "response",
+      id: ch.sentToParent[0].id,
+      ok: false,
+      error: "permission denied",
+    });
+
+    await assert.rejects(req, /permission denied/);
+    host.dispose();
+  });
+});

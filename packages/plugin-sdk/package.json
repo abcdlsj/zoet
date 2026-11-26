@@ -7,9 +7,10 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"console.log('plugin-sdk type contract ready')\""
+    "test": "node --test src/sdk.test.ts"
   },
   "devDependencies": {
-    "typescript": "^5.8.0"
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.3"
   }
 }

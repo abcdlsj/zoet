@@ -1,8 +1,9 @@
 /**
- * Zero-dependency TypeScript contracts for Zoet sandboxed plugins.
- * Matches the host/plugin RPC specification in docs/DESIGN.md section 5.3.
- * Runtime postMessage RPC transport will be implemented in Phase 2.
+ * Zero-dependency TypeScript SDK for Zoet sandboxed plugins (`docs/DESIGN.md` §5.3).
+ * Communicates with the Zoet desktop host strictly via typed `postMessage` RPC.
  */
+
+export const ZOET_RPC_NAMESPACE = "zoet.plugin.rpc.v1" as const;
 
 export interface MediaSource {
   url: string;
@@ -49,8 +50,8 @@ export interface PlaybackProgressEvent {
   durationSeconds: number;
   paused: boolean;
   volume: number;
-  audioTrackId?: number;
-  subtitleTrackId?: number;
+  audioTrackId?: number | null;
+  subtitleTrackId?: number | null;
 }
 
 export interface PlaybackStoppedEvent {
@@ -74,14 +75,6 @@ export interface PlaybackEventMap {
   "playback:error": PlaybackErrorEvent;
 }
 
-export interface HostPlayerApi {
-  play(payload: PlaySessionPayload): Promise<void>;
-  on<K extends keyof PlaybackEventMap>(
-    event: K,
-    handler: (payload: PlaybackEventMap[K]) => void,
-  ): () => void;
-}
-
 export interface HostHttpRequest {
   url: string;
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -95,10 +88,59 @@ export interface HostHttpResponse {
   body: string;
 }
 
+export interface HostRpcRequestMessage {
+  ns: typeof ZOET_RPC_NAMESPACE;
+  kind: "request";
+  id: number;
+  method:
+    | "player.play"
+    | "http.fetch"
+    | "http.setTrustedOrigin"
+    | "http.listTrustedOrigins"
+    | "storage.get"
+    | "storage.set"
+    | "storage.delete"
+    | "secrets.get"
+    | "secrets.set"
+    | "secrets.delete";
+  params?: unknown;
+}
+
+export interface HostRpcResponseMessage {
+  ns: typeof ZOET_RPC_NAMESPACE;
+  kind: "response";
+  id: number;
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+export interface HostRpcEventMessage {
+  ns: typeof ZOET_RPC_NAMESPACE;
+  kind: "event";
+  event: keyof PlaybackEventMap | "theme:update";
+  payload: unknown;
+}
+
+export type ZoetRpcMessage =
+  | HostRpcRequestMessage
+  | HostRpcResponseMessage
+  | HostRpcEventMessage;
+
+export interface HostPlayerApi {
+  play(payload: PlaySessionPayload): Promise<void>;
+  on<K extends keyof PlaybackEventMap>(
+    event: K,
+    handler: (payload: PlaybackEventMap[K]) => void,
+  ): () => void;
+}
+
 export interface HostBridge {
   player: HostPlayerApi;
   http: {
     fetch(request: HostHttpRequest): Promise<HostHttpResponse>;
+    setTrustedOrigin(origin: string, trusted: boolean): Promise<void>;
+    listTrustedOrigins(): Promise<string[]>;
   };
   storage: {
     get<T = unknown>(key: string): Promise<T | null>;
@@ -109,5 +151,159 @@ export interface HostBridge {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
     delete(key: string): Promise<void>;
+  };
+  onThemeChange(handler: (vars: Record<string, string>) => void): () => void;
+  dispose(): void;
+}
+
+export interface MessagePortLike {
+  postMessage(message: unknown, targetOrigin?: string): void;
+}
+
+export interface MessageSourceLike {
+  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  removeEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+}
+
+export function applyHostThemeVars(vars: Record<string, string>): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  for (const [key, value] of Object.entries(vars)) {
+    if (key.startsWith("--")) {
+      root.style.setProperty(key, value);
+    }
+  }
+}
+
+/**
+ * Creates a sandboxed plugin client speaking Zoet's typed `postMessage` RPC protocol.
+ */
+export function createZoetHost(options?: {
+  parentWindow?: MessagePortLike;
+  selfWindow?: MessageSourceLike;
+  timeoutMs?: number;
+}): HostBridge {
+  const parentWin: MessagePortLike | undefined =
+    options?.parentWindow ?? (typeof window !== "undefined" ? window.parent : undefined);
+  const selfWin: MessageSourceLike | undefined =
+    options?.selfWindow ??
+    (typeof window !== "undefined" ? (window as unknown as MessageSourceLike) : undefined);
+  const timeoutMs = options?.timeoutMs ?? 30_000;
+
+  let nextId = 1;
+  const pending = new Map<
+    number,
+    {
+      resolve: (value: unknown) => void;
+      reject: (reason: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+
+  const handleMessage = (event: { data: unknown }) => {
+    const msg = event.data as Partial<ZoetRpcMessage> | null;
+    if (!msg || msg.ns !== ZOET_RPC_NAMESPACE) return;
+
+    if (msg.kind === "response" && typeof msg.id === "number") {
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.ok) {
+        entry.resolve(msg.result);
+      } else {
+        entry.reject(new Error(msg.error ?? "Zoet host RPC failed"));
+      }
+      return;
+    }
+
+    if (msg.kind === "event" && typeof msg.event === "string") {
+      if (msg.event === "theme:update" && msg.payload && typeof msg.payload === "object") {
+        applyHostThemeVars(msg.payload as Record<string, string>);
+      }
+      const handlers = listeners.get(msg.event);
+      if (handlers) {
+        for (const fn of handlers) {
+          fn(msg.payload);
+        }
+      }
+    }
+  };
+
+  selfWin?.addEventListener("message", handleMessage);
+
+  function call<T>(method: HostRpcRequestMessage["method"], params?: unknown): Promise<T> {
+    if (!parentWin) {
+      return Promise.reject(new Error("Zoet host window is unavailable"));
+    }
+    const id = nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Zoet host RPC timed out (${method})`));
+      }, timeoutMs);
+
+      pending.set(id, {
+        resolve: (value) => resolve(value as T),
+        reject,
+        timer,
+      });
+
+      const msg: HostRpcRequestMessage = {
+        ns: ZOET_RPC_NAMESPACE,
+        kind: "request",
+        id,
+        method,
+        params,
+      };
+      parentWin.postMessage(msg, "*");
+    });
+  }
+
+  function subscribe(event: string, handler: (payload: unknown) => void): () => void {
+    let set = listeners.get(event);
+    if (!set) {
+      set = new Set();
+      listeners.set(event, set);
+    }
+    set.add(handler);
+    return () => {
+      set?.delete(handler);
+    };
+  }
+
+  return {
+    player: {
+      play: (payload) => call<void>("player.play", payload),
+      on: (event, handler) => subscribe(event, handler as (payload: unknown) => void),
+    },
+    http: {
+      fetch: (request) => call<HostHttpResponse>("http.fetch", request),
+      setTrustedOrigin: (origin, trusted) =>
+        call<void>("http.setTrustedOrigin", { origin, trusted }),
+      listTrustedOrigins: () => call<string[]>("http.listTrustedOrigins"),
+    },
+    storage: {
+      get: <T = unknown>(key: string) => call<T | null>("storage.get", { key }),
+      set: (key, value) => call<void>("storage.set", { key, value }),
+      delete: (key) => call<void>("storage.delete", { key }),
+    },
+    secrets: {
+      get: (key) => call<string | null>("secrets.get", { key }),
+      set: (key, value) => call<void>("secrets.set", { key, value }),
+      delete: (key) => call<void>("secrets.delete", { key }),
+    },
+    onThemeChange: (handler) =>
+      subscribe("theme:update", handler as (payload: unknown) => void),
+    dispose: () => {
+      selfWin?.removeEventListener("message", handleMessage);
+      for (const [, entry] of pending) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error("Zoet plugin SDK disposed"));
+      }
+      pending.clear();
+      listeners.clear();
+    },
   };
 }
