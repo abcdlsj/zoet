@@ -2,89 +2,91 @@
 
 A cross-platform modular desktop video player built with **Tauri v2 (Rust)** and **`libmpv`** (`vo=gpu-next` / `libplacebo`).
 
-Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); implementation decisions and platform trade-offs are recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); implementation decisions, shader licensing, and platform trade-offs are recorded in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
-## Phase 1 Status
+## Current Milestone Status (Phase 1 + Phase 2)
 
-Phase 1 delivers the cross-platform rendering foundation and minimalist playback HUD loop:
-
-- **Monorepo & Crate Boundaries**: Structured per `docs/DESIGN.md` §2.3 with clean architectural boundaries for Phase 2–4 crates (`plugin-runtime`, `ai-pipeline`, `os-integration`, `@zoet/plugin-sdk`).
-- **Rendering & Concurrency (`crates/player-core`)**:
-  - Direct `libmpv` v2 C FFI wrapper configured with `vo=gpu-next` (`libplacebo`), `hwdec=auto-safe`, and input/OSD delegation to the HUD layer.
-  - Dedicated wakeup-driven event loop (`mpv_wait_event` / `mpv_wakeup`, zero polling) with async command dispatch that never blocks the OS UI main thread.
-  - Tiered telemetry throttling: ~12 Hz HUD progress streamed via Tauri `Channel`, plus a 0.1 Hz plugin progress gateway hook (bypassed on `pause`, `seek`, and `eof`).
-- **Native Window Compositing (`apps/desktop/src-tauri`)**:
-  - **macOS (Apple Silicon, verified)**: Transparent `WKWebView` layered over a `CAMetalLayer`-backed `MpvContainerView` inside a single `NSWindow`, bridging `mpv`'s `macvk` Metal surface (see ADR-002), center-anchored aspect-ratio window fit (clamped to 85% of monitor work area), macOS traffic-light fade sync, and single-instance Browse / Play / Mini-Player switching.
-  - **Windows (implemented, not yet verified on physical hardware)**: Win32 `WS_DISABLED` child `HWND` at `HWND_BOTTOM` beneath a transparent WebView2 layer (`d3d11` default, `vulkan` selectable) with `SetWindowPos` bounds synchronization and `OwnedOverlay` compatibility hook.
-  - **Linux (scaffolded, not yet verified)**: Startup display-server probe (`WAYLAND_DISPLAY` / `DISPLAY`) and option routing.
-- **Minimalist HUD & Interaction (`apps/desktop`)**:
-  - Dark Vibrancy Glass floating OSC capsule (repositionable by dragging, hover-expanding seek track with timecode tooltip, hover-expanding volume slider, speed and subtitle/audio track popovers).
-  - Top-left transient OSD pill (`1.2s` hold + `180ms` ease-out fade; persistent badge during long-press fast-forward).
-  - Anti-accidental-click window drag state machine (`> 4px` drags window; `<= 4px` discriminates single vs. double click).
-  - HUD & cursor auto-hide state machine (`2.0s` stillness hide, `> 2px` wake, locked when paused, hovering chrome, or scrubbing).
-  - Core `mpv` / IINA keyboard shortcuts, long-press `Right` (> `250ms`) temporary `2.0x` speedup, and trackpad/wheel volume & seek gestures.
+- **Core Rendering & Concurrency (`crates/player-core`)**:
+  - Direct `libmpv` v2 C FFI wrapper configured with `vo=gpu-next` (`libplacebo`), `hwdec=auto-safe`, and input/OSD delegation to the HUD layer behind a testable `PlayerController` trait.
+  - Dedicated wakeup-driven event loop (`mpv_wait_event` / `mpv_wakeup`, zero polling) with async command dispatch and tiered throttling (~12 Hz HUD telemetry via Tauri `Channel`; 0.1 Hz plugin progress bypassed on `pause`, `seek`, and `eof`).
+- **GPU Real-Time Super-Resolution (`crates/player-core/src/upscale.rs`, `assets/shaders/`)**:
+  - Built-in hot-switchable GLSL presets: **Clear Lines** (`ArtCNN_C4F16`), **Denoise & Restore** (`Anime4K` + `deband`), and **Cinema Sharpness** (`FSRCNNX_x2_8-0-4-1` + `KrigBilateral`).
+  - Automatic bypass for native 4K (`>= 2160p`) or sources meeting/exceeding the current physical viewport height.
+  - Dropped-frame circuit breaker observing `vo-delayed-frame-count` (> 5% drop rate sustained over 3 seconds) with one-click downgrade alert.
+  - In-frame **A/B Split-Screen Comparison** shaders (`zoet_ab_*.glsl`) compatible with both `LUMA` and `MAIN` shader hooks.
+- **Sandboxed Plugin Runtime (`crates/plugin-runtime`, `packages/plugin-sdk`)**:
+  - 100% media-source-agnostic core: plugin directory scanner, `manifest.json` semver & security validation, root-confined `plugin://` custom URI scheme protocol, and `<iframe sandbox="allow-scripts allow-forms">` isolation kept mounted across Play Mode transitions.
+  - Controlled `reqwest` CORS proxy (`host.http.fetch`) enforcing `permissions.network` allowlists, explicit per-origin self-signed TLS opt-in (mirrored to `libmpv`'s `tls-verify`), and automatic credential-header stripping across cross-origin redirects.
+  - Per-plugin isolated SQLite (WAL) storage (`host.storage`, `host.secrets`, trusted origins) and zero-dependency `@zoet/plugin-sdk` `postMessage` RPC client (`host.player.play`, `host.player.on`).
+- **Official Emby Reference Plugin (`plugins/emby`)**:
+  - Built strictly on the plugin SDK contract: sign-in with self-signed TLS opt-in, poster wall, series/episode detail view, resume playback from `PlaybackPositionTicks`, intro markers (`Skip Intro  Tab` contextual pill), `playback:started` / `playback:progress` / `playback:stopped` / `playback:next` / `playback:prev` reporting, and HLS transcode fallback on error.
+- **Native Window Compositing & Minimalist HUD (`apps/desktop`)**:
+  - **macOS (Apple Silicon, verified)**: Transparent `WKWebView` over a `CAMetalLayer`-backed `MpvContainerView` inside a single `NSWindow` bridging `mpv`'s `macvk` Metal surface (ADR-002), center-anchored aspect-ratio window fit (clamped to 85% work area), traffic-light fade sync, and single-instance Browse / Play / Mini-Player transitions.
+  - **Windows (implemented, not yet verified on physical hardware)**: Frameless Win32 `WS_DISABLED` child `HWND` at `HWND_BOTTOM` beneath transparent WebView2 (`d3d11` default, `vulkan` selectable) with `SetWindowPos` bounds sync and `OwnedOverlay` compatibility hook.
+  - **Linux (scaffolded, not yet verified)**: Startup display-server probe (`WAYLAND_DISPLAY` / `DISPLAY`).
+  - Dark Vibrancy Glass floating OSC capsule (draggable, seek track with marker notches & timecode tooltip, hover volume, speed/track/upscaling popovers), top-left OSD pill, anti-accidental-click drag guard (`> 4px`), HUD/cursor auto-hide state machine (`2.0s`), core `mpv`/IINA shortcuts, and long-press `Right` (`> 250ms`) temporary `2.0x` speedup.
 
 ## Repository Layout
 
 ```text
 .
 ├── apps/desktop/              # SolidJS + TypeScript HUD frontend & Tauri v2 Rust host (src-tauri/)
-├── crates/player-core/        # libmpv FFI engine, throttling gateway, geometry math, wid config
-├── crates/plugin-runtime/     # Phase 2 boundary: plugin manifest & registry contracts
+├── crates/player-core/        # libmpv FFI engine, PlayerController trait, throttling, geometry, upscaling
+├── crates/plugin-runtime/     # Manifest validation, plugin:// asset loader, CORS proxy, SQLite WAL storage
 ├── crates/ai-pipeline/        # Phase 3 boundary: subtitle translation & ASR pipeline contracts
 ├── crates/os-integration/     # Phase 4 boundary: media center, PiP, sleep inhibitor, keychain traits
-├── packages/plugin-sdk/       # Phase 2 boundary: zero-dependency TypeScript plugin SDK types
-├── plugins/emby/              # Phase 2 placeholder for the official Emby reference plugin
-├── assets/shaders/            # Phase 2 placeholder for built-in GLSL upscaling shaders
+├── packages/plugin-sdk/       # Zero-dependency TypeScript postMessage RPC SDK for plugins
+├── plugins/emby/              # Official Emby reference plugin (media.emby)
+├── assets/shaders/            # Built-in GLSL super-resolution & A/B split shaders + license table
+├── tests/mock-emby/           # Local Mock Emby Server & E2E test fixture (not shipped)
 └── docs/
     ├── DESIGN.md              # Authoritative architecture & UX specification
-    └── DECISIONS.md           # Implementation ADRs and platform notes
+    └── DECISIONS.md           # Implementation ADRs, shader licenses, and platform notes
 ```
 
 ## Prerequisites
 
 - **Rust**: 1.90+ (`rustup`)
-- **Node.js**: 20+ and **pnpm** 9+
+- **Node.js**: 22+ and **pnpm** 9+
 - **`libmpv`**:
-  - **macOS (Apple Silicon / Intel)**:
-    ```bash
-    brew install mpv
-    ```
-  - **Windows** *(not yet runtime-verified)*:
-    Download a prebuilt `libmpv` dev package (`mpv-dev-x86_64`) with `libmpv-2.dll` and its import library (`mpv.lib` / `libmpv.dll.a`), set `MPV_LIB_DIR` to the library directory, and place `libmpv-2.dll` beside the built executable or on `PATH`.
-  - **Linux** *(not yet runtime-verified)*:
-    Install `libmpv-dev` (Debian/Ubuntu) or `mpv` (Arch/Fedora) and `pkg-config`.
+  - **macOS**: `brew install mpv`
+  - **Windows** *(not yet runtime-verified)*: Install prebuilt `libmpv` (`mpv.lib` / `libmpv-2.dll`), set `MPV_LIB_DIR`, and place `libmpv-2.dll` beside the binary or on `PATH`.
+  - **Linux** *(not yet runtime-verified)*: Install `libmpv-dev` (Debian/Ubuntu) or `mpv` (Arch/Fedora) and `pkg-config`.
 
 ## Build & Run
 
-1. Install JavaScript workspace dependencies:
-   ```bash
-   pnpm install
-   ```
+```bash
+# 1. Install JS workspace dependencies and build the desktop frontend
+pnpm install
+pnpm build
 
-2. Build the frontend bundle:
-   ```bash
-   pnpm build
-   ```
+# 2. Run the desktop application
+cargo run -p zoet-desktop
 
-3. Run the desktop application (or pass a local video path to open immediately):
-   ```bash
-   cargo run -p zoet-desktop
-   # Or open a local video directly:
-   cargo run -p zoet-desktop -- /path/to/video.mp4
-   ```
+# Optional CLI flags for local testing:
+cargo run -p zoet-desktop -- /path/to/video.mp4 --upscale=animeClean --split-compare
+```
 
-4. For live frontend HMR during UI development, start Vite in one terminal (`pnpm dev`) and run Tauri dev or `cargo run -p zoet-desktop` against `http://localhost:1420`.
+### Testing Emby Plugin Against the Local Mock Server
+
+Start the non-shipped mock Emby fixture in one terminal (optionally pointing `--media` at any local `.mp4` file), then launch Zoet and open **Emby** from the left navigation rail:
+
+```bash
+node tests/mock-emby/server.mjs --port=8096 --media=/path/to/sample.mp4
+cargo run -p zoet-desktop
+```
+
+Sign in with server URL `http://127.0.0.1:8096` and any username (e.g. `demo`, blank password).
 
 ## Testing & Verification
 
 ```bash
-# Rust formatting, lints, and unit tests
+# Rust formatting, strict clippy lints, and workspace unit + integration tests
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# TypeScript typecheck, unit tests, and production bundle
+# TypeScript typecheck, SDK & HUD state-machine tests, Emby E2E fixture test, and production build
 pnpm typecheck
 pnpm test
 pnpm build
@@ -97,6 +99,7 @@ pnpm build
 | `Space` | Play / Pause |
 | `Left` / `Right` | Seek `-5s` / `+5s` (`Shift` for `-1s` / `+1s`) |
 | Hold `Right` (`> 250ms`) | Temporary `2.0x` fast-forward (restores on release) |
+| `Tab` | Skip active `intro` marker when contextual pill is shown |
 | `Up` / `Down` | Volume `+5%` / `-5%` |
 | `M` | Toggle mute |
 | `,` / `.` | Frame step backward / forward |
@@ -115,6 +118,6 @@ pnpm build
 
 | Platform | Status | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | Verified | Built, unit-tested, and verified playing local video with `vo=gpu-next` (`macvk` / MoltenVK) + transparent HUD overlay. |
-| **Windows (Win32 + WebView2)** | Unverified on hardware | Win32 child `HWND` (`WS_DISABLED`, `HWND_BOTTOM`) + `d3d11`/`vulkan` backend code is structurally in place; physical Windows validation is pending. |
-| **Linux (X11 / Wayland)** | Unverified on hardware | Display-server probe and option routing are in place; physical Linux validation is pending. |
+| **macOS (Apple Silicon)** | Verified | Verified unit/integration suites, live local playback with `vo=gpu-next` (`macvk`) + `ArtCNN`/`Anime4K`/`FSRCNNX` + A/B split shaders, and full Emby plugin flow against the local mock Emby server. |
+| **Windows (Win32 + WebView2)** | Unverified on hardware | Win32 child `HWND` (`WS_DISABLED`, `HWND_BOTTOM`), `d3d11`/`vulkan` options, and `OwnedOverlay` hook are structurally implemented; physical Windows verification is pending. |
+| **Linux (X11 / Wayland)** | Unverified on hardware | Display-server probe and option routing are in place; physical Linux verification is pending. |

@@ -45,4 +45,36 @@ This document records technical decisions made during Zoet's implementation wher
 ## ADR-006: Phase 1 Persistence Scope for Recent Files
 
 - **Context**: `docs/DESIGN.md` section 2.1 allocates SQLite (WAL mode) for playback history, resume points, subtitle caches, and plugin KV storage.
-- **Decision**: In Phase 1, the Browse Mode recent-files strip uses lightweight `localStorage` persistence on the desktop frontend so users can immediately test one-click reopen/resume without introducing SQLite schema migrations before Phase 2's plugin & cache tables are finalized.
+- **Decision**: Local recent-files history currently uses lightweight `localStorage` on the desktop frontend, while per-plugin isolated KV storage, secrets, and trusted self-signed TLS origins use SQLite in WAL mode (`crates/plugin-runtime`). Local playback history migration into the shared SQLite store can follow in Phase 3 alongside subtitle segment caches.
+
+## ADR-007: Bundled GLSL Shader Licensing & A/B Split-Screen Hook Architecture
+
+- **Context**: `docs/DESIGN.md` section 4.1 specifies real-time GPU upscaling presets (`Anime4K`, `ArtCNN_C4F16`, `FSRCNNX_x2_8-0-4-1`, `KrigBilateral`) and an in-frame A/B split-screen comparison mode without external ML runtimes.
+- **Decision**:
+  - Bundle the official upstream plaintext `.glsl` shaders (~405 KB total) in `assets/shaders/` so all three presets work offline out-of-the-box within the `< 25 MB` package budget:
+    - **ArtCNN (`ArtCNN_C4F16.glsl`)**: MIT License (Joao Chrisostomo, Kacper Michajłow).
+    - **Anime4K (`Anime4K_Clamp_Highlights.glsl`, `Anime4K_Restore_CNN_M.glsl`, `Anime4K_Upscale_CNN_x2_M.glsl`, `Anime4K_Upscale_Denoise_CNN_x2_M.glsl`)**: MIT License (bloc97).
+    - **FSRCNNX (`FSRCNNX_x2_8-0-4-1.glsl`)**: GNU LGPL v3.0 or later (igv).
+    - **KrigBilateral (`KrigBilateral.glsl`)**: GNU LGPL v3.0 or later (Shiandow / igv).
+    - **Zoet A/B Split Shaders (`zoet_ab_*.glsl`)**: MIT License (Zoet Contributors).
+  - **LGPL-3.0 Compliance**: `FSRCNNX` and `KrigBilateral` are shipped as separate, uncompiled plaintext `.glsl` resource files loaded dynamically by `libmpv` at runtime rather than compiled or statically linked into Zoet's Rust binary, allowing end users to inspect or replace them freely. Full attributions are tracked in `assets/shaders/README.md`.
+  - **A/B Split-Screen Hooks**: Because `ArtCNN`/`FSRCNNX` hook mpv's `LUMA` stage while `Anime4K` hooks `MAIN`, `resolve_shader_chain` wraps `LUMA` presets with `zoet_ab_capture_luma.glsl` -> preset -> `zoet_ab_split_luma.glsl` -> `zoet_ab_divider.glsl`, and wraps `MAIN` presets with `zoet_ab_capture_main.glsl` -> preset -> `zoet_ab_split_main.glsl`.
+
+## ADR-008: Isolated Plugin Storage & Secrets Boundary
+
+- **Context**: `docs/DESIGN.md` sections 2.1 and 5.3 isolate plugin KV state in SQLite (WAL) and credentials in OS-native Keychain / Credential Manager.
+- **Decision**: Phase 2 persists plugin KV entries (`plugin_kv`), user-approved self-signed origins (`plugin_trusted_origins`), and plugin secrets (`plugin_secrets`) in SQLite WAL mode strictly partitioned by `plugin_id` with permission enforcement (`permissions.storage`) and single-call `clear_plugin` cleanup. Swapping `plugin_secrets` onto macOS Keychain / Windows Credential Manager via `crates/os-integration::SecretStore` is deferred to Phase 4 so headless CI and cross-platform tests remain deterministic without OS keychain unlock prompts.
+
+## ADR-009: `plugin://` Sandbox Protocol & Redirect Credential Stripping
+
+- **Context**: `docs/DESIGN.md` sections 5.2, 5.3, and 7.2 require sandboxed `<iframe>` plugin execution, a `plugin://` custom protocol, CORS-free `reqwest` proxying with explicit self-signed certificate opt-in, and auth-header stripping across cross-origin redirects.
+- **Decision**:
+  - `plugin://<id>/<path>` canonicalizes asset paths against the plugin's root directory and rejects any traversal or symlink escape.
+  - `PluginHttpProxy` configures `reqwest` with `redirect::Policy::none()` and executes a bounded 10-hop redirect loop that re-checks `permissions.network` at every hop and strips `Authorization`, `Cookie`, `Proxy-Authorization`, `X-Emby-Token`, `X-MediaBrowser-Token`, `X-Plex-Token`, and `X-API-Key` whenever scheme, host, or port changes.
+  - Self-signed HTTPS trust requires BOTH `permissions.allowSelfSignedTls: true` in `manifest.json` AND explicit user approval stored per `(plugin_id, origin)`. That exact trust decision is mirrored to `libmpv`'s `tls-verify` property when launching media playback for that origin.
+
+## ADR-010: Emby Reference Plugin Packaging & Local Mock Test Fixture
+
+- **Context**: `plugins/emby` serves as the acceptance benchmark for the plugin architecture, and no live external Emby server is assumed in development or CI.
+- **Decision**: Author `plugins/emby/` as zero-build ES modules (`manifest.json`, `index.html`, `app.js`, `emby-client.mjs`, `sdk-bridge.js`, `styles.css`, `icon.svg`) speaking the exact `zoet.plugin.rpc.v1` contract defined in `@zoet/plugin-sdk`, inheriting Zoet's semantic CSS variables via `theme:update`. Provide a standalone, non-shipped local mock Emby server (`tests/mock-emby/server.mjs`) and E2E test (`tests/mock-emby/emby-e2e.test.mjs`) verifying login, poster wall, resume ticks, intro markers, HTTP Range streaming, progress reporting, episode switching, and stop reporting.
+
