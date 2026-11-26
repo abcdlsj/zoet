@@ -99,4 +99,12 @@ This document records technical decisions made during Zoet's implementation wher
     3. Transparent `WKWebView`: Renders crisp monochrome iconography, typography, and hairline borders with `backdrop-filter: none` when native glass is active (avoiding double-blur), and `--browse-bg: transparent` with translucent neutral card surfaces so both the Local Browse stage and sandboxed plugin iframes sit directly on the native macOS 26 Liquid Glass window chrome.
   - **Verification Scope**: Live-verified on macOS 26.4.1 (Apple Silicon). The macOS `< 26` `NSVisualEffectView` fallback branch is compiled and type-checked on every build, but has not been runtime-verified on a physical macOS 15/14 host.
 
+## ADR-013: Generic Binary HTTP Proxy Mode (`responseType: "base64"`) & Bundled Emby Plugin
+
+- **Context**: Sandboxed plugins render artwork via `<img src="...">`, which works directly for HTTP and CA-trusted HTTPS origins. However, when a user opts into trusting a self-signed HTTPS origin (`host.http.setTrustedOrigin`), Rust `reqwest` and `libmpv` honor that trust decision while the WebView's native `<img>` loader still rejects untrusted certificates. Additionally, rewriting `plugins/emby` as a full-featured general-purpose client benefits from TypeScript + SolidJS while `PluginCatalog` loads `plugins/emby` directly from disk at runtime without invoking a bundler.
+- **Decision**:
+  - Extend `HostHttpRequest` in `@zoet/plugin-sdk` and `HttpProxyRequest` in `crates/plugin-runtime` with an optional, source-agnostic `responseType?: "text" | "base64"` field (defaulting to `"text"` for full backward compatibility). When `"base64"` is requested, `PluginHttpProxy` reads raw response bytes and returns standard Base64 in `body`, allowing any plugin to load binary artwork or assets over trusted self-signed HTTPS origins and authenticated endpoints without weakening WebView TLS policy.
+  - Author `plugins/emby` in TypeScript + SolidJS (reusing workspace dependencies) bundled via Vite into deterministic, hash-free files under `plugins/emby/dist/` (`app.js`, `app.css`) loaded by `plugins/emby/index.html` (`manifest.entry = "index.html"`), and commit `plugins/emby/dist/` so `PluginCatalog::load_from_dirs` always finds a ready-to-serve bundle without a runtime build step.
+
+
 

@@ -65,18 +65,25 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     });
     await playPromise;
 
-    const fetchPromise = host.http.fetch({ url: "http://127.0.0.1:8096/Items" });
+    const fetchPromise = host.http.fetch({
+      url: "http://127.0.0.1:8096/Items",
+      responseType: "base64",
+    });
     assert.equal(ch.sentToParent.length, 2);
+    assert.deepEqual(ch.sentToParent[1].params, {
+      url: "http://127.0.0.1:8096/Items",
+      responseType: "base64",
+    });
     ch.reply({
       ns: ZOET_RPC_NAMESPACE,
       kind: "response",
       id: ch.sentToParent[1].id,
       ok: true,
-      result: { status: 200, headers: {}, body: '{"Items":[]}' },
+      result: { status: 200, headers: {}, body: "eyJJdGVtcyI6W119" },
     });
     const resp = await fetchPromise;
     assert.equal(resp.status, 200);
-    assert.equal(resp.body, '{"Items":[]}');
+    assert.equal(resp.body, "eyJJdGVtcyI6W119");
 
     host.dispose();
   });

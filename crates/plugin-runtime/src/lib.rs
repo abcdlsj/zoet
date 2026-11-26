@@ -14,7 +14,8 @@ pub use manifest::{
     PluginManifest, PluginPermissions, SidebarEntry,
 };
 pub use proxy::{
-    self_signed_allowed, url_origin, HttpProxyRequest, HttpProxyResponse, PluginHttpProxy,
+    self_signed_allowed, url_origin, HttpProxyRequest, HttpProxyResponse, HttpResponseType,
+    PluginHttpProxy,
 };
 pub use storage::PluginStorage;
 

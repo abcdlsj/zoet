@@ -25,6 +25,14 @@ const SENSITIVE_REDIRECT_HEADERS: &[&str] = &[
     "x-api-key",
 ];
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpResponseType {
+    #[default]
+    Text,
+    Base64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpProxyRequest {
@@ -34,6 +42,8 @@ pub struct HttpProxyRequest {
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub body: Option<String>,
+    #[serde(default)]
+    pub response_type: HttpResponseType,
 }
 
 fn default_method() -> String {
@@ -157,10 +167,19 @@ impl PluginHttpProxy {
                     resp_headers.insert(k.as_str().to_string(), val_str.to_string());
                 }
             }
-            let resp_body = resp
-                .text()
-                .await
-                .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+            let resp_body = match request.response_type {
+                HttpResponseType::Text => resp
+                    .text()
+                    .await
+                    .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?,
+                HttpResponseType::Base64 => {
+                    let bytes = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+                    encode_base64(&bytes)
+                }
+            };
 
             return Ok(HttpProxyResponse {
                 status,
@@ -235,6 +254,38 @@ fn build_header_map(raw: &HashMap<String, String>) -> Result<HeaderMap, PluginRu
     Ok(map)
 }
 
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +353,7 @@ mod tests {
                     method: "GET".into(),
                     headers,
                     body: None,
+                    response_type: HttpResponseType::Text,
                 },
             )
             .await
@@ -334,11 +386,58 @@ mod tests {
                     method: "GET".into(),
                     headers: HashMap::new(),
                     body: None,
+                    response_type: HttpResponseType::Text,
                 },
             )
             .await
             .unwrap_err();
 
         assert!(matches!(err, PluginRuntimeError::PermissionDenied { .. }));
+    }
+
+    #[tokio::test]
+    async fn encodes_binary_responses_as_base64_when_requested() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let proxy = PluginHttpProxy::new().unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let payload: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(header.as_bytes()).await;
+                let _ = stream.write_all(payload).await;
+            }
+        });
+
+        let perms = PluginPermissions {
+            network: vec!["127.0.0.1".into()],
+            ..Default::default()
+        };
+
+        let resp = proxy
+            .fetch(
+                "media.test",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: format!("http://127.0.0.1:{port}/poster.png"),
+                    method: "GET".into(),
+                    headers: HashMap::new(),
+                    body: None,
+                    response_type: HttpResponseType::Base64,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status, 200);
+        assert_eq!(resp.body, "iVBORw0KGgo=");
     }
 }

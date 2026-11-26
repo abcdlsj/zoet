@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use zoet_plugin_runtime::{HttpProxyRequest, PluginCatalog, PluginHttpProxy, PluginStorage};
+use zoet_plugin_runtime::{
+    HttpProxyRequest, HttpResponseType, PluginCatalog, PluginHttpProxy, PluginStorage,
+};
 
 /// Verifies the real `plugins/emby` package loads cleanly through `PluginCatalog`,
 /// serves sandboxed `plugin://` assets, proxies authenticated requests through
@@ -69,6 +71,7 @@ async fn emby_plugin_manifest_assets_proxy_and_storage_end_to_end() {
                 method: "POST".into(),
                 headers: HashMap::from([("Content-Type".into(), "application/json".into())]),
                 body: Some(r#"{"Username":"demo","Pw":""}"#.into()),
+                response_type: HttpResponseType::Text,
             },
         )
         .await
@@ -105,6 +108,7 @@ async fn emby_plugin_manifest_assets_proxy_and_storage_end_to_end() {
                 method: "GET".into(),
                 headers: HashMap::from([("X-Emby-Token".into(), token.to_string())]),
                 body: None,
+                response_type: HttpResponseType::Text,
             },
         )
         .await

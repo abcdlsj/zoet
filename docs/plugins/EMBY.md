@@ -198,14 +198,13 @@ On startup, if `emby.servers.v2` is absent but legacy `emby.serverConfig` + `emb
 
 ```
 plugins/emby/
-├── manifest.json             # entry: "dist/index.html", sidebar icon: "icon.svg"
+├── manifest.json             # entry: "index.html", sidebar icon: "icon.svg"
 ├── icon.svg                  # monochrome sidebar icon for Zoet's left rail
+├── index.html                # Static plugin entry loading ./dist/app.css and ./dist/app.js
 ├── package.json              # @zoet/plugin-emby (build, typecheck, test scripts)
 ├── tsconfig.json
-├── vite.config.ts            # deterministic bundle -> dist/index.html, dist/app.js, dist/app.css
-├── index.html                # Vite entry template
+├── vite.config.ts            # deterministic bundle -> dist/app.js, dist/app.css
 ├── dist/                     # Compiled plugin bundle (committed — see rationale below)
-│   ├── index.html
 │   ├── app.js
 │   └── app.css
 └── src/

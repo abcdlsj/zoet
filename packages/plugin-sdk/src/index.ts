@@ -75,11 +75,14 @@ export interface PlaybackEventMap {
   "playback:error": PlaybackErrorEvent;
 }
 
+export type HostHttpResponseType = "text" | "base64";
+
 export interface HostHttpRequest {
   url: string;
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   headers?: Record<string, string>;
   body?: string;
+  responseType?: HostHttpResponseType;
 }
 
 export interface HostHttpResponse {
