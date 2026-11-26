@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/player-core",
     "crates/plugin-runtime",
     "crates/ai-pipeline",
     "crates/os-integration",
