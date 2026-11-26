@@ -1,5 +1,6 @@
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
+import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
 import type {
   PlaybackSnapshot,
   PluginDescriptor,
@@ -13,7 +14,14 @@ import {
   HomeIcon,
   PauseIcon,
   PlayIcon,
+  SettingsIcon,
 } from "./Icons";
+
+const THEME_LABELS: Record<ThemePreference, string> = {
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+};
 
 export interface ThumbnailEntry {
   status: "loading" | "ready" | "error";
@@ -32,6 +40,8 @@ interface BrowseViewProps {
   miniActive: boolean;
   miniRect: ViewportRect;
   snapshot: PlaybackSnapshot;
+  themePreference: ThemePreference;
+  onChangeTheme: (pref: ThemePreference) => void;
   onSelectTab: (tabId: string) => void;
   onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
   onOpenDialog: () => void;
@@ -51,6 +61,7 @@ interface BrowseViewProps {
  */
 export function BrowseView(props: BrowseViewProps) {
   const hasPlugins = () => props.plugins.length > 0;
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   return (
     <div
@@ -64,11 +75,50 @@ export function BrowseView(props: BrowseViewProps) {
         class="browse-drag-strip"
         classList={{ "is-macos": props.os === "macos" }}
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).closest("button")) return;
+          if ((e.target as HTMLElement).closest("button, .settings-popover, .settings-scrim")) {
+            return;
+          }
           props.onStartDrag();
         }}
       >
         <span class="browse-brand">Zoet</span>
+        <div class="browse-strip-actions">
+          <button
+            type="button"
+            class="icon-btn browse-settings-btn"
+            classList={{ "is-active": settingsOpen() }}
+            title="Settings"
+            aria-label="Settings"
+            aria-expanded={settingsOpen()}
+            onClick={() => setSettingsOpen((open) => !open)}
+          >
+            <SettingsIcon size={16} />
+          </button>
+          <Show when={settingsOpen()}>
+            <div class="settings-scrim" onClick={() => setSettingsOpen(false)} />
+            <div class="settings-popover" role="dialog" aria-label="Settings">
+              <div class="settings-row">
+                <span class="settings-label">Appearance</span>
+                <div class="segmented" role="radiogroup" aria-label="Appearance">
+                  <For each={THEME_PREFERENCES}>
+                    {(pref) => (
+                      <button
+                        type="button"
+                        class="segmented-item"
+                        classList={{ "is-active": props.themePreference === pref }}
+                        role="radio"
+                        aria-checked={props.themePreference === pref}
+                        onClick={() => props.onChangeTheme(pref)}
+                      >
+                        {THEME_LABELS[pref]}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </div>
+          </Show>
+        </div>
       </div>
 
       <div class="browse-body">

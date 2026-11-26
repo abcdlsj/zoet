@@ -41,6 +41,11 @@ import {
   shouldIgnoreKeyTarget,
 } from "./lib/shortcuts";
 import {
+  loadThemePreference,
+  saveThemePreference,
+  type ThemePreference,
+} from "./lib/themePreference";
+import {
   INITIAL_SNAPSHOT,
   INITIAL_UPSCALE_STATUS,
   type ActivePluginSession,
@@ -70,6 +75,9 @@ const PRESET_LABELS: Record<UpscalePreset, string> = {
 export function App() {
   const [os, setOs] = createSignal("macos");
   const [glassMaterial, setGlassMaterial] = createSignal<GlassMaterial>("css");
+  const [themePreference, setThemePreference] = createSignal<ThemePreference>(
+    loadThemePreference(),
+  );
   const [mode, setMode] = createSignal<WindowMode>("browse");
   const [oscLayoutTick, setOscLayoutTick] = createSignal(0);
   let playCanvasEl: HTMLDivElement | undefined;
@@ -500,6 +508,12 @@ export function App() {
     });
   }
 
+  function changeThemePreference(pref: ThemePreference) {
+    setThemePreference(pref);
+    saveThemePreference(pref);
+    void ipc.setWindowTheme(pref);
+  }
+
   async function handleOpenDialog() {
     const picked = await ipc.pickVideoFile();
     if (picked) {
@@ -822,6 +836,7 @@ export function App() {
     window.addEventListener("keydown", executeShortcut);
     window.addEventListener("keyup", handleKeyUp);
     themeMedia.addEventListener("change", onThemeChange);
+    void ipc.setWindowTheme(themePreference());
 
     let unlistenDrop: (() => void) | undefined;
     let unlistenPluginProgress: (() => void) | undefined;
@@ -934,6 +949,8 @@ export function App() {
         miniActive={mode() === "miniPlayer"}
         miniRect={miniRect()}
         snapshot={snapshot()}
+        themePreference={themePreference()}
+        onChangeTheme={changeThemePreference}
         onSelectTab={handleSelectTab}
         onRegisterPluginIframe={(id, iframe) => pluginBridge.registerIframe(id, iframe)}
         onOpenDialog={handleOpenDialog}

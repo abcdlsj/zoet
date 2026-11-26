@@ -629,6 +629,87 @@
   color: var(--browse-text-secondary);
 }
 
+/* ---------- Browse Settings Popover ---------- */
+
+.browse-strip-actions {
+  position: relative;
+  margin-left: auto;
+}
+
+.browse-settings-btn {
+  color: var(--browse-text-secondary);
+}
+
+.browse-settings-btn:hover,
+.browse-settings-btn.is-active {
+  background: var(--browse-surface-hover);
+  color: var(--browse-text);
+}
+
+.settings-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.settings-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 41;
+  min-width: 260px;
+  padding: var(--space-3);
+  border: 1px solid var(--browse-border);
+  border-radius: var(--radius-popover);
+  background: var(--browse-surface);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.settings-label {
+  font-size: 13px;
+  color: var(--browse-text);
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-btn);
+  background: var(--browse-surface-hover);
+}
+
+.segmented-item {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--browse-text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  cursor: pointer;
+  transition:
+    background 110ms ease-out,
+    color 110ms ease-out;
+}
+
+.segmented-item:hover {
+  color: var(--browse-text);
+}
+
+.segmented-item.is-active {
+  background: var(--browse-accent);
+  color: var(--browse-accent-fg);
+}
+
 .browse-stage {
   flex: 1;
   overflow-y: auto;
