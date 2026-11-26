@@ -7,6 +7,13 @@
       "name": "Emby",
       "version": "0.2.0",
       "description": "Browse movies, TV shows, collections, and stream from Emby or compatible Jellyfin servers."
+    },
+    {
+      "id": "media.podcasts",
+      "path": "podcasts",
+      "name": "Podcasts",
+      "version": "0.1.0",
+      "description": "Subscribe to RSS/Atom feeds, search iTunes podcasts, manage an Up Next queue, and play episodes with chapters and resume."
     }
   ]
 }
