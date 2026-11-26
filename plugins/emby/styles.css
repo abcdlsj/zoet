@@ -1,0 +1,245 @@
+:root {
+  --zoet-bg: #111114;
+  --zoet-surface: #18181c;
+  --zoet-surface-hover: #212127;
+  --zoet-border: rgba(255, 255, 255, 0.08);
+  --zoet-text: #f5f5f7;
+  --zoet-text-secondary: #a1a1aa;
+  --zoet-accent: #f5f5f7;
+  --zoet-accent-fg: #111114;
+  --zoet-font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", -apple-system, sans-serif;
+  --zoet-radius-card: 12px;
+  --zoet-radius-btn: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--zoet-bg);
+  color: var(--zoet-text);
+  font-family: var(--zoet-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.emby-shell {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+}
+
+.emby-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.emby-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.emby-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--zoet-text-secondary);
+}
+
+.card {
+  background: var(--zoet-surface);
+  border: 1px solid var(--zoet-border);
+  border-radius: var(--zoet-radius-card);
+  padding: 24px;
+}
+
+.login-form {
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--zoet-text-secondary);
+}
+
+.field input[type="text"],
+.field input[type="url"],
+.field input[type="password"] {
+  background: var(--zoet-bg);
+  color: var(--zoet-text);
+  border: 1px solid var(--zoet-border);
+  border-radius: var(--zoet-radius-btn);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--zoet-text-secondary);
+  cursor: pointer;
+}
+
+.btn {
+  border: 1px solid var(--zoet-border);
+  background: var(--zoet-surface);
+  color: var(--zoet-text);
+  border-radius: var(--zoet-radius-btn);
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--zoet-surface-hover);
+}
+
+.btn-primary {
+  background: var(--zoet-accent);
+  color: var(--zoet-accent-fg);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+  background: var(--zoet-accent);
+}
+
+.error-text {
+  color: #f87171;
+  font-size: 12.5px;
+}
+
+.poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.poster-card {
+  background: var(--zoet-surface);
+  border: 1px solid var(--zoet-border);
+  border-radius: var(--zoet-radius-card);
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+
+.poster-card:hover {
+  background: var(--zoet-surface-hover);
+}
+
+.poster-art {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #141418;
+  overflow: hidden;
+}
+
+.poster-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.progress-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.progress-fill {
+  height: 100%;
+  background: #ffffff;
+}
+
+.poster-body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.poster-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.poster-meta {
+  font-size: 11.5px;
+  color: var(--zoet-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.episode-row {
+  background: var(--zoet-surface);
+  border: 1px solid var(--zoet-border);
+  border-radius: var(--zoet-radius-card);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.episode-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.episode-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--zoet-text-secondary);
+}

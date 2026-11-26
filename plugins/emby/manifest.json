@@ -1,0 +1,18 @@
+{
+  "id": "media.emby",
+  "name": "Emby",
+  "version": "0.1.0",
+  "minHostVersion": "0.1.0",
+  "entry": "index.html",
+  "sidebar": {
+    "label": "Emby",
+    "icon": "icon.svg"
+  },
+  "permissions": {
+    "network": ["*"],
+    "allowSelfSignedTls": true,
+    "storage": true,
+    "player": true,
+    "overlay": false
+  }
+}
