@@ -168,10 +168,7 @@ export function BrowseView(props: BrowseViewProps) {
             <section class="welcome-card">
               <div class="welcome-copy">
                 <h1 class="welcome-title">Drop a video to play</h1>
-                <p class="welcome-subtitle">
-                  Hardware-accelerated playback via libmpv (vo=gpu-next) with real-time 4K GPU
-                  super-resolution and sandboxed media plugins.
-                </p>
+                <p class="welcome-subtitle">Or drag a file anywhere into this window.</p>
               </div>
               <div class="welcome-actions">
                 <button type="button" class="primary-btn" onClick={props.onOpenDialog}>

@@ -725,25 +725,25 @@
 .welcome-card {
   border: 1px solid var(--browse-border);
   background: var(--browse-surface);
-  border-radius: var(--radius-capsule);
-  padding: var(--space-6);
+  border-radius: var(--radius-popover);
+  padding: var(--space-3) var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-4);
   flex-wrap: wrap;
 }
 
 .welcome-title {
-  margin: 0 0 6px;
-  font-size: 20px;
+  margin: 0 0 2px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .welcome-subtitle {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--browse-text-secondary);
   max-width: 480px;
@@ -763,6 +763,10 @@
   gap: var(--space-2);
   cursor: pointer;
   transition: opacity 120ms ease-out;
+}
+
+.welcome-card .primary-btn {
+  padding: 7px 12px;
 }
 
 .primary-btn:hover {
