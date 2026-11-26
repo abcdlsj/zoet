@@ -549,6 +549,7 @@ export function App() {
       setFullscreen(false);
     }
     setMode("browse");
+    await ipc.setWindowMode("browse");
     await ipc.stopPlayback();
   }
 
@@ -957,7 +958,7 @@ export function App() {
             title={displayTitle()}
             visible={hudVisible()}
             pinned={pinned()}
-            onBack={() => void enterMiniPlayer()}
+            onBack={() => void stopAndReturnToBrowse()}
             onTogglePin={() => void togglePin()}
             onEnterMiniPlayer={() => void enterMiniPlayer()}
             onStartDrag={() => void ipc.startWindowDragging()}

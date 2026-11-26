@@ -49,8 +49,8 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           class="icon-btn"
-          title="Return to Library (Mini-Player)"
-          aria-label="Back to library"
+          title="Close Video"
+          aria-label="Close video and return to library"
           onClick={props.onBack}
         >
           <BackIcon size={17} />
