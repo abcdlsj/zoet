@@ -7,6 +7,7 @@
     "build": "pnpm --filter @zoet/desktop build",
     "icons": "node assets/icon/generate.mjs",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs"
+    "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs",
+    "install:mac": "bash scripts/install-macos.sh"
   }
 }

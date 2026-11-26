@@ -43,6 +43,9 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "../../../assets/shaders/": "assets/shaders/"
+    }
   }
 }
