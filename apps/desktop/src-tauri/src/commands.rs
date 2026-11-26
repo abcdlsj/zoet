@@ -92,6 +92,8 @@ pub struct PluginExternalSub {
     pub title: String,
     pub language: String,
     pub url: String,
+    #[serde(default)]
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -102,6 +104,14 @@ pub struct PluginPlayRequest {
     pub headers: HashMap<String, String>,
     pub title: Option<String>,
     pub start_position: Option<f64>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+    #[serde(default)]
+    pub audio_only: bool,
+    #[serde(default)]
+    pub audio_track_id: Option<i64>,
+    #[serde(default)]
+    pub subtitle_track_id: Option<i64>,
     #[serde(default)]
     pub external_subtitles: Vec<PluginExternalSub>,
 }
@@ -166,7 +176,9 @@ impl CommandCore {
         let _ = self.engine.set_tls_verify(!allow_self_signed);
 
         let headers: Vec<(String, String)> = req.headers.into_iter().collect();
-        host.set_viewport(WindowMode::Play, None);
+        if !req.audio_only {
+            host.set_viewport(WindowMode::Play, None);
+        }
         self.engine
             .load_file(
                 &req.url,
@@ -174,6 +186,10 @@ impl CommandCore {
                     start_position: req.start_position,
                     title: req.title,
                     headers,
+                    speed: req.speed,
+                    audio_only: req.audio_only,
+                    audio_track_id: req.audio_track_id,
+                    subtitle_track_id: req.subtitle_track_id,
                 }),
             )
             .map_err(|e| e.to_string())?;
@@ -185,6 +201,7 @@ impl CommandCore {
                         &sub.url,
                         Some(&sub.title),
                         Some(&sub.language),
+                        sub.selected,
                     );
                 }
             }
@@ -915,6 +932,7 @@ mod tests {
     struct FakePlayer {
         snapshot: Mutex<PlaybackSnapshot>,
         loaded: Mutex<Vec<String>>,
+        loaded_options: Mutex<Vec<Option<LoadOptions>>>,
         stopped_count: Mutex<usize>,
         fail_load: Mutex<bool>,
         shaders_applied: Mutex<Vec<Vec<String>>>,
@@ -928,11 +946,12 @@ mod tests {
         fn snapshot(&self) -> PlaybackSnapshot {
             self.snapshot.lock().unwrap().clone()
         }
-        fn load_file(&self, path_or_url: &str, _options: Option<LoadOptions>) -> CoreResult<()> {
+        fn load_file(&self, path_or_url: &str, options: Option<LoadOptions>) -> CoreResult<()> {
             if *self.fail_load.lock().unwrap() {
                 return Err(PlayerError::InvalidArgument("bad path".into()));
             }
             self.loaded.lock().unwrap().push(path_or_url.to_string());
+            self.loaded_options.lock().unwrap().push(options);
             Ok(())
         }
         fn stop(&self) -> CoreResult<()> {
@@ -995,6 +1014,7 @@ mod tests {
             _url_or_path: &str,
             _title: Option<&str>,
             _lang: Option<&str>,
+            _select: bool,
         ) -> CoreResult<()> {
             Ok(())
         }
@@ -1230,5 +1250,55 @@ mod tests {
         *player.fail_load.lock().unwrap() = true;
         let err = core.open_media(&host, "", None).unwrap_err();
         assert!(err.contains("bad path"));
+    }
+
+    #[test]
+    fn audio_only_plugin_media_keeps_browse_viewport_and_forwards_load_options() {
+        let player = Arc::new(FakePlayer::default());
+        let core = make_core(player.clone());
+        let host = FakeWindowBridge::default();
+        let plugins_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/official");
+        let catalog = PluginCatalog::load_from_sources(
+            &[zoet_plugin_runtime::PluginSearchDir {
+                path: plugins_dir,
+                source: zoet_plugin_runtime::PluginSource::Official,
+            }],
+            "0.1.0",
+        );
+        let storage = PluginStorage::open_in_memory().unwrap();
+
+        core.open_plugin_media(
+            &host,
+            &catalog,
+            &storage,
+            "media.emby",
+            PluginPlayRequest {
+                url: "https://cdn.example.com/episode.mp3".into(),
+                headers: HashMap::new(),
+                title: Some("Episode 1".into()),
+                start_position: Some(120.0),
+                speed: Some(1.5),
+                audio_only: true,
+                audio_track_id: Some(2),
+                subtitle_track_id: Some(0),
+                external_subtitles: Vec::new(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(host.current_mode(), WindowMode::Browse);
+        let opts = player
+            .loaded_options
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .flatten()
+            .expect("load options should be forwarded");
+        assert!(opts.audio_only);
+        assert_eq!(opts.speed, Some(1.5));
+        assert_eq!(opts.audio_track_id, Some(2));
+        assert_eq!(opts.subtitle_track_id, Some(0));
     }
 }

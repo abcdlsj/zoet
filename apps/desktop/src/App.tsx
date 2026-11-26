@@ -140,8 +140,51 @@ export function App() {
   let wheelSeekAccum = 0;
   let wheelSeekFlushTimer: ReturnType<typeof setTimeout> | undefined;
 
+  function ensureActivePluginSession(pluginId: string): ActivePluginSession {
+    const sess = activeSession();
+    if (!sess || sess.pluginId !== pluginId) {
+      throw new Error("Plugin does not own the active playback session");
+    }
+    return sess;
+  }
+
   const pluginBridge = new PluginHostBridge({
     onPluginPlay: (pluginId, payload) => openPluginSession(pluginId, payload),
+    onPluginSetPaused: async (pluginId, paused) => {
+      ensureActivePluginSession(pluginId);
+      await ipc.setPaused(paused);
+    },
+    onPluginTogglePause: async (pluginId) => {
+      ensureActivePluginSession(pluginId);
+      await ipc.togglePause();
+    },
+    onPluginSeek: async (pluginId, seconds) => {
+      ensureActivePluginSession(pluginId);
+      await ipc.seekAbsolute(Math.max(0, seconds));
+    },
+    onPluginSeekRelative: async (pluginId, deltaSeconds) => {
+      ensureActivePluginSession(pluginId);
+      await ipc.seekRelative(deltaSeconds);
+    },
+    onPluginSetSpeed: async (pluginId, speed) => {
+      ensureActivePluginSession(pluginId);
+      const clamped = Math.max(0.25, Math.min(4.0, speed));
+      await ipc.setSpeed(clamped);
+    },
+    onPluginStop: async (pluginId) => {
+      const sess = ensureActivePluginSession(pluginId);
+      pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:stopped", {
+        sessionId: sess.payload.sessionId,
+        reason: "user",
+        positionSeconds: snapshot().position,
+      });
+      setActiveSession(null);
+      if (mode() !== "browse") {
+        setMode("browse");
+        await ipc.setWindowMode("browse");
+      }
+      await ipc.stopPlayback();
+    },
   });
 
   const hudVisible = createMemo(() => mode() === "play" && hudMachine().state !== "hidden");
@@ -164,27 +207,30 @@ export function App() {
     () => activeSession()?.payload.capabilities ?? {},
   );
 
-  // Active intro marker for the bottom-right contextual action pill (DESIGN.md §6.3).
-  const activeIntroMarker = createMemo<TimelineMarker | null>(() => {
+  // Active intro/outro marker for the bottom-right contextual action pill (DESIGN.md §6.3).
+  const activeSkipMarker = createMemo<TimelineMarker | null>(() => {
     if (mode() !== "play") return null;
     const pos = snapshot().position;
-    const intro = activeMarkers().find(
-      (m) => m.kind === "intro" && pos >= m.startSeconds && pos < m.endSeconds - 0.5,
+    const marker = activeMarkers().find(
+      (m) =>
+        (m.kind === "intro" || m.kind === "outro") &&
+        pos >= m.startSeconds &&
+        pos < m.endSeconds - 0.5,
     );
-    if (!intro) return null;
-    const key = `${activeSession()?.payload.sessionId ?? "local"}:${intro.startSeconds}:${intro.endSeconds}`;
-    return dismissedIntroKey() === key ? null : intro;
+    if (!marker) return null;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.kind}:${marker.startSeconds}:${marker.endSeconds}`;
+    return dismissedIntroKey() === key ? null : marker;
   });
 
-  // Automatically dismiss the Skip Intro pill after 6 seconds if ignored.
+  // Automatically dismiss the Skip Intro / Credits pill after 6 seconds if ignored.
   createEffect(() => {
-    const marker = activeIntroMarker();
+    const marker = activeSkipMarker();
     if (introDismissTimer) {
       clearTimeout(introDismissTimer);
       introDismissTimer = undefined;
     }
     if (!marker) return;
-    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.startSeconds}:${marker.endSeconds}`;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.kind}:${marker.startSeconds}:${marker.endSeconds}`;
     introDismissTimer = setTimeout(() => {
       setDismissedIntroKey(key);
     }, SKIP_INTRO_DISMISS_MS);
@@ -319,7 +365,7 @@ export function App() {
     void hudVisible();
     void osd();
     void activePopover();
-    void activeIntroMarker();
+    void activeSkipMarker();
     void upscaleStatus();
     void dragOver();
     void windowSize();
@@ -447,11 +493,25 @@ export function App() {
         if (event.snapshot.path && event.snapshot.duration > 0) {
           persistRecent(event.snapshot);
         }
+        if (sess?.payload.presentation === "background") {
+          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
+            sessionId: sess.payload.sessionId,
+            positionSeconds: event.snapshot.position,
+            durationSeconds: event.snapshot.duration,
+            paused: event.snapshot.paused,
+            volume: event.snapshot.volume,
+            speed: event.snapshot.speed,
+            audioTrackId: event.snapshot.activeAudioId,
+            subtitleTrackId: event.snapshot.activeSubId,
+          });
+        }
         break;
       case "fileLoaded":
-        setMode("play");
-        showOsd(displayTitle() || event.title || deriveFilename(event.path));
-        scheduleHideTimer();
+        if (!sess || sess.payload.presentation !== "background") {
+          setMode("play");
+          showOsd(displayTitle() || event.title || deriveFilename(event.path));
+          scheduleHideTimer();
+        }
         if (sess) {
           pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:started", {
             sessionId: sess.payload.sessionId,
@@ -460,7 +520,9 @@ export function App() {
         break;
       case "endFile":
         if (event.reason === "error" && event.error) {
-          showOsd("Playback Error", event.error);
+          if (!sess || sess.payload.presentation !== "background") {
+            showOsd("Playback Error", event.error);
+          }
           if (sess) {
             pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:error", {
               sessionId: sess.payload.sessionId,
@@ -469,7 +531,9 @@ export function App() {
             });
           }
         } else if (event.reason === "eof") {
-          showOsd("Playback Ended");
+          if (!sess || sess.payload.presentation !== "background") {
+            showOsd("Playback Ended");
+          }
           if (sess) {
             pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:stopped", {
               sessionId: sess.payload.sessionId,
@@ -484,6 +548,19 @@ export function App() {
         break;
       case "seekCompleted":
         setSnapshot((prev) => ({ ...prev, position: event.position }));
+        if (sess?.payload.presentation === "background") {
+          const snap = snapshot();
+          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
+            sessionId: sess.payload.sessionId,
+            positionSeconds: event.position,
+            durationSeconds: snap.duration,
+            paused: snap.paused,
+            volume: snap.volume,
+            speed: snap.speed,
+            audioTrackId: snap.activeAudioId,
+            subtitleTrackId: snap.activeSubId,
+          });
+        }
         break;
       case "upscaleStatusChanged":
         setUpscaleStatus(event.status);
@@ -526,12 +603,15 @@ export function App() {
       });
     }
 
+    const isBackground = payload.presentation === "background";
     setActiveSession({ pluginId, payload });
     setDismissedIntroKey(null);
     setActivePopover("none");
-    setMode("play");
-    setHudMachine(createHudMachine(false));
-    scheduleHideTimer();
+    if (!isBackground) {
+      setMode("play");
+      setHudMachine(createHudMachine(false));
+      scheduleHideTimer();
+    }
 
     const title = payload.metadata.subtitle
       ? `${payload.metadata.title} · ${payload.metadata.subtitle}`
@@ -542,6 +622,11 @@ export function App() {
       headers: payload.source.headers,
       title,
       startPosition: payload.startPosition,
+      speed: payload.speed,
+      audioOnly: isBackground,
+      audioTrackId: payload.audioTrackId,
+      subtitleTrackId:
+        payload.subtitleTrackId === null ? 0 : payload.subtitleTrackId,
       externalSubtitles: payload.externalSubtitles,
     });
   }
@@ -605,13 +690,20 @@ export function App() {
     await ipc.stopPlayback();
   }
 
-  async function skipActiveIntro() {
-    const marker = activeIntroMarker();
+  async function skipActiveMarker() {
+    const marker = activeSkipMarker();
     if (!marker) return;
-    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.startSeconds}:${marker.endSeconds}`;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.kind}:${marker.startSeconds}:${marker.endSeconds}`;
     setDismissedIntroKey(key);
+    if (marker.kind === "outro" && activeCapabilities().canNext) {
+      triggerPluginEpisode("next");
+      return;
+    }
     await ipc.seekAbsolute(marker.endSeconds);
-    showOsd("Skipped Intro", formatTimecode(marker.endSeconds));
+    showOsd(
+      marker.kind === "outro" ? "Skipped Credits" : "Skipped Intro",
+      formatTimecode(marker.endSeconds),
+    );
   }
 
   async function selectUpscalePreset(preset: UpscalePreset) {
@@ -845,7 +937,7 @@ export function App() {
         showOsd("Window Size", `${Math.round(action.multiplier * 100)}%`);
         break;
       case "skipIntro":
-        await skipActiveIntro();
+        await skipActiveMarker();
         break;
       case "escape":
         if (activePopover() !== "none") {
@@ -898,6 +990,7 @@ export function App() {
             durationSeconds: progress.duration,
             paused: progress.paused,
             volume: progress.volume,
+            speed: snapshot().speed,
             audioTrackId: progress.activeAudioId,
             subtitleTrackId: progress.activeSubId,
           });
@@ -1056,19 +1149,27 @@ export function App() {
             )}
           </Show>
 
-          {/* Bottom-Right Contextual Action Pill: Skip Intro (DESIGN.md §6.3) */}
-          <Show when={activeIntroMarker()}>
-            <button
-              type="button"
-              class="skip-intro-pill glass-surface"
-              data-glass-id="skip-intro"
-              onClick={() => void skipActiveIntro()}
-              onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
-              onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
-            >
-              <span>Skip Intro</span>
-              <kbd class="skip-intro-kbd">Tab</kbd>
-            </button>
+          {/* Bottom-Right Contextual Action Pill: Skip Intro / Credits (DESIGN.md §6.3) */}
+          <Show when={activeSkipMarker()}>
+            {(marker) => (
+              <button
+                type="button"
+                class="skip-intro-pill glass-surface"
+                data-glass-id="skip-intro"
+                onClick={() => void skipActiveMarker()}
+                onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
+                onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
+              >
+                <span>
+                  {marker().kind === "outro"
+                    ? activeCapabilities().canNext
+                      ? "Next Episode"
+                      : "Skip Credits"
+                    : "Skip Intro"}
+                </span>
+                <kbd class="skip-intro-kbd">Tab</kbd>
+              </button>
+            )}
           </Show>
 
           <FloatingOsc

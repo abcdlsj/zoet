@@ -197,6 +197,28 @@ impl PlayerEngine {
         };
         self.set_property_string_async("start", &start_val)?;
 
+        // Prevent embedded cover art (e.g. MP3 APIC frames) from opening a video output
+        // or triggering aspect-fit window resizing during audio-only plugin playback.
+        self.set_property_string_async("vid", if opts.audio_only { "no" } else { "auto" })?;
+
+        let aid_val = match opts.audio_track_id {
+            Some(id) if id > 0 => id.to_string(),
+            Some(_) => "no".to_string(),
+            None => "auto".to_string(),
+        };
+        self.set_property_string_async("aid", &aid_val)?;
+
+        let sid_val = match opts.subtitle_track_id {
+            Some(id) if id > 0 => id.to_string(),
+            Some(_) => "no".to_string(),
+            None => "auto".to_string(),
+        };
+        self.set_property_string_async("sid", &sid_val)?;
+
+        if let Some(speed) = opts.speed {
+            let _ = self.set_speed(speed);
+        }
+
         if let Ok(mut snap) = self.snapshot.write() {
             snap.state = PlaybackState::Loading;
             snap.path = Some(path_or_url.to_string());
@@ -337,9 +359,11 @@ impl PlayerEngine {
         url_or_path: &str,
         title: Option<&str>,
         lang: Option<&str>,
+        select: bool,
     ) -> Result<()> {
         self.ensure_alive()?;
-        let mut args = vec!["sub-add", url_or_path, "auto"];
+        let mode = if select { "select" } else { "auto" };
+        let mut args = vec!["sub-add", url_or_path, mode];
         if let Some(t) = title {
             args.push(t);
             if let Some(l) = lang {
@@ -551,8 +575,9 @@ impl PlayerController for PlayerEngine {
         url_or_path: &str,
         title: Option<&str>,
         lang: Option<&str>,
+        select: bool,
     ) -> Result<()> {
-        PlayerEngine::add_external_sub(self, url_or_path, title, lang)
+        PlayerEngine::add_external_sub(self, url_or_path, title, lang, select)
     }
 
     fn set_audio_track(&self, id: Option<i64>) -> Result<()> {

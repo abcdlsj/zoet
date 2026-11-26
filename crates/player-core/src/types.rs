@@ -242,7 +242,8 @@ pub struct PluginProgressSnapshot {
     pub active_sub_id: Option<i64>,
 }
 
-/// Optional load options supporting Phase 2 plugin sessions (start position + HTTP headers).
+/// Optional load options supporting Phase 2 plugin sessions (start position, HTTP headers,
+/// playback speed, audio-only background mode, and initial audio/subtitle track selection).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadOptions {
@@ -252,4 +253,12 @@ pub struct LoadOptions {
     pub title: Option<String>,
     #[serde(default)]
     pub headers: Vec<(String, String)>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+    #[serde(default)]
+    pub audio_only: bool,
+    #[serde(default)]
+    pub audio_track_id: Option<i64>,
+    #[serde(default)]
+    pub subtitle_track_id: Option<i64>,
 }

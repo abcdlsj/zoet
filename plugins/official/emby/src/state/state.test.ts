@@ -27,6 +27,12 @@ function createTestHost(
       play: async (payload) => {
         playCalls.push(payload);
       },
+      setPaused: async () => {},
+      togglePause: async () => {},
+      seek: async () => {},
+      seekRelative: async () => {},
+      setSpeed: async () => {},
+      stop: async () => {},
       on: (event, handler) => {
         let set = listeners.get(event);
         if (!set) {

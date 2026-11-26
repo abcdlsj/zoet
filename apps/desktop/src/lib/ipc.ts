@@ -326,6 +326,10 @@ export async function pluginPlayMedia(
     headers?: Record<string, string>;
     title?: string;
     startPosition?: number;
+    speed?: number;
+    audioOnly?: boolean;
+    audioTrackId?: number;
+    subtitleTrackId?: number;
     externalSubtitles?: ExternalSubtitle[];
   },
 ): Promise<void> {

@@ -20,6 +20,7 @@ export interface ExternalSubtitle {
   title: string;
   language: string;
   url: string;
+  selected?: boolean;
 }
 
 export interface TimelineMarker {
@@ -34,11 +35,24 @@ export interface PlaybackCapabilities {
   canPrev?: boolean;
 }
 
+export type PlayPresentationMode = "fullscreen" | "background";
+
 export interface PlaySessionPayload {
   sessionId: string;
   source: MediaSource;
   metadata: MediaMetadata;
   startPosition?: number;
+  speed?: number;
+  /**
+   * `"fullscreen"` (default) enters Zoet's Play Mode canvas.
+   * `"background"` keeps the plugin view visible while streaming audio-only media
+   * through Zoet's `libmpv` pipeline.
+   */
+  presentation?: PlayPresentationMode;
+  /** Optional 1-based audio track index (0 disables audio). */
+  audioTrackId?: number;
+  /** Optional 1-based embedded subtitle track index (0 or null disables subtitles). */
+  subtitleTrackId?: number | null;
   externalSubtitles?: ExternalSubtitle[];
   markers?: TimelineMarker[];
   capabilities?: PlaybackCapabilities;
@@ -50,6 +64,7 @@ export interface PlaybackProgressEvent {
   durationSeconds: number;
   paused: boolean;
   volume: number;
+  speed?: number;
   audioTrackId?: number | null;
   subtitleTrackId?: number | null;
 }
@@ -97,6 +112,12 @@ export interface HostRpcRequestMessage {
   id: number;
   method:
     | "player.play"
+    | "player.setPaused"
+    | "player.togglePause"
+    | "player.seek"
+    | "player.seekRelative"
+    | "player.setSpeed"
+    | "player.stop"
     | "http.fetch"
     | "http.setTrustedOrigin"
     | "http.listTrustedOrigins"
@@ -132,6 +153,12 @@ export type ZoetRpcMessage =
 
 export interface HostPlayerApi {
   play(payload: PlaySessionPayload): Promise<void>;
+  setPaused(paused: boolean): Promise<void>;
+  togglePause(): Promise<void>;
+  seek(seconds: number): Promise<void>;
+  seekRelative(deltaSeconds: number): Promise<void>;
+  setSpeed(speed: number): Promise<void>;
+  stop(): Promise<void>;
   on<K extends keyof PlaybackEventMap>(
     event: K,
     handler: (payload: PlaybackEventMap[K]) => void,
@@ -279,6 +306,12 @@ export function createZoetHost(options?: {
   return {
     player: {
       play: (payload) => call<void>("player.play", payload),
+      setPaused: (paused) => call<void>("player.setPaused", { paused }),
+      togglePause: () => call<void>("player.togglePause"),
+      seek: (seconds) => call<void>("player.seek", { seconds }),
+      seekRelative: (deltaSeconds) => call<void>("player.seekRelative", { deltaSeconds }),
+      setSpeed: (speed) => call<void>("player.setSpeed", { speed }),
+      stop: () => call<void>("player.stop"),
       on: (event, handler) => subscribe(event, handler as (payload: unknown) => void),
     },
     http: {

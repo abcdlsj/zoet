@@ -150,4 +150,36 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     await assert.rejects(req, /permission denied/);
     host.dispose();
   });
+
+  it("sends player transport RPC calls (pause, seek, speed, stop)", async () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+      timeoutMs: 1000,
+    });
+
+    const p1 = host.player.setPaused(true);
+    const p2 = host.player.seek(95);
+    const p3 = host.player.seekRelative(30);
+    const p4 = host.player.setSpeed(1.5);
+    const p5 = host.player.stop();
+
+    assert.deepEqual(
+      ch.sentToParent.map((m) => [m.method, m.params]),
+      [
+        ["player.setPaused", { paused: true }],
+        ["player.seek", { seconds: 95 }],
+        ["player.seekRelative", { deltaSeconds: 30 }],
+        ["player.setSpeed", { speed: 1.5 }],
+        ["player.stop", undefined],
+      ],
+    );
+
+    for (const msg of ch.sentToParent) {
+      ch.reply({ ns: ZOET_RPC_NAMESPACE, kind: "response", id: msg.id, ok: true, result: null });
+    }
+    await Promise.all([p1, p2, p3, p4, p5]);
+    host.dispose();
+  });
 });

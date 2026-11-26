@@ -17,6 +17,12 @@ function createFakeHost(
   const host: HostBridge = {
     player: {
       play: async () => {},
+      setPaused: async () => {},
+      togglePause: async () => {},
+      seek: async () => {},
+      seekRelative: async () => {},
+      setSpeed: async () => {},
+      stop: async () => {},
       on: () => () => {},
     },
     http: {

@@ -11,6 +11,12 @@ import * as ipc from "./ipc";
 
 export interface PluginBridgeCallbacks {
   onPluginPlay: (pluginId: string, payload: PlaySessionPayload) => Promise<void>;
+  onPluginSetPaused?: (pluginId: string, paused: boolean) => Promise<void>;
+  onPluginTogglePause?: (pluginId: string) => Promise<void>;
+  onPluginSeek?: (pluginId: string, seconds: number) => Promise<void>;
+  onPluginSeekRelative?: (pluginId: string, deltaSeconds: number) => Promise<void>;
+  onPluginSetSpeed?: (pluginId: string, speed: number) => Promise<void>;
+  onPluginStop?: (pluginId: string) => Promise<void>;
 }
 
 /**
@@ -153,6 +159,24 @@ export class PluginHostBridge {
     switch (method) {
       case "player.play":
         await this.callbacks.onPluginPlay(pluginId, params as PlaySessionPayload);
+        return null;
+      case "player.setPaused":
+        await this.callbacks.onPluginSetPaused?.(pluginId, Boolean(obj.paused));
+        return null;
+      case "player.togglePause":
+        await this.callbacks.onPluginTogglePause?.(pluginId);
+        return null;
+      case "player.seek":
+        await this.callbacks.onPluginSeek?.(pluginId, Number(obj.seconds ?? 0));
+        return null;
+      case "player.seekRelative":
+        await this.callbacks.onPluginSeekRelative?.(pluginId, Number(obj.deltaSeconds ?? 0));
+        return null;
+      case "player.setSpeed":
+        await this.callbacks.onPluginSetSpeed?.(pluginId, Number(obj.speed ?? 1));
+        return null;
+      case "player.stop":
+        await this.callbacks.onPluginStop?.(pluginId);
         return null;
       case "http.fetch":
         return ipc.pluginHttpFetch(pluginId, params as HostHttpRequest);

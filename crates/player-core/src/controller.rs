@@ -41,6 +41,7 @@ pub trait PlayerController: Send + Sync {
         url_or_path: &str,
         title: Option<&str>,
         lang: Option<&str>,
+        select: bool,
     ) -> Result<()>;
 
     fn set_audio_track(&self, id: Option<i64>) -> Result<()>;
