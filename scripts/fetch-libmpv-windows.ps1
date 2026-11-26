@@ -37,7 +37,8 @@ if (-not $exports) { throw "no exports found in libmpv-2.dll" }
 # dumpbin may report a non-zero code even when the export table was read.
 $global:LASTEXITCODE = 0
 @("LIBRARY libmpv-2", "EXPORTS") + $exports | Set-Content -Encoding ascii $def
-lib /nologo /def:$def /machine:x64 /out:(Join-Path $out "mpv.lib")
+$importLib = Join-Path $out "mpv.lib"
+lib /nologo "/def:$def" /machine:x64 "/out:$importLib"
 if ($LASTEXITCODE -ne 0) { throw "lib.exe failed with exit code $LASTEXITCODE" }
 
 Write-Host "Staged libmpv in $out ($($exports.Count) exports)"
