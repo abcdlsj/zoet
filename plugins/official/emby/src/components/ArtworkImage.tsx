@@ -16,8 +16,18 @@ interface ArtworkImageProps {
   fallbackLabel?: string;
 }
 
+const loadedImageUrls = new Set<string>();
+
+function rememberLoadedUrl(url: string) {
+  if (loadedImageUrls.size > 600) {
+    const first = loadedImageUrls.values().next().value;
+    if (first) loadedImageUrls.delete(first);
+  }
+  loadedImageUrls.add(url);
+}
+
 export function ArtworkImage(props: ArtworkImageProps) {
-  const [loaded, setLoaded] = createSignal(false);
+  const [loaded, setLoaded] = createSignal(Boolean(props.image?.url && loadedImageUrls.has(props.image.url)));
   const [failed, setFailed] = createSignal(false);
   const [resolvedSrc, setResolvedSrc] = createSignal<string | undefined>(undefined);
 
@@ -30,16 +40,17 @@ export function ArtworkImage(props: ArtworkImageProps) {
 
   createEffect(() => {
     const url = props.image?.url;
-    setLoaded(false);
     setFailed(false);
 
     if (!url) {
+      setLoaded(false);
       setResolvedSrc(undefined);
       setFailed(true);
       return;
     }
 
     if (props.useProxy && props.proxyCache) {
+      setLoaded(false);
       setResolvedSrc(undefined);
       let cancelled = false;
       void props.proxyCache.resolve(url, props.proxyHeaders).then((blobUrl) => {
@@ -55,6 +66,7 @@ export function ArtworkImage(props: ArtworkImageProps) {
       };
     }
 
+    setLoaded(loadedImageUrls.has(url));
     setResolvedSrc(url);
   });
 
@@ -96,7 +108,16 @@ export function ArtworkImage(props: ArtworkImageProps) {
             alt={props.alt}
             loading={props.eager ? "eager" : "lazy"}
             decoding="async"
-            onLoad={() => setLoaded(true)}
+            ref={(el) => {
+              if (el.complete && el.naturalWidth > 0) {
+                rememberLoadedUrl(src());
+                setLoaded(true);
+              }
+            }}
+            onLoad={() => {
+              rememberLoadedUrl(src());
+              setLoaded(true);
+            }}
             onError={handleError}
           />
         )}

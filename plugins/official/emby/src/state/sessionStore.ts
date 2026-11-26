@@ -7,6 +7,8 @@ const STORAGE_SERVERS_KEY = "emby.servers.v2";
 const STORAGE_ACTIVE_ID_KEY = "emby.activeServerId.v2";
 const STORAGE_DEVICE_ID_KEY = "emby.deviceId.v1";
 const STORAGE_PREFS_KEY = "emby.preferences.v1";
+const STORAGE_RECENT_SEARCHES_KEY = "emby.recentSearches.v1";
+const MAX_RECENT_SEARCHES = 6;
 
 // Legacy v0.1 single-server storage keys for seamless migration.
 const LEGACY_CONFIG_KEY = "emby.serverConfig";
@@ -41,10 +43,35 @@ export class EmbySessionStore {
   private deviceId = "zoet-emby-desktop";
   private servers: ServerProfile[] = [];
   private activeSession: ActiveSession | null = null;
-  private preferences: PluginPreferences = { autoPlayNext: true };
+  private preferences: PluginPreferences = {
+    autoPlayNext: true,
+    playMethod: "direct",
+    transcodeMaxBitrate: 8_000_000,
+  };
+  private recentSearches: string[] = [];
 
   constructor(host: HostBridge) {
     this.host = host;
+  }
+
+  getRecentSearches(): string[] {
+    return [...this.recentSearches];
+  }
+
+  async addRecentSearch(term: string): Promise<string[]> {
+    const clean = term.trim();
+    if (!clean) return this.getRecentSearches();
+    this.recentSearches = [
+      clean,
+      ...this.recentSearches.filter((q) => q.toLowerCase() !== clean.toLowerCase()),
+    ].slice(0, MAX_RECENT_SEARCHES);
+    await this.host.storage.set(STORAGE_RECENT_SEARCHES_KEY, this.recentSearches);
+    return this.getRecentSearches();
+  }
+
+  async clearRecentSearches(): Promise<void> {
+    this.recentSearches = [];
+    await this.host.storage.delete(STORAGE_RECENT_SEARCHES_KEY);
   }
 
   getDeviceId(): string {
@@ -70,12 +97,14 @@ export class EmbySessionStore {
   }
 
   async restore(): Promise<ActiveSession | null> {
-    const [storedDeviceId, storedServers, storedActiveId, storedPrefs] = await Promise.all([
-      this.host.storage.get<string>(STORAGE_DEVICE_ID_KEY),
-      this.host.storage.get<ServerProfile[]>(STORAGE_SERVERS_KEY),
-      this.host.storage.get<string>(STORAGE_ACTIVE_ID_KEY),
-      this.host.storage.get<Partial<PluginPreferences>>(STORAGE_PREFS_KEY),
-    ]);
+    const [storedDeviceId, storedServers, storedActiveId, storedPrefs, storedSearches] =
+      await Promise.all([
+        this.host.storage.get<string>(STORAGE_DEVICE_ID_KEY),
+        this.host.storage.get<ServerProfile[]>(STORAGE_SERVERS_KEY),
+        this.host.storage.get<string>(STORAGE_ACTIVE_ID_KEY),
+        this.host.storage.get<Partial<PluginPreferences>>(STORAGE_PREFS_KEY),
+        this.host.storage.get<string[]>(STORAGE_RECENT_SEARCHES_KEY),
+      ]);
 
     if (storedDeviceId) {
       this.deviceId = storedDeviceId;
@@ -84,8 +113,21 @@ export class EmbySessionStore {
       await this.host.storage.set(STORAGE_DEVICE_ID_KEY, this.deviceId);
     }
 
-    if (storedPrefs && typeof storedPrefs.autoPlayNext === "boolean") {
-      this.preferences = { autoPlayNext: storedPrefs.autoPlayNext };
+    if (storedPrefs) {
+      this.preferences = {
+        autoPlayNext:
+          typeof storedPrefs.autoPlayNext === "boolean" ? storedPrefs.autoPlayNext : true,
+        playMethod: storedPrefs.playMethod === "transcode" ? "transcode" : "direct",
+        transcodeMaxBitrate:
+          typeof storedPrefs.transcodeMaxBitrate === "number" &&
+          storedPrefs.transcodeMaxBitrate >= 0
+            ? storedPrefs.transcodeMaxBitrate
+            : 8_000_000,
+      };
+    }
+
+    if (Array.isArray(storedSearches)) {
+      this.recentSearches = storedSearches.filter((s) => typeof s === "string" && s.trim()).slice(0, MAX_RECENT_SEARCHES);
     }
 
     if (Array.isArray(storedServers) && storedServers.length > 0) {

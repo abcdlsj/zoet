@@ -37,8 +37,13 @@ export interface ServerProfile {
   lastUsedAt: number;
 }
 
+export type PreferredPlayMethod = "direct" | "transcode";
+
 export interface PluginPreferences {
   autoPlayNext: boolean;
+  playMethod: PreferredPlayMethod;
+  /** Maximum streaming bitrate in bps when transcoding (0 = server default). */
+  transcodeMaxBitrate: number;
 }
 
 export interface ImageRef {

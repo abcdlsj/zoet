@@ -282,6 +282,25 @@ describe("EmbyPlaybackController", () => {
 
     ctrl.detach();
   });
+
+  it("persists stream preferences and recent searches across session restore", async () => {
+    const env = createTestHost(() => ({ status: 200, headers: {}, body: "{}" }));
+    const store = new EmbySessionStore(env.host);
+    await store.restore();
+    await store.setPreferences({ playMethod: "transcode", transcodeMaxBitrate: 4_000_000 });
+    await store.addRecentSearch("Blade Runner");
+    await store.addRecentSearch("Frieren");
+    await store.addRecentSearch("blade runner");
+
+    const restored = new EmbySessionStore(env.host);
+    await restored.restore();
+    expect(restored.getPreferences()).toEqual({
+      autoPlayNext: true,
+      playMethod: "transcode",
+      transcodeMaxBitrate: 4_000_000,
+    });
+    expect(restored.getRecentSearches()).toEqual(["blade runner", "Frieren"]);
+  });
 });
 
 describe("NavigationStack", () => {

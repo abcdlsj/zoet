@@ -6,6 +6,7 @@ import {
   extractExternalSubtitles,
   extractMarkers,
   normalizeServerUrl,
+  resolveTrackSelection,
   secondsToTicks,
   ticksToSeconds,
 } from "./client.ts";
@@ -275,9 +276,96 @@ describe("EmbyApiClient HTTP operations", () => {
         "item-1",
         { id: "src-1", name: "Remux", mediaStreams: [] },
         "sess-42",
+        { maxBitrate: 8_000_000, audioStreamIndex: 2, subtitleStreamIndex: 4 },
       ),
     ).toBe(
-      "https://media.local:8920/Videos/item-1/master.m3u8?MediaSourceId=src-1&PlaySessionId=sess-42",
+      "https://media.local:8920/Videos/item-1/master.m3u8?MediaSourceId=src-1&PlaySessionId=sess-42&MaxStreamingBitrate=8000000&AudioStreamIndex=2&SubtitleStreamIndex=4",
     );
+  });
+
+  it("maps server MediaStream indices to libmpv track IDs and external subtitle selection", () => {
+    const source = {
+      id: "ms-1",
+      name: "4K",
+      mediaStreams: [
+        { type: "Video", index: 0, isExternal: false, isDefault: true },
+        { type: "Audio", index: 1, language: "eng", isExternal: false, isDefault: true },
+        { type: "Audio", index: 2, language: "jpn", isExternal: false, isDefault: false },
+        { type: "Subtitle", index: 3, language: "eng", isExternal: false, isDefault: false },
+        {
+          type: "Subtitle",
+          index: 4,
+          language: "eng",
+          codec: "srt",
+          displayTitle: "English External",
+          isExternal: true,
+          isDefault: false,
+          deliveryUrl: "/Videos/m1/sub.srt",
+        },
+      ],
+    };
+
+    const embeddedPick = resolveTrackSelection("http://nas:8096", "tok", "m1", source, [], {
+      audioStreamIndex: 2,
+      subtitleStreamIndex: 3,
+    });
+    expect(embeddedPick.audioTrackId).toBe(2);
+    expect(embeddedPick.subtitleTrackId).toBe(1);
+    expect(embeddedPick.externalSubtitles[0].selected).toBeUndefined();
+
+    const externalPick = resolveTrackSelection("http://nas:8096", "tok", "m1", source, [], {
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 4,
+    });
+    expect(externalPick.audioTrackId).toBe(1);
+    expect(externalPick.subtitleTrackId).toBeNull();
+    expect(externalPick.externalSubtitles[0].selected).toBe(true);
+
+    const subsOff = resolveTrackSelection("http://nas:8096", "tok", "m1", source, [], {
+      subtitleStreamIndex: null,
+    });
+    expect(subsOff.subtitleTrackId).toBeNull();
+    expect(subsOff.subtitleStreamIndex).toBe(-1);
+  });
+
+  it("caches item/library fetches and invalidates cache on mutations and network errors", async () => {
+    let calls = 0;
+    const { host } = createFakeHost((req) => {
+      calls++;
+      if (req.url.includes("/PlayedItems/")) {
+        return { status: 204, headers: {}, body: "" };
+      }
+      return { status: 200, headers: {}, body: JSON.stringify({ Id: "m1", Name: "Dune" }) };
+    });
+
+    const api = new EmbyApiClient(host, {
+      serverUrl: "http://nas:8096",
+      userId: "u1",
+      token: "tok",
+      deviceId: "dev",
+    });
+
+    await api.getItem("m1");
+    await api.getItem("m1");
+    expect(calls).toBe(1);
+
+    await api.setPlayed("m1", true);
+    await api.getItem("m1");
+    expect(calls).toBe(3);
+
+    const { host: offlineHost } = createFakeHost(() => {
+      throw new Error("connection refused");
+    });
+    const offlineApi = new EmbyApiClient(offlineHost, {
+      serverUrl: "http://nas:8096",
+      userId: "u1",
+      token: "tok",
+      deviceId: "dev",
+    });
+    await expect(offlineApi.getLibraries()).rejects.toMatchObject({
+      name: "EmbyApiError",
+      status: 0,
+      isNetworkError: true,
+    });
   });
 });

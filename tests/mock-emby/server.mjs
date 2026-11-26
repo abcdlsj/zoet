@@ -218,10 +218,12 @@ export async function startMockEmbyServer({
           Container: "mkv",
           MediaStreams: [
             { Type: "Video", Index: 0, Width: 3840, Height: 2160, Codec: "hevc", VideoRange: "HDR10", IsDefault: true },
-            { Type: "Audio", Index: 1, Codec: "truehd", Channels: 8, Language: "eng", IsDefault: true },
+            { Type: "Audio", Index: 1, Codec: "truehd", Channels: 8, Language: "eng", DisplayTitle: "English · TrueHD 7.1", IsDefault: true },
+            { Type: "Audio", Index: 2, Codec: "dts", Channels: 6, Language: "jpn", DisplayTitle: "Japanese · DTS 5.1", IsDefault: false },
+            { Type: "Subtitle", Index: 3, Codec: "pgs", Language: "eng", DisplayTitle: "English (Embedded)", IsExternal: false, IsDefault: false },
             {
               Type: "Subtitle",
-              Index: 2,
+              Index: 4,
               Codec: "subrip",
               Language: "eng",
               DisplayTitle: "English (External SRT)",

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { EmbyApiClient } from "../api/client.ts";
-import type { MediaItem } from "../api/types.ts";
+import type { MediaItem, MediaStreamInfo, PreferredPlayMethod } from "../api/types.ts";
 import {
   formatEpisodeCode,
   formatMediaBadges,
@@ -18,17 +18,48 @@ interface DetailViewProps {
   api: EmbyApiClient;
   itemId: string;
   refreshToken: number;
+  defaultPlayMethod: PreferredPlayMethod;
   onPlayItem: (
     item: MediaItem,
     playlist?: MediaItem[],
-    options?: { resume?: boolean; mediaSourceId?: string },
+    options?: {
+      resume?: boolean;
+      mediaSourceId?: string;
+      transcode?: boolean;
+      audioStreamIndex?: number;
+      subtitleStreamIndex?: number | null;
+    },
   ) => void;
   onOpenItem: (item: MediaItem) => void;
   onNotify: (message: string) => void;
+  onMutated?: () => void;
   onUnauthorized: () => void;
   proxyCache?: ProxiedImageCache | null;
   proxyHeaders?: Record<string, string>;
   useProxy?: boolean;
+}
+
+function formatStreamLabel(stream: MediaStreamInfo, fallbackPrefix: string): string {
+  if (stream.displayTitle) return stream.displayTitle;
+  const parts: string[] = [];
+  if (stream.title) parts.push(stream.title);
+  if (stream.language) parts.push(stream.language.toUpperCase());
+  if (stream.codec) parts.push(stream.codec.toUpperCase());
+  if (stream.type === "Audio" && stream.channels) {
+    parts.push(
+      stream.channels === 8
+        ? "7.1"
+        : stream.channels === 6
+          ? "5.1"
+          : stream.channels === 2
+            ? "2.0"
+            : `${stream.channels}ch`,
+    );
+  }
+  if (stream.type === "Subtitle" && stream.isExternal) {
+    parts.push("External");
+  }
+  return parts.length > 0 ? parts.join(" · ") : `${fallbackPrefix} #${stream.index}`;
 }
 
 export function DetailView(props: DetailViewProps) {
@@ -38,6 +69,9 @@ export function DetailView(props: DetailViewProps) {
   const [episodes, setEpisodes] = createSignal<MediaItem[]>([]);
   const [collectionItems, setCollectionItems] = createSignal<MediaItem[]>([]);
   const [selectedSourceId, setSelectedSourceId] = createSignal<string>("");
+  const [selectedAudioIndex, setSelectedAudioIndex] = createSignal<number | undefined>(undefined);
+  const [selectedSubIndex, setSelectedSubIndex] = createSignal<number | null | undefined>(undefined);
+  const [playMethodOverride, setPlayMethodOverride] = createSignal<PreferredPlayMethod | null>(null);
   const [loading, setLoading] = createSignal(true);
   const [episodesLoading, setEpisodesLoading] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -45,51 +79,87 @@ export function DetailView(props: DetailViewProps) {
 
   let loadSeq = 0;
   let epSeq = 0;
+  let loadedItemId = "";
 
-  const loadEpisodesForSeason = async (seriesId: string, seasonId?: string) => {
+  const effectivePlayMethod = () => playMethodOverride() ?? props.defaultPlayMethod;
+
+  const syncDefaultTracksForSource = (sourceId: string, curItem: MediaItem | null) => {
+    const src = curItem?.mediaSources.find((s) => s.id === sourceId) ?? curItem?.mediaSources[0];
+    if (!src) {
+      setSelectedAudioIndex(undefined);
+      setSelectedSubIndex(undefined);
+      return;
+    }
+    const audioStreams = src.mediaStreams.filter((s) => s.type === "Audio");
+    const defaultAudio = audioStreams.find((s) => s.isDefault) ?? audioStreams[0];
+    setSelectedAudioIndex(defaultAudio?.index);
+
+    const subStreams = src.mediaStreams.filter((s) => s.type === "Subtitle");
+    const defaultSub = subStreams.find((s) => s.isDefault);
+    setSelectedSubIndex(defaultSub ? defaultSub.index : undefined);
+  };
+
+  const loadEpisodesForSeason = async (
+    seriesId: string,
+    seasonId?: string,
+    silent = false,
+  ) => {
     const seq = ++epSeq;
-    setEpisodesLoading(true);
+    if (!silent) setEpisodesLoading(true);
     try {
-      const eps = await props.api.getEpisodes(seriesId, seasonId);
+      const eps = await props.api.getEpisodes(seriesId, seasonId, { bypassCache: silent });
       if (seq !== epSeq) return;
       setEpisodes(eps);
     } catch {
-      if (seq === epSeq) setEpisodes([]);
+      if (seq === epSeq && !silent) setEpisodes([]);
     } finally {
       if (seq === epSeq) setEpisodesLoading(false);
     }
   };
 
-  const loadDetail = async () => {
+  const loadDetail = async (silent = false) => {
     const seq = ++loadSeq;
-    setLoading(true);
-    setError("");
-    setLogoFailed(false);
-    setSeasons([]);
-    setEpisodes([]);
-    setCollectionItems([]);
+    if (!silent) {
+      setLoading(true);
+      setError("");
+      setLogoFailed(false);
+      setSeasons([]);
+      setEpisodes([]);
+      setCollectionItems([]);
+      setPlayMethodOverride(null);
+    }
 
     try {
-      const detail = await props.api.getItem(props.itemId);
+      const detail = await props.api.getItem(props.itemId, { bypassCache: silent });
       if (seq !== loadSeq) return;
+      const isNewItem = loadedItemId !== detail.id;
+      loadedItemId = detail.id;
       setItem(detail);
-      setSelectedSourceId(detail.mediaSources[0]?.id ?? "");
+      if (isNewItem || !selectedSourceId()) {
+        const firstSrcId = detail.mediaSources[0]?.id ?? "";
+        setSelectedSourceId(firstSrcId);
+        syncDefaultTracksForSource(firstSrcId, detail);
+      }
 
       if (detail.type === "Series") {
-        const seasonList = await props.api.getSeasons(detail.id);
+        const seasonList = await props.api.getSeasons(detail.id, { bypassCache: silent });
         if (seq !== loadSeq) return;
         setSeasons(seasonList);
         if (seasonList.length > 0) {
-          // Prefer the first season with unplayed episodes (skipping Season 0 Specials when possible).
+          const keepSeason =
+            !isNewItem && selectedSeasonId()
+              ? seasonList.find((s) => s.id === selectedSeasonId())
+              : undefined;
           const preferred =
+            keepSeason ??
             seasonList.find((s) => (s.episodeNumber ?? 1) > 0 && !s.played) ??
             seasonList.find((s) => (s.episodeNumber ?? 1) > 0) ??
             seasonList[0];
           setSelectedSeasonId(preferred.id);
-          await loadEpisodesForSeason(detail.id, preferred.id);
+          await loadEpisodesForSeason(detail.id, preferred.id, silent);
         } else {
           setSelectedSeasonId(null);
-          await loadEpisodesForSeason(detail.id);
+          await loadEpisodesForSeason(detail.id, undefined, silent);
         }
       } else if (detail.type === "BoxSet") {
         const children = await props.api.getCollectionItems(detail.id);
@@ -102,16 +172,19 @@ export function DetailView(props: DetailViewProps) {
         props.onUnauthorized();
         return;
       }
-      setError(err instanceof Error ? err.message : String(err));
+      if (!silent) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       if (seq === loadSeq) setLoading(false);
     }
   };
 
   createEffect(() => {
-    void props.itemId;
-    void props.refreshToken;
-    void loadDetail();
+    const id = props.itemId;
+    const token = props.refreshToken;
+    const isSilentRefresh = id === loadedItemId && token > 0 && item() !== null;
+    void loadDetail(isSilentRefresh);
   });
 
   const activeMediaSource = createMemo(() => {
@@ -119,6 +192,13 @@ export function DetailView(props: DetailViewProps) {
     if (!cur) return undefined;
     return cur.mediaSources.find((s) => s.id === selectedSourceId()) ?? cur.mediaSources[0];
   });
+
+  const audioStreams = createMemo(() =>
+    (activeMediaSource()?.mediaStreams ?? []).filter((s) => s.type === "Audio"),
+  );
+  const subtitleStreams = createMemo(() =>
+    (activeMediaSource()?.mediaStreams ?? []).filter((s) => s.type === "Subtitle"),
+  );
 
   const technicalBadges = createMemo(() => formatMediaBadges(activeMediaSource()));
 
@@ -158,6 +238,7 @@ export function DetailView(props: DetailViewProps) {
         );
       }
       props.onNotify(nextPlayed ? "Marked as played" : "Marked as unplayed");
+      props.onMutated?.();
     } catch (err) {
       props.onNotify(err instanceof Error ? err.message : "Failed to update played state");
     }
@@ -318,6 +399,9 @@ export function DetailView(props: DetailViewProps) {
                           props.onPlayItem(detail(), [detail()], {
                             resume: detail().resumeSeconds > 0,
                             mediaSourceId: selectedSourceId() || undefined,
+                            transcode: effectivePlayMethod() === "transcode",
+                            audioStreamIndex: selectedAudioIndex(),
+                            subtitleStreamIndex: selectedSubIndex(),
                           })
                         }
                       >
@@ -337,6 +421,9 @@ export function DetailView(props: DetailViewProps) {
                             props.onPlayItem(detail(), [detail()], {
                               resume: false,
                               mediaSourceId: selectedSourceId() || undefined,
+                              transcode: effectivePlayMethod() === "transcode",
+                              audioStreamIndex: selectedAudioIndex(),
+                              subtitleStreamIndex: selectedSubIndex(),
                             })
                           }
                         >
@@ -390,14 +477,110 @@ export function DetailView(props: DetailViewProps) {
                         class="hero-select"
                         aria-label="Media version"
                         value={selectedSourceId()}
-                        onChange={(e) => setSelectedSourceId(e.currentTarget.value)}
+                        onChange={(e) => {
+                          const id = e.currentTarget.value;
+                          setSelectedSourceId(id);
+                          syncDefaultTracksForSource(id, detail());
+                        }}
                       >
                         <For each={detail().mediaSources}>
                           {(src) => <option value={src.id}>{src.name}</option>}
                         </For>
                       </select>
                     </Show>
+
+                    <Show
+                      when={
+                        detail().type === "Movie" ||
+                        detail().type === "Episode" ||
+                        detail().type === "Video"
+                      }
+                    >
+                      <button
+                        type="button"
+                        class="btn hero-btn-secondary hero-mode-pill"
+                        title="Toggle Direct Play vs Server HLS Transcode"
+                        onClick={() =>
+                          setPlayMethodOverride(
+                            effectivePlayMethod() === "direct" ? "transcode" : "direct",
+                          )
+                        }
+                      >
+                        {effectivePlayMethod() === "transcode" ? "HLS Transcode" : "Direct Play"}
+                      </button>
+                    </Show>
                   </div>
+
+                  {/* Server Stream Audio & Subtitle Pre-Selection */}
+                  <Show
+                    when={
+                      (detail().type === "Movie" ||
+                        detail().type === "Episode" ||
+                        detail().type === "Video") &&
+                      (audioStreams().length > 1 || subtitleStreams().length > 0)
+                    }
+                  >
+                    <div class="detail-stream-selectors">
+                      <Show when={audioStreams().length > 1}>
+                        <label class="stream-picker">
+                          <span class="stream-picker-label">Audio</span>
+                          <select
+                            class="hero-select"
+                            aria-label="Audio track"
+                            value={selectedAudioIndex() !== undefined ? String(selectedAudioIndex()) : ""}
+                            onChange={(e) => {
+                              const val = Number.parseInt(e.currentTarget.value, 10);
+                              setSelectedAudioIndex(Number.isFinite(val) ? val : undefined);
+                            }}
+                          >
+                            <For each={audioStreams()}>
+                              {(st) => (
+                                <option value={String(st.index)}>
+                                  {formatStreamLabel(st, "Audio")}
+                                </option>
+                              )}
+                            </For>
+                          </select>
+                        </label>
+                      </Show>
+
+                      <Show when={subtitleStreams().length > 0}>
+                        <label class="stream-picker">
+                          <span class="stream-picker-label">Subtitles</span>
+                          <select
+                            class="hero-select"
+                            aria-label="Subtitle track"
+                            value={
+                              selectedSubIndex() === null
+                                ? "off"
+                                : selectedSubIndex() !== undefined
+                                  ? String(selectedSubIndex())
+                                  : "auto"
+                            }
+                            onChange={(e) => {
+                              const raw = e.currentTarget.value;
+                              if (raw === "off") setSelectedSubIndex(null);
+                              else if (raw === "auto") setSelectedSubIndex(undefined);
+                              else {
+                                const val = Number.parseInt(raw, 10);
+                                setSelectedSubIndex(Number.isFinite(val) ? val : undefined);
+                              }
+                            }}
+                          >
+                            <option value="auto">Default</option>
+                            <option value="off">Off</option>
+                            <For each={subtitleStreams()}>
+                              {(st) => (
+                                <option value={String(st.index)}>
+                                  {formatStreamLabel(st, "Subtitle")}
+                                </option>
+                              )}
+                            </For>
+                          </select>
+                        </label>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
               </div>
             </section>

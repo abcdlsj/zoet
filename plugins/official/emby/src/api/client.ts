@@ -41,13 +41,99 @@ const VIDEO_LIBRARY_TYPES = new Set([
 export class EmbyApiError extends Error {
   public readonly status: number;
   public readonly endpoint: string;
+  public readonly isNetworkError: boolean;
 
-  constructor(message: string, status: number, endpoint: string) {
+  constructor(message: string, status: number, endpoint: string, isNetworkError = false) {
     super(message);
     this.name = "EmbyApiError";
     this.status = status;
     this.endpoint = endpoint;
+    this.isNetworkError = isNetworkError;
   }
+}
+
+export interface ResolvedTrackSelection {
+  /** 1-based audio track index for libmpv (`aid`), if explicitly chosen. */
+  audioTrackId?: number;
+  /** 1-based embedded subtitle track index for libmpv (`sid`), or `null` to disable subtitles. */
+  subtitleTrackId?: number | null;
+  /** External subtitle URLs with `selected: true` on the chosen external track (if any). */
+  externalSubtitles: ExternalSubtitle[];
+  /** Original Emby MediaStream.Index for server progress reporting / transcode URL. */
+  audioStreamIndex?: number;
+  /** Original Emby MediaStream.Index (`-1` when subtitles explicitly disabled). */
+  subtitleStreamIndex?: number;
+}
+
+/**
+ * Translates Emby `MediaStream.Index` selections from a `MediaSourceInfo` into
+ * libmpv 1-based track IDs and external subtitle selection flags.
+ */
+export function resolveTrackSelection(
+  serverUrl: string,
+  token: string,
+  itemId: string,
+  source: MediaSourceInfo | undefined,
+  fallbackExternalSubs: ExternalSubtitle[],
+  selection?: { audioStreamIndex?: number; subtitleStreamIndex?: number | null },
+): ResolvedTrackSelection {
+  const baseExternal =
+    source && source.mediaStreams.some((s) => s.type === "Subtitle" && s.isExternal)
+      ? extractExternalSubtitles(serverUrl, token, itemId, [source])
+      : fallbackExternalSubs;
+
+  if (!source) {
+    return { externalSubtitles: baseExternal };
+  }
+
+  let audioTrackId: number | undefined;
+  let audioStreamIndex: number | undefined;
+  if (selection?.audioStreamIndex !== undefined) {
+    const audioStreams = source.mediaStreams.filter((s) => s.type === "Audio");
+    const pos = audioStreams.findIndex((s) => s.index === selection.audioStreamIndex);
+    if (pos >= 0) {
+      audioTrackId = pos + 1;
+      audioStreamIndex = selection.audioStreamIndex;
+    }
+  }
+
+  let subtitleTrackId: number | null | undefined;
+  let subtitleStreamIndex: number | undefined;
+  let externalSubtitles = baseExternal;
+
+  if (selection?.subtitleStreamIndex === null) {
+    subtitleTrackId = null;
+    subtitleStreamIndex = -1;
+  } else if (typeof selection?.subtitleStreamIndex === "number") {
+    const embeddedSubs = source.mediaStreams.filter((s) => s.type === "Subtitle" && !s.isExternal);
+    const externalStreamList = source.mediaStreams.filter(
+      (s) => s.type === "Subtitle" && s.isExternal,
+    );
+    const embPos = embeddedSubs.findIndex((s) => s.index === selection.subtitleStreamIndex);
+    if (embPos >= 0) {
+      subtitleTrackId = embPos + 1;
+      subtitleStreamIndex = selection.subtitleStreamIndex;
+    } else {
+      const extPos = externalStreamList.findIndex((s) => s.index === selection.subtitleStreamIndex);
+      if (extPos >= 0) {
+        subtitleStreamIndex = selection.subtitleStreamIndex;
+        // Disable embedded subs so the explicitly selected external sub takes precedence.
+        subtitleTrackId = null;
+        externalSubtitles = baseExternal.map((sub, i) => ({
+          ...sub,
+          selected: i === extPos,
+        }));
+      }
+    }
+  }
+
+  return {
+    audioTrackId,
+    subtitleTrackId,
+    externalSubtitles,
+    audioStreamIndex,
+    subtitleStreamIndex,
+  };
 }
 
 export function ticksToSeconds(ticks: number | undefined | null): number {
@@ -295,9 +381,13 @@ export interface EmbyClientContext {
   deviceId: string;
 }
 
+const CACHE_TTL_MS = 30_000;
+const MAX_CACHE_ENTRIES = 120;
+
 export class EmbyApiClient {
   private readonly host: HostBridge;
   private ctx: EmbyClientContext;
+  private readonly responseCache = new Map<string, { expiresAt: number; value: unknown }>();
 
   constructor(host: HostBridge, ctx: EmbyClientContext) {
     this.host = host;
@@ -307,11 +397,37 @@ export class EmbyApiClient {
     };
   }
 
+  clearCache(): void {
+    this.responseCache.clear();
+  }
+
+  private getCached<T>(key: string): T | undefined {
+    const entry = this.responseCache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.responseCache.delete(key);
+      return undefined;
+    }
+    // Refresh LRU order.
+    this.responseCache.delete(key);
+    this.responseCache.set(key, entry);
+    return entry.value as T;
+  }
+
+  private setCached(key: string, value: unknown, ttlMs = CACHE_TTL_MS): void {
+    if (this.responseCache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = this.responseCache.keys().next().value;
+      if (oldest) this.responseCache.delete(oldest);
+    }
+    this.responseCache.set(key, { expiresAt: Date.now() + ttlMs, value });
+  }
+
   get context(): EmbyClientContext {
     return this.ctx;
   }
 
   setContext(ctx: EmbyClientContext): void {
+    this.responseCache.clear();
     this.ctx = {
       ...ctx,
       serverUrl: normalizeServerUrl(ctx.serverUrl),
@@ -359,12 +475,23 @@ export class EmbyApiClient {
       bodyStr = JSON.stringify(options.body);
     }
 
-    const resp = await this.host.http.fetch({
-      url: `${this.ctx.serverUrl}${endpoint}`,
-      method,
-      headers,
-      body: bodyStr,
-    });
+    let resp;
+    try {
+      resp = await this.host.http.fetch({
+        url: `${this.ctx.serverUrl}${endpoint}`,
+        method,
+        headers,
+        body: bodyStr,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new EmbyApiError(
+        `Unable to reach Emby server (${msg})`,
+        0,
+        endpoint,
+        true,
+      );
+    }
 
     if (resp.status < 200 || resp.status >= 300) {
       let detail = `HTTP ${resp.status}`;
@@ -547,14 +674,20 @@ export class EmbyApiClient {
       params.set("Genres", query.genre);
     }
 
+    const endpoint = `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`;
+    const cached = this.getCached<PagedResult<MediaItem>>(`lib:${endpoint}`);
+    if (cached) return cached;
+
     const data = await this.requestJson<{ Items?: RawEmbyItem[]; TotalRecordCount?: number }>(
-      `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`,
+      endpoint,
     );
     const items = (data?.Items ?? []).map((item) => this.normalizeItem(item));
-    return {
+    const result = {
       items,
       totalCount: data?.TotalRecordCount ?? items.length,
     };
+    this.setCached(`lib:${endpoint}`, result);
+    return result;
   }
 
   async getCollectionItems(collectionId: string): Promise<MediaItem[]> {
@@ -581,20 +714,30 @@ export class EmbyApiClient {
       SortOrder: "Ascending",
     });
     if (parentId) params.set("ParentId", parentId);
+    const cacheKey = `genres:${parentId ?? "all"}`;
+    const cached = this.getCached<GenreInfo[]>(cacheKey);
+    if (cached) return cached;
     try {
       const data = await this.requestJson<{ Items?: Array<{ Id?: string; Name?: string }> }>(
         `/Genres?${params.toString()}`,
       );
-      return (data?.Items ?? [])
+      const list = (data?.Items ?? [])
         .filter((g): g is { Id: string; Name: string } => Boolean(g.Id && g.Name))
         .map((g) => ({ id: g.Id, name: g.Name }));
+      this.setCached(cacheKey, list, 120_000);
+      return list;
     } catch {
       return [];
     }
   }
 
-  async getItem(itemId: string): Promise<MediaItem> {
+  async getItem(itemId: string, options?: { bypassCache?: boolean }): Promise<MediaItem> {
     const { userId } = this.requireUser();
+    const cacheKey = `item:${itemId}`;
+    if (!options?.bypassCache) {
+      const cached = this.getCached<MediaItem>(cacheKey);
+      if (cached) return cached;
+    }
     const params = new URLSearchParams({
       Fields: DETAIL_FIELDS,
       EnableImageTypes: "Primary,Backdrop,Thumb,Logo",
@@ -602,11 +745,18 @@ export class EmbyApiClient {
     const raw = await this.requestJson<RawEmbyItem>(
       `/Users/${encodeURIComponent(userId)}/Items/${encodeURIComponent(itemId)}?${params.toString()}`,
     );
-    return this.normalizeItem(raw);
+    const item = this.normalizeItem(raw);
+    this.setCached(cacheKey, item);
+    return item;
   }
 
-  async getSeasons(seriesId: string): Promise<MediaItem[]> {
+  async getSeasons(seriesId: string, options?: { bypassCache?: boolean }): Promise<MediaItem[]> {
     const { userId } = this.requireUser();
+    const cacheKey = `seasons:${seriesId}`;
+    if (!options?.bypassCache) {
+      const cached = this.getCached<MediaItem[]>(cacheKey);
+      if (cached) return cached;
+    }
     const params = new URLSearchParams({
       UserId: userId,
       Fields: "Overview,UserData,ImageBlurHashes",
@@ -614,11 +764,22 @@ export class EmbyApiClient {
     const data = await this.requestJson<{ Items?: RawEmbyItem[] }>(
       `/Shows/${encodeURIComponent(seriesId)}/Seasons?${params.toString()}`,
     );
-    return (data?.Items ?? []).map((item) => this.normalizeItem(item));
+    const list = (data?.Items ?? []).map((item) => this.normalizeItem(item));
+    this.setCached(cacheKey, list);
+    return list;
   }
 
-  async getEpisodes(seriesId: string, seasonId?: string): Promise<MediaItem[]> {
+  async getEpisodes(
+    seriesId: string,
+    seasonId?: string,
+    options?: { bypassCache?: boolean },
+  ): Promise<MediaItem[]> {
     const { userId } = this.requireUser();
+    const cacheKey = `episodes:${seriesId}:${seasonId ?? "all"}`;
+    if (!options?.bypassCache) {
+      const cached = this.getCached<MediaItem[]>(cacheKey);
+      if (cached) return cached;
+    }
     const params = new URLSearchParams({
       UserId: userId,
       Fields: LIST_FIELDS,
@@ -628,7 +789,9 @@ export class EmbyApiClient {
     const data = await this.requestJson<{ Items?: RawEmbyItem[] }>(
       `/Shows/${encodeURIComponent(seriesId)}/Episodes?${params.toString()}`,
     );
-    return (data?.Items ?? []).map((item) => this.normalizeItem(item));
+    const list = (data?.Items ?? []).map((item) => this.normalizeItem(item));
+    this.setCached(cacheKey, list);
+    return list;
   }
 
   async search(query: SearchQuery): Promise<PagedResult<MediaItem>> {
@@ -648,14 +811,20 @@ export class EmbyApiClient {
       ImageTypeLimit: "1",
       EnableImageTypes: "Primary,Backdrop,Thumb,Logo",
     });
+    const endpoint = `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`;
+    const cached = this.getCached<PagedResult<MediaItem>>(`lib:${endpoint}`);
+    if (cached) return cached;
+
     const data = await this.requestJson<{ Items?: RawEmbyItem[]; TotalRecordCount?: number }>(
-      `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`,
+      endpoint,
     );
     const items = (data?.Items ?? []).map((item) => this.normalizeItem(item));
-    return {
+    const result = {
       items,
       totalCount: data?.TotalRecordCount ?? items.length,
     };
+    this.setCached(`lib:${endpoint}`, result);
+    return result;
   }
 
   async getPlaybackInfo(itemId: string): Promise<PlaybackInfoResult | null> {
@@ -682,6 +851,7 @@ export class EmbyApiClient {
 
   async setPlayed(itemId: string, played: boolean): Promise<void> {
     const { userId } = this.requireUser();
+    this.responseCache.clear();
     const endpoint = `/Users/${encodeURIComponent(userId)}/PlayedItems/${encodeURIComponent(itemId)}`;
     if (played) {
       await this.requestJson(endpoint, { method: "POST" });
@@ -700,6 +870,7 @@ export class EmbyApiClient {
 
   async setFavorite(itemId: string, favorite: boolean): Promise<void> {
     const { userId } = this.requireUser();
+    this.responseCache.clear();
     const endpoint = `/Users/${encodeURIComponent(userId)}/FavoriteItems/${encodeURIComponent(itemId)}`;
     if (favorite) {
       await this.requestJson(endpoint, { method: "POST" });
@@ -725,6 +896,7 @@ export class EmbyApiClient {
   }
 
   async reportPlaybackStopped(payload: Record<string, unknown>): Promise<void> {
+    this.responseCache.clear();
     await this.requestJson("/Sessions/Playing/Stopped", { method: "POST", body: payload });
   }
 
@@ -738,15 +910,41 @@ export class EmbyApiClient {
     return `${this.ctx.serverUrl}/Videos/${encodeURIComponent(itemId)}/${suffix}?Static=true&MediaSourceId=${encodeURIComponent(sourceId)}`;
   }
 
-  buildHlsTranscodeUrl(itemId: string, source: MediaSourceInfo | undefined, playSessionId: string): string {
-    if (source?.transcodingUrl) {
-      return resolveServerPath(this.ctx.serverUrl, source.transcodingUrl);
+  buildHlsTranscodeUrl(
+    itemId: string,
+    source: MediaSourceInfo | undefined,
+    playSessionId: string,
+    options?: {
+      maxBitrate?: number;
+      audioStreamIndex?: number;
+      subtitleStreamIndex?: number;
+    },
+  ): string {
+    const base = source?.transcodingUrl
+      ? resolveServerPath(this.ctx.serverUrl, source.transcodingUrl)
+      : `${this.ctx.serverUrl}/Videos/${encodeURIComponent(itemId)}/master.m3u8` +
+        `?MediaSourceId=${encodeURIComponent(source?.id || itemId)}&PlaySessionId=${encodeURIComponent(playSessionId)}`;
+
+    const extra = new URLSearchParams();
+    if (options?.maxBitrate && options.maxBitrate > 0 && !base.includes("MaxStreamingBitrate=")) {
+      extra.set("MaxStreamingBitrate", String(options.maxBitrate));
     }
-    const sourceId = source?.id || itemId;
-    return (
-      `${this.ctx.serverUrl}/Videos/${encodeURIComponent(itemId)}/master.m3u8` +
-      `?MediaSourceId=${encodeURIComponent(sourceId)}&PlaySessionId=${encodeURIComponent(playSessionId)}`
-    );
+    if (
+      typeof options?.audioStreamIndex === "number" &&
+      !base.includes("AudioStreamIndex=")
+    ) {
+      extra.set("AudioStreamIndex", String(options.audioStreamIndex));
+    }
+    if (
+      typeof options?.subtitleStreamIndex === "number" &&
+      options.subtitleStreamIndex >= 0 &&
+      !base.includes("SubtitleStreamIndex=")
+    ) {
+      extra.set("SubtitleStreamIndex", String(options.subtitleStreamIndex));
+    }
+    const qs = extra.toString();
+    if (!qs) return base;
+    return `${base}${base.includes("?") ? "&" : "?"}${qs}`;
   }
 
   buildImageUrl(

@@ -20,6 +20,7 @@ interface TopNavProps {
   libraries: MediaLibrary[];
   activeServer: ServerProfile;
   servers: ServerProfile[];
+  connectionStatus: "online" | "offline";
   preferences: PluginPreferences;
   searchQuery: string;
   searchInputRef?: (el: HTMLInputElement) => void;
@@ -32,8 +33,17 @@ interface TopNavProps {
   onAddServer: () => void;
   onRefresh: () => void;
   onToggleAutoPlayNext: () => void;
+  onChangePlayMethod: (method: "direct" | "transcode") => void;
+  onChangeTranscodeBitrate: (bitrate: number) => void;
   onSignOut: () => void;
 }
+
+const BITRATE_OPTIONS = [
+  { label: "Auto", value: 0 },
+  { label: "12 Mbps", value: 12_000_000 },
+  { label: "8 Mbps", value: 8_000_000 },
+  { label: "4 Mbps", value: 4_000_000 },
+];
 
 export function TopNav(props: TopNavProps) {
   const [menuOpen, setMenuOpen] = createSignal(false);
@@ -118,8 +128,15 @@ export function TopNav(props: TopNavProps) {
             aria-label="Server menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
-            <span class="server-dot" />
+            <span
+              class="server-dot"
+              classList={{ "is-offline": props.connectionStatus === "offline" }}
+              title={props.connectionStatus === "offline" ? "Server unreachable" : "Connected"}
+            />
             <span class="server-pill-name">{props.activeServer.name}</span>
+            <Show when={props.connectionStatus === "offline"}>
+              <span class="offline-chip">Offline</span>
+            </Show>
             <ChevronDownIcon size={13} />
           </button>
 
@@ -206,6 +223,49 @@ export function TopNav(props: TopNavProps) {
                   {props.preferences.autoPlayNext ? "On" : "Off"}
                 </span>
               </button>
+
+              <button
+                type="button"
+                class="popover-item"
+                role="menuitem"
+                onClick={() =>
+                  props.onChangePlayMethod(
+                    props.preferences.playMethod === "direct" ? "transcode" : "direct",
+                  )
+                }
+              >
+                <span class="popover-item-main">
+                  <span>Stream Mode</span>
+                </span>
+                <span
+                  class="toggle-chip"
+                  classList={{ "is-on": props.preferences.playMethod === "transcode" }}
+                >
+                  {props.preferences.playMethod === "transcode" ? "HLS" : "Direct"}
+                </span>
+              </button>
+
+              <Show when={props.preferences.playMethod === "transcode"}>
+                <div class="popover-bitrate-row">
+                  <span class="popover-bitrate-label">Max Bitrate</span>
+                  <div class="popover-bitrate-pills">
+                    <For each={BITRATE_OPTIONS}>
+                      {(opt) => (
+                        <button
+                          type="button"
+                          class="bitrate-chip tabular-nums"
+                          classList={{
+                            "is-selected": props.preferences.transcodeMaxBitrate === opt.value,
+                          }}
+                          onClick={() => props.onChangeTranscodeBitrate(opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
 
               <div class="popover-divider" />
 

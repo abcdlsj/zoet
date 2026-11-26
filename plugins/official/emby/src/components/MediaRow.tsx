@@ -10,6 +10,7 @@ interface MediaRowProps {
   variant: "poster" | "landscape";
   onOpenItem: (item: MediaItem) => void;
   onQuickPlay?: (item: MediaItem) => void;
+  onMarkPlayed?: (item: MediaItem) => void;
   onViewAll?: () => void;
   proxyCache?: ProxiedImageCache | null;
   proxyHeaders?: Record<string, string>;
@@ -91,6 +92,7 @@ export function MediaRow(props: MediaRowProps) {
               variant={props.variant}
               onOpen={props.onOpenItem}
               onQuickPlay={props.onQuickPlay}
+              onMarkPlayed={props.onMarkPlayed}
               proxyCache={props.proxyCache}
               proxyHeaders={props.proxyHeaders}
               useProxy={props.useProxy}

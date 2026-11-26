@@ -10,6 +10,7 @@ interface MediaCardProps {
   variant: "poster" | "landscape";
   onOpen: (item: MediaItem) => void;
   onQuickPlay?: (item: MediaItem) => void;
+  onMarkPlayed?: (item: MediaItem) => void;
   proxyCache?: ProxiedImageCache | null;
   proxyHeaders?: Record<string, string>;
   useProxy?: boolean;
@@ -124,6 +125,21 @@ export function MediaCard(props: MediaCardProps) {
 
         {/* Top-right badges */}
         <div class="media-card-badges">
+          <Show when={props.variant === "landscape" && props.onMarkPlayed && isPlayable()}>
+            <button
+              type="button"
+              class="card-corner-btn"
+              title="Mark Played"
+              aria-label={`Mark ${primaryTitle()} as played`}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onMarkPlayed?.(props.item);
+              }}
+            >
+              <CheckIcon size={13} />
+            </button>
+          </Show>
+
           <Show when={props.variant === "landscape"}>
             <button
               type="button"

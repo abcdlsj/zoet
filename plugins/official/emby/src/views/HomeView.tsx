@@ -19,10 +19,13 @@ interface HomeViewProps {
   data: HomeData | null;
   loading: boolean;
   error: string;
+  offline: boolean;
   onOpenItem: (item: MediaItem) => void;
   onQuickPlay: (item: MediaItem) => void;
+  onMarkPlayed: (item: MediaItem) => void;
   onOpenLibrary: (lib: MediaLibrary) => void;
   onRefresh: () => void;
+  onSwitchServerAction: () => void;
   proxyCache?: ProxiedImageCache | null;
   proxyHeaders?: Record<string, string>;
   useProxy?: boolean;
@@ -42,12 +45,22 @@ export function HomeView(props: HomeViewProps) {
   return (
     <div class="view-stage home-stage">
       <Show when={props.error}>
-        <div class="inline-error-bar">
-          <span>{props.error}</span>
-          <button type="button" class="btn btn-sm" onClick={props.onRefresh}>
-            <RefreshIcon size={13} />
-            <span>Retry</span>
-          </button>
+        <div class="inline-error-bar" classList={{ "is-offline": props.offline }}>
+          <div class="inline-error-copy">
+            <strong>{props.offline ? "Server unreachable" : "Couldn't load library"}</strong>
+            <span>{props.error}</span>
+          </div>
+          <div class="inline-error-actions">
+            <Show when={props.offline}>
+              <button type="button" class="btn btn-sm" onClick={props.onSwitchServerAction}>
+                Switch Server
+              </button>
+            </Show>
+            <button type="button" class="btn btn-sm" onClick={props.onRefresh}>
+              <RefreshIcon size={13} />
+              <span>Retry</span>
+            </button>
+          </div>
         </div>
       </Show>
 
@@ -92,6 +105,7 @@ export function HomeView(props: HomeViewProps) {
               variant="landscape"
               onOpenItem={props.onOpenItem}
               onQuickPlay={props.onQuickPlay}
+              onMarkPlayed={props.onMarkPlayed}
               proxyCache={props.proxyCache}
               proxyHeaders={props.proxyHeaders}
               useProxy={props.useProxy}
@@ -105,6 +119,7 @@ export function HomeView(props: HomeViewProps) {
               variant="landscape"
               onOpenItem={props.onOpenItem}
               onQuickPlay={props.onQuickPlay}
+              onMarkPlayed={props.onMarkPlayed}
               proxyCache={props.proxyCache}
               proxyHeaders={props.proxyHeaders}
               useProxy={props.useProxy}

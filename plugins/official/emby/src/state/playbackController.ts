@@ -1,12 +1,15 @@
 import type { HostBridge, PlaySessionPayload } from "@zoet/plugin-sdk";
-import { EmbyApiClient, extractExternalSubtitles, secondsToTicks } from "../api/client.ts";
+import { EmbyApiClient, resolveTrackSelection, secondsToTicks } from "../api/client.ts";
 import type { MediaItem, MediaSourceInfo } from "../api/types.ts";
 import { formatEpisodeCode } from "../lib/format.ts";
 
 export interface PlayOptions {
   resume?: boolean;
   transcode?: boolean;
+  maxBitrate?: number;
   mediaSourceId?: string;
+  audioStreamIndex?: number;
+  subtitleStreamIndex?: number | null;
 }
 
 export interface ActivePlaybackState {
@@ -16,6 +19,9 @@ export interface ActivePlaybackState {
   playlist: MediaItem[];
   index: number;
   transcodedFallbackUsed: boolean;
+  maxBitrate?: number;
+  audioStreamIndex?: number;
+  subtitleStreamIndex?: number;
   lastReportedPosition: number;
 }
 
@@ -64,19 +70,25 @@ export class EmbyPlaybackController {
       sources[0];
 
     const playSessionId = playbackInfo?.playSessionId || `emby:${item.id}:${Date.now()}`;
-    const streamUrl = transcode
-      ? api.buildHlsTranscodeUrl(item.id, chosenSource, playSessionId)
-      : api.buildDirectStreamUrl(item.id, chosenSource);
+    const resolvedTracks = resolveTrackSelection(
+      api.context.serverUrl,
+      api.context.token ?? "",
+      item.id,
+      chosenSource,
+      item.externalSubtitles,
+      {
+        audioStreamIndex: options.audioStreamIndex,
+        subtitleStreamIndex: options.subtitleStreamIndex,
+      },
+    );
 
-    const externalSubtitles =
-      chosenSource && chosenSource.mediaStreams.some((s) => s.type === "Subtitle" && s.isExternal)
-        ? extractExternalSubtitles(
-            api.context.serverUrl,
-            api.context.token ?? "",
-            item.id,
-            [chosenSource],
-          )
-        : item.externalSubtitles;
+    const streamUrl = transcode
+      ? api.buildHlsTranscodeUrl(item.id, chosenSource, playSessionId, {
+          maxBitrate: options.maxBitrate,
+          audioStreamIndex: resolvedTracks.audioStreamIndex,
+          subtitleStreamIndex: resolvedTracks.subtitleStreamIndex,
+        })
+      : api.buildDirectStreamUrl(item.id, chosenSource);
 
     const effectivePlaylist = playlist.length > 0 ? playlist : [item];
     const index = effectivePlaylist.findIndex((entry) => entry.id === item.id);
@@ -99,7 +111,9 @@ export class EmbyPlaybackController {
         posterUrl: item.poster?.url ?? item.landscape?.url,
       },
       startPosition: resume && item.resumeSeconds > 0 ? item.resumeSeconds : 0,
-      externalSubtitles,
+      audioTrackId: resolvedTracks.audioTrackId,
+      subtitleTrackId: resolvedTracks.subtitleTrackId,
+      externalSubtitles: resolvedTracks.externalSubtitles,
       markers: item.markers,
       capabilities: {
         canPrev: index > 0,
@@ -114,6 +128,9 @@ export class EmbyPlaybackController {
       playlist: effectivePlaylist,
       index,
       transcodedFallbackUsed: transcode,
+      maxBitrate: options.maxBitrate,
+      audioStreamIndex: resolvedTracks.audioStreamIndex,
+      subtitleStreamIndex: resolvedTracks.subtitleStreamIndex,
       lastReportedPosition: payload.startPosition ?? 0,
     };
 
@@ -138,6 +155,8 @@ export class EmbyPlaybackController {
             IsPaused: false,
             CanSeek: true,
             PlayMethod: this.active.transcodedFallbackUsed ? "Transcode" : "DirectStream",
+            AudioStreamIndex: this.active.audioStreamIndex ?? null,
+            SubtitleStreamIndex: this.active.subtitleStreamIndex ?? null,
           });
         } catch {
           // Best-effort reporting should never disrupt playback.
@@ -232,14 +251,25 @@ export class EmbyPlaybackController {
       this.host.player.on("playback:error", async ({ sessionId }) => {
         if (!this.active || this.active.sessionId !== sessionId) return;
         if (this.active.transcodedFallbackUsed) return;
-        const { item, playlist, mediaSource, lastReportedPosition } = this.active;
+        const {
+          item,
+          playlist,
+          mediaSource,
+          lastReportedPosition,
+          maxBitrate,
+          audioStreamIndex,
+          subtitleStreamIndex,
+        } = this.active;
         await this.playItem(
           { ...item, resumeSeconds: Math.floor(lastReportedPosition) },
           playlist,
           {
             resume: lastReportedPosition > 0,
             transcode: true,
+            maxBitrate,
             mediaSourceId: mediaSource?.id,
+            audioStreamIndex,
+            subtitleStreamIndex,
           },
         );
       }),

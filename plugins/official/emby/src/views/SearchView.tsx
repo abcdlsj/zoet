@@ -2,7 +2,10 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { EmbyApiClient } from "../api/client.ts";
 import type { MediaItem } from "../api/types.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import { RefreshIcon } from "../components/Icons.tsx";
 import { MediaCard } from "../components/MediaCard.tsx";
+
+const SEARCH_PAGE_SIZE = 48;
 
 type SearchTypeFilter = "all" | "Movie" | "Series" | "Episode" | "BoxSet";
 
@@ -17,6 +20,10 @@ const SEARCH_TABS: Array<{ value: SearchTypeFilter; label: string }> = [
 interface SearchViewProps {
   api: EmbyApiClient;
   query: string;
+  recentSearches: string[];
+  onSelectRecentSearch: (term: string) => void;
+  onClearRecentSearches: () => void;
+  onRecordSearch: (term: string) => void;
   onOpenItem: (item: MediaItem) => void;
   onQuickPlay: (item: MediaItem) => void;
   onUnauthorized: () => void;
@@ -30,13 +37,56 @@ export function SearchView(props: SearchViewProps) {
   const [results, setResults] = createSignal<MediaItem[]>([]);
   const [totalCount, setTotalCount] = createSignal(0);
   const [loading, setLoading] = createSignal(false);
+  const [loadingMore, setLoadingMore] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [retryTick, setRetryTick] = createSignal(0);
 
   let seq = 0;
+
+  const runSearch = async (
+    term: string,
+    filter: SearchTypeFilter,
+    startIndex: number,
+    append: boolean,
+  ) => {
+    const curSeq = ++seq;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    setError("");
+
+    try {
+      const res = await props.api.search({
+        term,
+        includeItemTypes:
+          filter === "all" ? ["Movie", "Series", "Episode", "BoxSet"] : [filter],
+        startIndex,
+        limit: SEARCH_PAGE_SIZE,
+      });
+      if (curSeq !== seq) return;
+      setResults((prev) => (append ? [...prev, ...res.items] : res.items));
+      setTotalCount(res.totalCount);
+      if (!append && res.items.length > 0) {
+        props.onRecordSearch(term);
+      }
+    } catch (err) {
+      if (curSeq !== seq) return;
+      if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 401) {
+        props.onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (curSeq === seq) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  };
 
   createEffect(() => {
     const q = props.query.trim();
     const filter = typeFilter();
+    void retryTick();
 
     if (!q) {
       setResults([]);
@@ -46,35 +96,9 @@ export function SearchView(props: SearchViewProps) {
       return;
     }
 
-    const curSeq = ++seq;
-    setLoading(true);
-    setError("");
-
     const timer = setTimeout(() => {
-      void props.api
-        .search({
-          term: q,
-          includeItemTypes:
-            filter === "all" ? ["Movie", "Series", "Episode", "BoxSet"] : [filter],
-          limit: 60,
-        })
-        .then((res) => {
-          if (curSeq !== seq) return;
-          setResults(res.items);
-          setTotalCount(res.totalCount);
-        })
-        .catch((err) => {
-          if (curSeq !== seq) return;
-          if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 401) {
-            props.onUnauthorized();
-            return;
-          }
-          setError(err instanceof Error ? err.message : String(err));
-        })
-        .finally(() => {
-          if (curSeq === seq) setLoading(false);
-        });
-    }, 180);
+      void runSearch(q, filter, 0, false);
+    }, 150);
 
     return () => clearTimeout(timer);
   });
@@ -112,9 +136,44 @@ export function SearchView(props: SearchViewProps) {
         </div>
       </div>
 
+      <Show when={props.recentSearches.length > 0}>
+        <div class="recent-searches-row">
+          <span class="recent-searches-label">Recent</span>
+          <div class="recent-search-chips">
+            <For each={props.recentSearches}>
+              {(term) => (
+                <button
+                  type="button"
+                  class="recent-search-chip"
+                  classList={{ "is-active": props.query.trim().toLowerCase() === term.toLowerCase() }}
+                  onClick={() => props.onSelectRecentSearch(term)}
+                >
+                  {term}
+                </button>
+              )}
+            </For>
+            <button
+              type="button"
+              class="recent-search-clear"
+              onClick={props.onClearRecentSearches}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      </Show>
+
       <Show when={error()}>
         <div class="inline-error-bar">
           <span>{error()}</span>
+          <button
+            type="button"
+            class="btn btn-sm"
+            onClick={() => setRetryTick((n) => n + 1)}
+          >
+            <RefreshIcon size={13} />
+            <span>Retry</span>
+          </button>
         </div>
       </Show>
 
@@ -184,6 +243,22 @@ export function SearchView(props: SearchViewProps) {
                   )}
                 </For>
               </div>
+            </div>
+          </Show>
+
+          <Show when={results().length < totalCount()}>
+            <div class="pagination-bar">
+              <span class="pagination-meta tabular-nums">
+                Showing {results().length} of {totalCount()}
+              </span>
+              <button
+                type="button"
+                class="btn"
+                disabled={loadingMore()}
+                onClick={() => void runSearch(props.query.trim(), typeFilter(), results().length, true)}
+              >
+                {loadingMore() ? "Loading…" : "Load More"}
+              </button>
             </div>
           </Show>
         </Show>

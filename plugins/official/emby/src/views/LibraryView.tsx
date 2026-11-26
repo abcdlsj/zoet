@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { EmbyApiClient } from "../api/client.ts";
 import type {
   GenreInfo,
@@ -57,6 +57,8 @@ export function LibraryView(props: LibraryViewProps) {
   const [error, setError] = createSignal("");
 
   let requestSeq = 0;
+  let lastQuerySignature = "";
+  let sentinelEl: HTMLDivElement | undefined;
 
   // Reset genre filter when switching libraries and fetch available genres.
   createEffect(() => {
@@ -69,11 +71,11 @@ export function LibraryView(props: LibraryViewProps) {
     });
   });
 
-  const loadPage = async (startIndex: number, append: boolean) => {
+  const loadPage = async (startIndex: number, append: boolean, silent = false) => {
     const seq = ++requestSeq;
     if (append) setLoadingMore(true);
-    else setLoading(true);
-    setError("");
+    else if (!silent) setLoading(true);
+    if (!silent) setError("");
 
     try {
       const res = await props.api.getLibraryItems({
@@ -95,7 +97,9 @@ export function LibraryView(props: LibraryViewProps) {
         props.onUnauthorized();
         return;
       }
-      setError(err instanceof Error ? err.message : String(err));
+      if (!silent) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       if (seq === requestSeq) {
         setLoading(false);
@@ -105,14 +109,29 @@ export function LibraryView(props: LibraryViewProps) {
   };
 
   createEffect(() => {
-    void props.libraryId;
-    void props.collectionType;
-    void props.refreshToken;
-    void sortBy();
-    void sortOrder();
-    void filter();
-    void genre();
-    void loadPage(0, false);
+    const sig = `${props.libraryId}|${props.collectionType}|${sortBy()}|${sortOrder()}|${filter()}|${genre()}`;
+    const token = props.refreshToken;
+    const isSilent = sig === lastQuerySignature && token > 0 && items().length > 0;
+    lastQuerySignature = sig;
+    void loadPage(0, false, isSilent);
+  });
+
+  // Automatically load the next page when scrolling near the bottom of large libraries.
+  createEffect(() => {
+    const hasMore = items().length < totalCount();
+    if (!hasMore || loading() || loadingMore() || !sentinelEl || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !loadingMore() && items().length < totalCount()) {
+          void loadPage(items().length, true);
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(sentinelEl);
+    onCleanup(() => observer.disconnect());
   });
 
   const handleSortChange = (next: LibrarySortField) => {
@@ -250,7 +269,7 @@ export function LibraryView(props: LibraryViewProps) {
           </div>
 
           <Show when={items().length < totalCount()}>
-            <div class="pagination-bar">
+            <div ref={sentinelEl} class="pagination-bar">
               <span class="pagination-meta tabular-nums">
                 Showing {items().length} of {totalCount()}
               </span>

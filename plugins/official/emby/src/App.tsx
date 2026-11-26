@@ -23,7 +23,13 @@ export function App() {
   const [booting, setBooting] = createSignal(true);
   const [session, setSession] = createSignal<ActiveSession | null>(null);
   const [servers, setServers] = createSignal<ServerProfile[]>([]);
-  const [preferences, setPreferences] = createSignal<PluginPreferences>({ autoPlayNext: true });
+  const [preferences, setPreferences] = createSignal<PluginPreferences>({
+    autoPlayNext: true,
+    playMethod: "direct",
+    transcodeMaxBitrate: 8_000_000,
+  });
+  const [recentSearches, setRecentSearches] = createSignal<string[]>([]);
+  const [connectionStatus, setConnectionStatus] = createSignal<"online" | "offline">("online");
   const [addingServer, setAddingServer] = createSignal(false);
   const [loginPrefill, setLoginPrefill] = createSignal<{
     serverUrl?: string;
@@ -140,11 +146,16 @@ export function App() {
       if (seq !== homeLoadSeq) return;
 
       setHomeData({ resume, nextUp, latestRows });
+      setConnectionStatus("online");
+      setHomeError("");
     } catch (err) {
       if (seq !== homeLoadSeq) return;
       if (err instanceof EmbyApiError && err.status === 401) {
         handleUnauthorized();
         return;
+      }
+      if (err instanceof EmbyApiError && err.isNetworkError) {
+        setConnectionStatus("offline");
       }
       if (!silent) {
         setHomeError(err instanceof Error ? err.message : String(err));
@@ -209,7 +220,13 @@ export function App() {
   const handlePlayItem = async (
     item: MediaItem,
     playlist?: MediaItem[],
-    options?: { resume?: boolean; mediaSourceId?: string },
+    options?: {
+      resume?: boolean;
+      mediaSourceId?: string;
+      transcode?: boolean;
+      audioStreamIndex?: number;
+      subtitleStreamIndex?: number | null;
+    },
   ) => {
     const api = apiClient();
     if (!api) return;
@@ -222,12 +239,39 @@ export function App() {
           .getEpisodes(item.seriesId, item.seasonId)
           .catch(() => [item]);
       }
+      const prefs = preferences();
+      const useTranscode = options?.transcode ?? prefs.playMethod === "transcode";
       await playback.playItem(item, effectivePlaylist ?? [item], {
         resume: options?.resume ?? item.resumeSeconds > 0,
         mediaSourceId: options?.mediaSourceId,
+        transcode: useTranscode,
+        maxBitrate: prefs.transcodeMaxBitrate,
+        audioStreamIndex: options?.audioStreamIndex,
+        subtitleStreamIndex: options?.subtitleStreamIndex,
       });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to start playback");
+    }
+  };
+
+  const handleMarkPlayedFromHome = async (item: MediaItem) => {
+    const api = apiClient();
+    if (!api) return;
+    try {
+      await api.setPlayed(item.id, true);
+      setHomeData((cur) =>
+        cur
+          ? {
+              ...cur,
+              resume: cur.resume.filter((i) => i.id !== item.id),
+              nextUp: cur.nextUp.filter((i) => i.id !== item.id),
+            }
+          : cur,
+      );
+      showToast(`Marked “${item.name}” as played`);
+      void loadWorkspaceData(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to mark played");
     }
   };
 
@@ -254,6 +298,7 @@ export function App() {
   };
 
   const handleRefresh = () => {
+    apiClient()?.clearCache();
     setRefreshToken((n) => n + 1);
     void loadWorkspaceData();
   };
@@ -263,6 +308,25 @@ export function App() {
       autoPlayNext: !preferences().autoPlayNext,
     });
     setPreferences(next);
+  };
+
+  const handleChangePlayMethod = async (playMethod: "direct" | "transcode") => {
+    const next = await sessionStore.setPreferences({ playMethod });
+    setPreferences(next);
+    showToast(playMethod === "transcode" ? "Stream mode: HLS Transcode" : "Stream mode: Direct Play");
+  };
+
+  const handleChangeTranscodeBitrate = async (transcodeMaxBitrate: number) => {
+    const next = await sessionStore.setPreferences({ transcodeMaxBitrate });
+    setPreferences(next);
+  };
+
+  const handleRecordSearch = (term: string) => {
+    void sessionStore.addRecentSearch(term).then(setRecentSearches);
+  };
+
+  const handleClearRecentSearches = () => {
+    void sessionStore.clearRecentSearches().then(() => setRecentSearches([]));
   };
 
   onMount(() => {
@@ -308,6 +372,7 @@ export function App() {
         const restored = await sessionStore.restore();
         setServers(sessionStore.getServers());
         setPreferences(sessionStore.getPreferences());
+        setRecentSearches(sessionStore.getRecentSearches());
         setSession(restored);
         if (restored) {
           await loadWorkspaceData();
@@ -359,6 +424,7 @@ export function App() {
             libraries={libraries()}
             activeServer={session()!.profile}
             servers={servers()}
+            connectionStatus={connectionStatus()}
             preferences={preferences()}
             searchQuery={searchQuery()}
             searchInputRef={(el) => {
@@ -384,6 +450,8 @@ export function App() {
             }}
             onRefresh={handleRefresh}
             onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+            onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
+            onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
             onSignOut={() => void handleSignOut()}
           />
 
@@ -394,8 +462,10 @@ export function App() {
                   data={homeData()}
                   loading={homeLoading()}
                   error={homeError()}
+                  offline={connectionStatus() === "offline"}
                   onOpenItem={handleOpenItem}
                   onQuickPlay={(item) => void handlePlayItem(item)}
+                  onMarkPlayed={(item) => void handleMarkPlayedFromHome(item)}
                   onOpenLibrary={(lib) =>
                     pushRoute({
                       kind: "library",
@@ -405,6 +475,10 @@ export function App() {
                     })
                   }
                   onRefresh={handleRefresh}
+                  onSwitchServerAction={() => {
+                    setLoginPrefill({});
+                    setAddingServer(true);
+                  }}
                   proxyCache={imageCache}
                   proxyHeaders={proxyHeaders()}
                   useProxy={useProxy()}
@@ -440,11 +514,13 @@ export function App() {
                       api={apiClient()!}
                       itemId={r().itemId}
                       refreshToken={refreshToken()}
+                      defaultPlayMethod={preferences().playMethod}
                       onPlayItem={(item, playlist, opts) =>
                         void handlePlayItem(item, playlist, opts)
                       }
                       onOpenItem={handleOpenItem}
                       onNotify={showToast}
+                      onMutated={() => void loadWorkspaceData(true)}
                       onUnauthorized={handleUnauthorized}
                       proxyCache={imageCache}
                       proxyHeaders={proxyHeaders()}
@@ -461,6 +537,10 @@ export function App() {
                     <SearchView
                       api={apiClient()!}
                       query={r().query}
+                      recentSearches={recentSearches()}
+                      onSelectRecentSearch={(term) => handleSearchChange(term)}
+                      onClearRecentSearches={handleClearRecentSearches}
+                      onRecordSearch={handleRecordSearch}
                       onOpenItem={handleOpenItem}
                       onQuickPlay={(item) => void handlePlayItem(item)}
                       onUnauthorized={handleUnauthorized}
