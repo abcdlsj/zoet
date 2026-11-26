@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "pnpm --filter @zoet/desktop dev",
     "build": "pnpm --filter @zoet/desktop build",
+    "icons": "node assets/icon/generate.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs"
   }
