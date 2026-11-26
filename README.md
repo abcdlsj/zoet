@@ -54,7 +54,7 @@ Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); i
 - **Node.js**: 22+ and **pnpm** 9+
 - **`libmpv`**:
   - **macOS**: `brew install mpv`
-  - **Windows** *(not yet runtime-verified)*: Install prebuilt `libmpv` (`mpv.lib` / `libmpv-2.dll`), set `MPV_LIB_DIR`, and place `libmpv-2.dll` beside the binary or on `PATH`.
+  - **Windows** *(not yet runtime-verified)*: from a Visual Studio Developer PowerShell, run `./scripts/fetch-libmpv-windows.ps1`, then set `MPV_LIB_DIR` to `apps/desktop/src-tauri/libmpv`. The script downloads a pinned [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake) build, generates `mpv.lib`, and stages `libmpv-2.dll`, which the Windows bundle ships next to `Zoet.exe`.
   - **Linux** *(not yet runtime-verified)*: Install `libmpv-dev` (Debian/Ubuntu) or `mpv` (Arch/Fedora) and `pkg-config`.
 
 ## Build & Run
@@ -70,6 +70,10 @@ cargo run -p zoet-desktop
 # Optional CLI flags for local testing:
 cargo run -p zoet-desktop -- /path/to/video.mp4 --upscale=animeClean --split-compare
 ```
+
+### Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds an unsigned Windows x64 NSIS installer with libmpv bundled and attaches it to a GitHub pre-release. The workflow can also be started manually (`workflow_dispatch`); the installer is then available as a build artifact. macOS release builds are not produced in CI yet because the app links Homebrew's libmpv; use `pnpm install:mac` locally.
 
 ### Testing Emby Plugin Against the Local Mock Server
 
