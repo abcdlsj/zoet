@@ -5,7 +5,8 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use zoet_plugin_runtime::{
-    HttpProxyRequest, HttpResponseType, PluginCatalog, PluginHttpProxy, PluginStorage,
+    HttpProxyRequest, HttpResponseType, PluginCatalog, PluginHttpProxy, PluginSearchDir,
+    PluginSource, PluginStorage,
 };
 
 /// Verifies the real `plugins/official/emby` package loads cleanly through `PluginCatalog`,
@@ -14,12 +15,24 @@ use zoet_plugin_runtime::{
 #[tokio::test]
 async fn emby_plugin_manifest_assets_proxy_and_storage_end_to_end() {
     let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/official");
-    let catalog = PluginCatalog::load_from_dirs(std::slice::from_ref(&plugins_dir), "0.1.0");
+    let catalog = PluginCatalog::load_from_sources(
+        &[PluginSearchDir {
+            path: plugins_dir,
+            source: PluginSource::Official,
+        }],
+        "0.1.0",
+    );
 
     let emby = catalog
         .get("media.emby")
         .expect("official Emby plugin should load and validate");
     assert_eq!(emby.manifest.name, "Emby");
+    assert_eq!(emby.source, PluginSource::Official);
+    assert!(emby
+        .manifest
+        .description
+        .as_deref()
+        .is_some_and(|d| !d.is_empty()));
     assert!(emby.manifest.permissions.player);
     assert!(emby.manifest.permissions.storage);
     assert!(emby.manifest.permissions.allow_self_signed_tls);

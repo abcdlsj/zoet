@@ -12,7 +12,9 @@ use tracing_subscriber::EnvFilter;
 use zoet_player_core::{
     PlayerConfig, PlayerController, PlayerEngine, ThumbnailCache, UpscaleManager, UpscalePreset,
 };
-use zoet_plugin_runtime::{PluginCatalog, PluginHttpProxy, PluginStorage};
+use zoet_plugin_runtime::{
+    PluginCatalog, PluginHttpProxy, PluginSearchDir, PluginSource, PluginStorage,
+};
 
 use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
@@ -63,31 +65,48 @@ fn resolve_shader_dir(app: &tauri::App) -> PathBuf {
     PathBuf::from("assets/shaders")
 }
 
-fn resolve_plugin_dirs(app: &tauri::App) -> Vec<PathBuf> {
+fn resolve_plugin_dirs(app: &tauri::App) -> Vec<PluginSearchDir> {
     let mut dirs = Vec::new();
-    if let Ok(custom) = std::env::var("ZOET_PLUGINS_DIR") {
-        for part in std::env::split_paths(&custom) {
-            if part.is_dir() {
-                dirs.push(part);
-            }
-        }
-    }
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        let user_plugins = data_dir.join("plugins");
-        let _ = std::fs::create_dir_all(&user_plugins);
-        dirs.push(user_plugins);
-    }
     // Official plugins shipped with the bundle or in the workspace during development.
+    let mut found_official = false;
     if let Ok(res_dir) = app.path().resource_dir() {
         let bundled_official = res_dir.join("plugins").join("official");
         if bundled_official.is_dir() {
-            dirs.push(bundled_official);
+            dirs.push(PluginSearchDir {
+                path: bundled_official,
+                source: PluginSource::Official,
+            });
+            found_official = true;
         }
     }
-    let workspace_official =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/official");
-    if workspace_official.is_dir() {
-        dirs.push(workspace_official);
+    if !found_official {
+        let workspace_official =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/official");
+        if workspace_official.is_dir() {
+            dirs.push(PluginSearchDir {
+                path: workspace_official,
+                source: PluginSource::Official,
+            });
+        }
+    }
+    // User-installed local plugins (take precedence over official plugins if sharing an ID).
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let user_plugins = data_dir.join("plugins");
+        let _ = std::fs::create_dir_all(&user_plugins);
+        dirs.push(PluginSearchDir {
+            path: user_plugins,
+            source: PluginSource::Local,
+        });
+    }
+    if let Ok(custom) = std::env::var("ZOET_PLUGINS_DIR") {
+        for part in std::env::split_paths(&custom) {
+            if part.is_dir() {
+                dirs.push(PluginSearchDir {
+                    path: part,
+                    source: PluginSource::Local,
+                });
+            }
+        }
     }
     dirs
 }
@@ -141,9 +160,11 @@ pub fn run() {
 
     let (startup_file, startup_upscale, startup_split_compare) = parse_cli_args();
 
-    // Shared plugin catalog populated during `setup()` and served by the `plugin://` scheme.
+    // Shared plugin catalog & storage populated during `setup()` and consulted by `plugin://`.
     let shared_catalog: Arc<Mutex<Option<Arc<PluginCatalog>>>> = Arc::new(Mutex::new(None));
+    let shared_storage: Arc<Mutex<Option<Arc<PluginStorage>>>> = Arc::new(Mutex::new(None));
     let catalog_for_proto = Arc::clone(&shared_catalog);
+    let storage_for_proto = Arc::clone(&shared_storage);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -162,6 +183,18 @@ pub fn run() {
                     .body(b"Invalid plugin URI".to_vec())
                     .unwrap();
             };
+
+            if let Ok(s_guard) = storage_for_proto.lock() {
+                if let Some(storage) = s_guard.as_ref() {
+                    if matches!(storage.is_plugin_enabled(&plugin_id), Ok(false)) {
+                        warn!(plugin_id = %plugin_id, "plugin:// asset blocked for disabled plugin");
+                        return Response::builder()
+                            .status(StatusCode::FORBIDDEN)
+                            .body(b"Plugin is disabled".to_vec())
+                            .unwrap();
+                    }
+                }
+            }
 
             match catalog.read_asset(&plugin_id, &rel_path) {
                 Ok((bytes, mime)) => Response::builder()
@@ -192,12 +225,15 @@ pub fn run() {
             let plugin_dirs = resolve_plugin_dirs(app);
             let plugin_db = resolve_plugin_db_path(app);
 
-            let plugins = Arc::new(PluginCatalog::load_from_dirs(&plugin_dirs, HOST_VERSION));
+            let plugins = Arc::new(PluginCatalog::load_from_sources(&plugin_dirs, HOST_VERSION));
             if let Ok(mut guard) = shared_catalog.lock() {
                 *guard = Some(Arc::clone(&plugins));
             }
             let plugin_storage =
                 Arc::new(PluginStorage::open(&plugin_db).map_err(|e| e.to_string())?);
+            if let Ok(mut guard) = shared_storage.lock() {
+                *guard = Some(Arc::clone(&plugin_storage));
+            }
             let plugin_proxy = Arc::new(PluginHttpProxy::new().map_err(|e| e.to_string())?);
             let thumbnails = Arc::new(ThumbnailCache::new(resolve_thumbnail_cache_dir(app)));
 
@@ -296,6 +332,8 @@ pub fn run() {
             commands::downgrade_upscale,
             commands::dismiss_upscale_overload,
             commands::list_plugins,
+            commands::set_plugin_enabled,
+            commands::clear_plugin_data,
             commands::plugin_http_fetch,
             commands::plugin_set_trusted_origin,
             commands::plugin_list_trusted_origins,

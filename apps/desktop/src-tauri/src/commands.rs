@@ -141,6 +141,12 @@ impl CommandCore {
         let plugin = catalog
             .get(plugin_id)
             .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+        if !storage
+            .is_plugin_enabled(plugin_id)
+            .map_err(|e| e.to_string())?
+        {
+            return Err(format!("plugin '{plugin_id}' is disabled"));
+        }
         if !plugin.manifest.permissions.player {
             return Err(format!("plugin '{plugin_id}' lacks 'player' permission"));
         }
@@ -678,7 +684,45 @@ pub async fn dismiss_upscale_overload(state: State<'_, AppState>) -> Result<Upsc
 
 #[tauri::command]
 pub async fn list_plugins(state: State<'_, AppState>) -> Result<Vec<PluginDescriptor>, String> {
-    Ok(state.plugins.list())
+    let disabled = state
+        .plugin_storage
+        .list_disabled_plugins()
+        .map_err(|e| e.to_string())?;
+    Ok(state.plugins.list_with_state(&disabled))
+}
+
+#[tauri::command]
+pub async fn set_plugin_enabled(
+    state: State<'_, AppState>,
+    plugin_id: String,
+    enabled: bool,
+) -> Result<Vec<PluginDescriptor>, String> {
+    if state.plugins.get(&plugin_id).is_none() {
+        return Err(format!("plugin '{plugin_id}' not found"));
+    }
+    state
+        .plugin_storage
+        .set_plugin_enabled(&plugin_id, enabled)
+        .map_err(|e| e.to_string())?;
+    let disabled = state
+        .plugin_storage
+        .list_disabled_plugins()
+        .map_err(|e| e.to_string())?;
+    Ok(state.plugins.list_with_state(&disabled))
+}
+
+#[tauri::command]
+pub async fn clear_plugin_data(
+    state: State<'_, AppState>,
+    plugin_id: String,
+) -> Result<(), String> {
+    if state.plugins.get(&plugin_id).is_none() {
+        return Err(format!("plugin '{plugin_id}' not found"));
+    }
+    state
+        .plugin_storage
+        .clear_plugin(&plugin_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -691,6 +735,7 @@ pub async fn plugin_http_fetch(
         .plugins
         .get(&plugin_id)
         .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    ensure_plugin_enabled(&state.plugin_storage, &plugin_id)?;
     state
         .plugin_proxy
         .fetch(
@@ -714,6 +759,7 @@ pub async fn plugin_set_trusted_origin(
         .plugins
         .get(&plugin_id)
         .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    ensure_plugin_enabled(&state.plugin_storage, &plugin_id)?;
     if !plugin.manifest.permissions.allow_self_signed_tls {
         return Err(format!(
             "plugin '{plugin_id}' did not declare 'allowSelfSignedTls' permission"
@@ -730,6 +776,7 @@ pub async fn plugin_list_trusted_origins(
     state: State<'_, AppState>,
     plugin_id: String,
 ) -> Result<Vec<String>, String> {
+    ensure_plugin_enabled(&state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .list_trusted_origins(&plugin_id)
@@ -742,7 +789,7 @@ pub async fn plugin_storage_get(
     plugin_id: String,
     key: String,
 ) -> Result<Option<Value>, String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .kv_get(&plugin_id, &key)
@@ -756,7 +803,7 @@ pub async fn plugin_storage_set(
     key: String,
     value: Value,
 ) -> Result<(), String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .kv_set(&plugin_id, &key, &value)
@@ -769,7 +816,7 @@ pub async fn plugin_storage_delete(
     plugin_id: String,
     key: String,
 ) -> Result<(), String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .kv_delete(&plugin_id, &key)
@@ -782,7 +829,7 @@ pub async fn plugin_secret_get(
     plugin_id: String,
     key: String,
 ) -> Result<Option<String>, String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .secret_get(&plugin_id, &key)
@@ -796,7 +843,7 @@ pub async fn plugin_secret_set(
     key: String,
     value: String,
 ) -> Result<(), String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .secret_set(&plugin_id, &key, &value)
@@ -809,7 +856,7 @@ pub async fn plugin_secret_delete(
     plugin_id: String,
     key: String,
 ) -> Result<(), String> {
-    ensure_storage_permission(&state.plugins, &plugin_id)?;
+    ensure_storage_permission(&state.plugins, &state.plugin_storage, &plugin_id)?;
     state
         .plugin_storage
         .secret_delete(&plugin_id, &key)
@@ -833,10 +880,25 @@ pub async fn plugin_play_media(
     )
 }
 
-fn ensure_storage_permission(catalog: &PluginCatalog, plugin_id: &str) -> Result<(), String> {
+fn ensure_plugin_enabled(storage: &PluginStorage, plugin_id: &str) -> Result<(), String> {
+    if !storage
+        .is_plugin_enabled(plugin_id)
+        .map_err(|e| e.to_string())?
+    {
+        return Err(format!("plugin '{plugin_id}' is disabled"));
+    }
+    Ok(())
+}
+
+fn ensure_storage_permission(
+    catalog: &PluginCatalog,
+    storage: &PluginStorage,
+    plugin_id: &str,
+) -> Result<(), String> {
     let plugin = catalog
         .get(plugin_id)
         .ok_or_else(|| format!("plugin '{plugin_id}' not found"))?;
+    ensure_plugin_enabled(storage, plugin_id)?;
     if !plugin.manifest.permissions.storage {
         return Err(format!("plugin '{plugin_id}' lacks 'storage' permission"));
     }

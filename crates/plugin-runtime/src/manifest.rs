@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -8,6 +8,21 @@ use url::Url;
 
 use crate::PluginRuntimeError;
 
+/// Provenance of a discovered plugin directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginSource {
+    Official,
+    Local,
+}
+
+/// Directory to scan for plugin manifests alongside its provenance tag.
+#[derive(Debug, Clone)]
+pub struct PluginSearchDir {
+    pub path: PathBuf,
+    pub source: PluginSource,
+}
+
 /// Plugin manifest schema matching `docs/DESIGN.md` section 5.2.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +30,8 @@ pub struct PluginManifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    #[serde(default)]
+    pub description: Option<String>,
     pub min_host_version: String,
     pub entry: String,
     pub sidebar: Option<SidebarEntry>,
@@ -52,28 +69,33 @@ pub struct InstalledPlugin {
     pub manifest: PluginManifest,
     pub root_dir: PathBuf,
     pub sidebar_icon_svg: Option<String>,
+    pub source: PluginSource,
 }
 
-/// Public summary exposed to the desktop Browse Mode UI (never leaks local disk paths).
+/// Public summary exposed to the desktop Plugins UI (never leaks local disk paths).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginDescriptor {
     pub id: String,
     pub name: String,
     pub version: String,
+    pub description: Option<String>,
     pub entry_url: String,
     pub sidebar_label: String,
     pub sidebar_icon_svg: Option<String>,
     pub permissions: PluginPermissions,
+    pub source: PluginSource,
+    pub enabled: bool,
 }
 
 impl InstalledPlugin {
-    pub fn to_descriptor(&self) -> PluginDescriptor {
+    pub fn to_descriptor(&self, enabled: bool) -> PluginDescriptor {
         let entry = self.manifest.entry.trim_start_matches('/');
         PluginDescriptor {
             id: self.manifest.id.clone(),
             name: self.manifest.name.clone(),
             version: self.manifest.version.clone(),
+            description: self.manifest.description.clone(),
             entry_url: format!("plugin://{}/{}", self.manifest.id, entry),
             sidebar_label: self
                 .manifest
@@ -83,6 +105,8 @@ impl InstalledPlugin {
                 .unwrap_or_else(|| self.manifest.name.clone()),
             sidebar_icon_svg: self.sidebar_icon_svg.clone(),
             permissions: self.manifest.permissions.clone(),
+            source: self.source,
+            enabled,
         }
     }
 }
@@ -217,14 +241,26 @@ pub struct PluginCatalog {
 
 impl PluginCatalog {
     pub fn load_from_dirs(dirs: &[PathBuf], host_version: impl Into<String>) -> Self {
+        let search_dirs: Vec<PluginSearchDir> = dirs
+            .iter()
+            .cloned()
+            .map(|path| PluginSearchDir {
+                path,
+                source: PluginSource::Local,
+            })
+            .collect();
+        Self::load_from_sources(&search_dirs, host_version)
+    }
+
+    pub fn load_from_sources(dirs: &[PluginSearchDir], host_version: impl Into<String>) -> Self {
         let host_version = host_version.into();
         let mut plugins = HashMap::new();
 
-        for base_dir in dirs {
-            if !base_dir.is_dir() {
+        for search_dir in dirs {
+            if !search_dir.path.is_dir() {
                 continue;
             }
-            let Ok(entries) = fs::read_dir(base_dir) else {
+            let Ok(entries) = fs::read_dir(&search_dir.path) else {
                 continue;
             };
             for entry in entries.flatten() {
@@ -236,7 +272,12 @@ impl PluginCatalog {
                 if !manifest_path.is_file() {
                     continue;
                 }
-                match load_single_plugin(&plugin_dir, &manifest_path, &host_version) {
+                match load_single_plugin(
+                    &plugin_dir,
+                    &manifest_path,
+                    &host_version,
+                    search_dir.source,
+                ) {
                     Ok(installed) => {
                         plugins.insert(installed.manifest.id.clone(), installed);
                     }
@@ -262,10 +303,14 @@ impl PluginCatalog {
     }
 
     pub fn list(&self) -> Vec<PluginDescriptor> {
+        self.list_with_state(&HashSet::new())
+    }
+
+    pub fn list_with_state(&self, disabled_ids: &HashSet<String>) -> Vec<PluginDescriptor> {
         let mut out: Vec<PluginDescriptor> = self
             .plugins
             .values()
-            .map(InstalledPlugin::to_descriptor)
+            .map(|p| p.to_descriptor(!disabled_ids.contains(&p.manifest.id)))
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out
@@ -328,6 +373,7 @@ fn load_single_plugin(
     plugin_dir: &Path,
     manifest_path: &Path,
     host_version: &str,
+    source: PluginSource,
 ) -> Result<InstalledPlugin, PluginRuntimeError> {
     let raw = fs::read_to_string(manifest_path)
         .map_err(|e| PluginRuntimeError::InvalidManifest(format!("cannot read manifest: {e}")))?;
@@ -366,6 +412,7 @@ fn load_single_plugin(
         manifest,
         root_dir: canonical_root,
         sidebar_icon_svg,
+        source,
     })
 }
 
@@ -399,6 +446,7 @@ mod tests {
             id: "media.emby".into(),
             name: "Emby".into(),
             version: "0.1.0".into(),
+            description: Some("Emby media server client".into()),
             min_host_version: "0.1.0".into(),
             entry: "index.html".into(),
             sidebar: Some(SidebarEntry {

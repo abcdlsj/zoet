@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -52,6 +53,11 @@ impl PluginStorage {
                  plugin_id TEXT NOT NULL,
                  origin TEXT NOT NULL,
                  PRIMARY KEY (plugin_id, origin)
+             );
+             CREATE TABLE IF NOT EXISTS plugin_settings (
+                 plugin_id TEXT NOT NULL PRIMARY KEY,
+                 enabled INTEGER NOT NULL DEFAULT 1,
+                 updated_at INTEGER NOT NULL
              );",
         )
         .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
@@ -217,7 +223,62 @@ impl PluginStorage {
         Ok(origins)
     }
 
-    /// Wipes all KV entries, secrets, and trusted origins belonging to `plugin_id`.
+    /// Returns whether `plugin_id` is enabled. Newly discovered plugins default to enabled.
+    pub fn is_plugin_enabled(&self, plugin_id: &str) -> Result<bool, PluginRuntimeError> {
+        let conn = self.conn.lock().unwrap();
+        let val: Option<i64> = conn
+            .query_row(
+                "SELECT enabled FROM plugin_settings WHERE plugin_id = ?1",
+                params![plugin_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        Ok(val.map(|v| v != 0).unwrap_or(true))
+    }
+
+    /// Persists the enabled/disabled toggle for `plugin_id` across restarts.
+    pub fn set_plugin_enabled(
+        &self,
+        plugin_id: &str,
+        enabled: bool,
+    ) -> Result<(), PluginRuntimeError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let flag: i64 = if enabled { 1 } else { 0 };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO plugin_settings (plugin_id, enabled, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(plugin_id) DO UPDATE SET
+               enabled = excluded.enabled,
+               updated_at = excluded.updated_at",
+            params![plugin_id, flag, now],
+        )
+        .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Returns the set of plugin IDs explicitly disabled by the user.
+    pub fn list_disabled_plugins(&self) -> Result<HashSet<String>, PluginRuntimeError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT plugin_id FROM plugin_settings WHERE enabled = 0")
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        let mut disabled = HashSet::new();
+        for row in rows {
+            disabled.insert(row.map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?);
+        }
+        Ok(disabled)
+    }
+
+    /// Wipes all KV entries, secrets, and trusted origins belonging to `plugin_id`
+    /// while preserving the plugin's enabled/disabled preference.
     pub fn clear_plugin(&self, plugin_id: &str) -> Result<(), PluginRuntimeError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -285,5 +346,41 @@ mod tests {
             storage.kv_get("plugin.beta", "server").unwrap(),
             Some(json!("http://nas-b:8096"))
         );
+    }
+
+    #[test]
+    fn persists_plugin_enabled_state_across_restarts_and_data_clears() {
+        let db_path =
+            std::env::temp_dir().join(format!("zoet-plugin-settings-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&db_path);
+
+        {
+            let storage = PluginStorage::open(&db_path).unwrap();
+            assert!(storage.is_plugin_enabled("media.emby").unwrap());
+            storage.set_plugin_enabled("media.emby", false).unwrap();
+            storage
+                .kv_set("media.emby", "server", &json!("http://127.0.0.1:8096"))
+                .unwrap();
+            assert!(!storage.is_plugin_enabled("media.emby").unwrap());
+            assert!(storage
+                .list_disabled_plugins()
+                .unwrap()
+                .contains("media.emby"));
+
+            // Clearing plugin data must keep the disabled preference intact.
+            storage.clear_plugin("media.emby").unwrap();
+            assert_eq!(storage.kv_get("media.emby", "server").unwrap(), None);
+            assert!(!storage.is_plugin_enabled("media.emby").unwrap());
+        }
+
+        // Re-open database to confirm persistence across restarts.
+        {
+            let reopened = PluginStorage::open(&db_path).unwrap();
+            assert!(!reopened.is_plugin_enabled("media.emby").unwrap());
+            reopened.set_plugin_enabled("media.emby", true).unwrap();
+            assert!(reopened.is_plugin_enabled("media.emby").unwrap());
+        }
+
+        let _ = std::fs::remove_file(&db_path);
     }
 }

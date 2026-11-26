@@ -11,7 +11,7 @@ pub mod storage;
 
 pub use manifest::{
     is_url_permitted, validate_manifest, InstalledPlugin, PluginCatalog, PluginDescriptor,
-    PluginManifest, PluginPermissions, SidebarEntry,
+    PluginManifest, PluginPermissions, PluginSearchDir, PluginSource, SidebarEntry,
 };
 pub use proxy::{
     self_signed_allowed, url_origin, HttpProxyRequest, HttpProxyResponse, HttpResponseType,
