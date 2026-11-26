@@ -39,13 +39,14 @@ const VIDEO_LIBRARY_TYPES = new Set([
 ]);
 
 export class EmbyApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly endpoint: string,
-  ) {
+  public readonly status: number;
+  public readonly endpoint: string;
+
+  constructor(message: string, status: number, endpoint: string) {
     super(message);
     this.name = "EmbyApiError";
+    this.status = status;
+    this.endpoint = endpoint;
   }
 }
 

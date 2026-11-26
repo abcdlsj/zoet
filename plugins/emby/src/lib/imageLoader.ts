@@ -8,10 +8,13 @@ const MAX_BLOB_ENTRIES = 160;
  * in a bounded LRU map so native `<img>` tags render seamlessly.
  */
 export class ProxiedImageCache {
+  private readonly host: HostBridge;
   private readonly cache = new Map<string, string>();
   private readonly inflight = new Map<string, Promise<string | null>>();
 
-  constructor(private readonly host: HostBridge) {}
+  constructor(host: HostBridge) {
+    this.host = host;
+  }
 
   async resolve(url: string, headers?: Record<string, string>): Promise<string | null> {
     const existing = this.cache.get(url);

@@ -1,13 +1,17 @@
 /**
- * End-to-end verification of the official `plugins/emby` plugin against the
- * local Mock Emby Server fixture over the exact `@zoet/plugin-sdk` RPC contract:
- * login -> poster wall -> episode list -> resume playback -> intro marker skip ->
- * progress reporting -> next episode -> stopped reporting.
+ * End-to-end verification of the redesigned `plugins/emby` client against the
+ * local Mock Emby Server fixture over Zoet's `@zoet/plugin-sdk` RPC contract:
+ * multi-server login/switch/logout -> Home rows (Continue Watching, Next Up, Latest) ->
+ * Library browsing (sort/filter/genre/collection) -> Item detail (Movie, Series/Seasons/Episodes,
+ * Cast) -> Search -> Played/Favorite toggles -> PlaybackInfo -> Resume -> Intro markers ->
+ * External subtitles -> Progress reporting -> Next episode -> HLS fallback -> Stop reporting.
  */
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { EmbyPluginController } from "../../plugins/emby/emby-client.mjs";
+import { EmbyApiClient } from "../../plugins/emby/src/api/client.ts";
+import { EmbyPlaybackController } from "../../plugins/emby/src/state/playbackController.ts";
+import { EmbySessionStore } from "../../plugins/emby/src/state/sessionStore.ts";
 import { startMockEmbyServer } from "./server.mjs";
 
 function createTestHostBridge() {
@@ -17,7 +21,7 @@ function createTestHostBridge() {
   const listeners = new Map();
   const playCalls = [];
 
-  const bridge = {
+  return {
     playCalls,
     kv,
     secrets,
@@ -45,7 +49,10 @@ function createTestHostBridge() {
             headers: request.headers ?? {},
             body: request.body,
           });
-          const body = await resp.text();
+          const body =
+            request.responseType === "base64"
+              ? Buffer.from(await resp.arrayBuffer()).toString("base64")
+              : await resp.text();
           return {
             status: resp.status,
             headers: Object.fromEntries(resp.headers.entries()),
@@ -82,73 +89,160 @@ function createTestHostBridge() {
           secrets.delete(key);
         },
       },
+      onThemeChange() {
+        return () => {};
+      },
+      dispose() {},
     },
   };
-  return bridge;
 }
 
-describe("Emby plugin end-to-end flow against mock Emby server", () => {
-  let mockServer;
+describe("Emby plugin end-to-end flows against mock Emby server", () => {
+  let primaryServer;
+  let secondaryServer;
 
   before(async () => {
-    mockServer = await startMockEmbyServer({ port: 0 });
+    primaryServer = await startMockEmbyServer({ port: 0, serverName: "Studio NAS" });
+    secondaryServer = await startMockEmbyServer({
+      port: 0,
+      serverName: "Backup Media",
+      validToken: "mock-emby-token-002",
+    });
   });
 
   after(async () => {
-    await mockServer?.close();
+    await primaryServer?.close();
+    await secondaryServer?.close();
   });
 
-  it("completes login, poster wall, resume playback, intro marker, progress, next episode, and stop reporting", async () => {
+  it("covers multi-server auth, home rows, library browsing, detail, search, toggles, and full playback lifecycle", async () => {
     const bridge = createTestHostBridge();
-    const emby = new EmbyPluginController(bridge.host);
-    emby.attachLifecycleHandlers();
+    const sessions = new EmbySessionStore(bridge.host);
+    await sessions.restore();
 
-    // 1. Authenticate and persist config in isolated storage + token in secrets.
-    const cfg = await emby.signIn({
-      serverUrl: mockServer.baseUrl,
+    // 1. Multi-server sign-in & switching
+    const s1 = await sessions.signIn({
+      serverUrl: primaryServer.baseUrl,
       username: "alice",
       password: "secret",
     });
-    assert.equal(cfg.username, "alice");
-    assert.ok(bridge.secrets.get("emby.accessToken"));
+    assert.equal(s1.profile.name, "Studio NAS");
+    assert.equal(s1.profile.username, "alice");
 
-    // Verify session restores cleanly from isolated storage.
-    const embyRestored = new EmbyPluginController(bridge.host);
-    assert.equal(await embyRestored.restoreSession(), true);
+    const s2 = await sessions.signIn({
+      serverUrl: secondaryServer.baseUrl,
+      username: "bob",
+      password: "pw",
+    });
+    assert.equal(s2.profile.name, "Backup Media");
+    assert.equal(sessions.getServers().length, 2);
 
-    // 2. Fetch poster wall and verify series resume progress.
-    const wall = await emby.fetchPosterWall();
-    assert.equal(wall.length, 1);
-    assert.equal(wall[0].name, "Frieren: Beyond Journey's End");
-    assert.equal(wall[0].resumeSeconds, 1);
+    // Switch back to primary server and verify restoration in a fresh store instance
+    const active = await sessions.switchServer(s1.profile.id);
+    assert.equal(active?.profile.name, "Studio NAS");
 
-    // 3. Fetch episodes and verify intro marker + external subtitle extraction.
-    const episodes = await emby.fetchEpisodes(wall[0].id);
-    assert.equal(episodes.length, 2);
-    assert.equal(episodes[0].markers.length, 1);
-    assert.equal(episodes[0].markers[0].kind, "intro");
-    assert.equal(episodes[0].markers[0].startSeconds, 0);
-    assert.equal(episodes[0].markers[0].endSeconds, 2);
-    assert.equal(episodes[0].externalSubtitles.length, 1);
+    const restoredStore = new EmbySessionStore(bridge.host);
+    const restoredSession = await restoredStore.restore();
+    assert.equal(restoredSession?.profile.id, s1.profile.id);
 
-    // 4. Launch resume playback via host.player.play().
-    const payload1 = await emby.playItem(episodes[0], episodes, { resume: true });
+    const api = new EmbyApiClient(bridge.host, {
+      serverUrl: active.profile.serverUrl,
+      userId: active.profile.userId,
+      token: active.token,
+      deviceId: sessions.getDeviceId(),
+    });
+    assert.equal(await api.verifySession(), true);
+
+    // 2. Home rows: Views, Continue Watching, Next Up, Latest per library
+    const libs = await api.getLibraries();
+    assert.deepEqual(
+      libs.map((l) => l.collectionType),
+      ["movies", "tvshows", "boxsets"],
+    );
+
+    const resume = await api.getResumeItems(10);
+    assert.ok(resume.some((i) => i.id === "movie-1"));
+    assert.ok(resume.some((i) => i.id === "ep-1"));
+
+    const nextUp = await api.getNextUp(10);
+    assert.ok(nextUp.some((i) => i.id === "ep-2"));
+
+    const latestMovies = await api.getLatestItems("lib-movies", 10);
+    assert.equal(latestMovies.length, 5);
+    assert.ok(latestMovies[0].poster?.url.includes("maxWidth=420"));
+
+    // 3. Library browsing: sorting, filtering, genres, collections
+    const genres = await api.getGenres("lib-movies");
+    assert.ok(genres.some((g) => g.name === "Sci-Fi"));
+
+    const sciFiMovies = await api.getLibraryItems({
+      parentId: "lib-movies",
+      collectionType: "movies",
+      genre: "Sci-Fi",
+      sortBy: "CommunityRating",
+      sortOrder: "Descending",
+    });
+    assert.equal(sciFiMovies.items[0].name, "Dune: Part Two");
+
+    const favoriteMovies = await api.getLibraryItems({
+      parentId: "lib-movies",
+      collectionType: "movies",
+      filter: "favorites",
+    });
+    assert.deepEqual(
+      favoriteMovies.items.map((m) => m.id),
+      ["movie-2"],
+    );
+
+    const collectionChildren = await api.getCollectionItems("col-1");
+    assert.equal(collectionChildren.length, 3);
+
+    // 4. Item detail (Movie + Series/Seasons/Episodes) & Search
+    const movieDetail = await api.getItem("movie-1");
+    assert.equal(movieDetail.mediaSources.length, 2);
+    assert.ok(movieDetail.people.length >= 3);
+    assert.ok(movieDetail.logo?.url.includes("/Images/Logo"));
+
+    const seasons = await api.getSeasons("series-1");
+    assert.equal(seasons.length, 2);
+
+    const season1Eps = await api.getEpisodes("series-1", "season-1");
+    assert.equal(season1Eps.length, 3);
+    assert.equal(season1Eps[0].markers.length, 1);
+    assert.equal(season1Eps[0].markers[0].kind, "intro");
+    assert.equal(season1Eps[0].externalSubtitles.length, 1);
+
+    const searchRes = await api.search({ term: "frieren" });
+    assert.ok(searchRes.items.some((i) => i.id === "series-1"));
+
+    // 5. Played & Favorite toggles persist on server
+    await api.setFavorite("movie-1", true);
+    assert.equal(primaryServer.state.favorites.has("movie-1"), true);
+    await api.setFavorite("movie-1", false);
+    assert.equal(primaryServer.state.favorites.has("movie-1"), false);
+
+    await api.setPlayed("movie-4", true);
+    assert.equal(primaryServer.state.played.has("movie-4"), true);
+    await api.setPlayed("movie-4", false);
+    assert.equal(primaryServer.state.played.has("movie-4"), false);
+
+    // 6. Playback lifecycle: resume, intro markers, stream auth, progress, next, HLS fallback, stop
+    const playback = new EmbyPlaybackController(bridge.host, () => api);
+    playback.attach({ getAutoPlayNext: () => true });
+
+    const payload1 = await playback.playItem(season1Eps[0], season1Eps, { resume: true });
     assert.equal(bridge.playCalls.length, 1);
     assert.equal(payload1.startPosition, 1);
-    assert.equal(payload1.capabilities.canNext, true);
-    assert.equal(payload1.capabilities.canPrev, false);
-    assert.ok(payload1.source.headers["X-Emby-Token"]);
+    assert.equal(payload1.capabilities?.canNext, true);
+    assert.equal(payload1.capabilities?.canPrev, false);
+    assert.ok(payload1.source.headers?.["X-Emby-Token"]);
+    assert.equal(payload1.externalSubtitles?.length, 1);
 
-    // Verify the stream URL itself accepts the token from payload1.
-    const streamCheck = await fetch(payload1.source.url, {
-      headers: payload1.source.headers,
-    });
-    assert.equal(streamCheck.status, 200);
+    // Confirm stream endpoint accepts the Emby auth headers
+    const streamResp = await fetch(payload1.source.url, { headers: payload1.source.headers });
+    assert.equal(streamResp.status, 200);
 
-    // 5. Emit playback:started -> POST /Sessions/Playing.
     await bridge.emit("playback:started", { sessionId: payload1.sessionId });
-
-    // 6. Emit playback:progress after intro skip (position jumped to 3.2s) -> POST /Sessions/Playing/Progress.
     await bridge.emit("playback:progress", {
       sessionId: payload1.sessionId,
       positionSeconds: 3.2,
@@ -159,31 +253,43 @@ describe("Emby plugin end-to-end flow against mock Emby server", () => {
       subtitleTrackId: 2,
     });
 
-    // 7. Trigger playback:next -> Emby plugin launches Episode 2 seamlessly.
+    // Trigger next episode
     await bridge.emit("playback:next", { sessionId: payload1.sessionId });
     assert.equal(bridge.playCalls.length, 2);
-    assert.equal(bridge.playCalls[1].metadata.subtitle, "S01E02 It Didn't Have to Be Magic");
-    assert.equal(bridge.playCalls[1].capabilities.canPrev, true);
-    assert.equal(bridge.playCalls[1].capabilities.canNext, false);
+    assert.equal(bridge.playCalls[1].metadata.subtitle, "S01E02 · It Didn't Have to Be Magic");
+    assert.equal(bridge.playCalls[1].capabilities?.canPrev, true);
+    assert.equal(bridge.playCalls[1].capabilities?.canNext, true);
 
-    // 8. Emit playback:stopped -> POST /Sessions/Playing/Stopped.
-    const session2 = bridge.playCalls[1].sessionId;
+    // Trigger playback:error -> HLS transcode fallback
+    await bridge.emit("playback:error", {
+      sessionId: bridge.playCalls[1].sessionId,
+      code: "ERR",
+      message: "codec error",
+    });
+    assert.equal(bridge.playCalls.length, 3);
+    assert.ok(bridge.playCalls[2].source.url.includes("/master.m3u8"));
+
+    // Emit playback:stopped
     await bridge.emit("playback:stopped", {
-      sessionId: session2,
+      sessionId: bridge.playCalls[2].sessionId,
       reason: "user",
       positionSeconds: 4.5,
     });
 
-    // Verify mock Emby server recorded all lifecycle reports and persisted updated resume ticks.
-    const endpoints = mockServer.state.events.map((e) => e.endpoint);
+    const endpoints = primaryServer.state.events.map((e) => e.endpoint);
     assert.deepEqual(endpoints, [
       "/Sessions/Playing",
       "/Sessions/Playing/Progress",
       "/Sessions/Playing/Stopped",
     ]);
-    assert.equal(mockServer.state.positions.get("ep-1"), 32_000_000);
-    assert.equal(mockServer.state.positions.get("ep-2"), 45_000_000);
+    assert.equal(primaryServer.state.positions.get("ep-1"), 32_000_000);
+    assert.equal(primaryServer.state.positions.get("ep-2"), 45_000_000);
 
-    emby.detachLifecycleHandlers();
+    // 7. Sign out calls /Sessions/Logout and falls back to secondary server
+    const fallback = await sessions.signOut(s1.profile.id);
+    assert.equal(primaryServer.state.logoutCount, 1);
+    assert.equal(fallback?.profile.id, s2.profile.id);
+
+    playback.detach();
   });
 });

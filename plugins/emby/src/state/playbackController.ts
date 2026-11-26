@@ -26,13 +26,15 @@ export interface PlaybackLifecycleCallbacks {
 }
 
 export class EmbyPlaybackController {
+  private readonly host: HostBridge;
+  private readonly getApi: () => EmbyApiClient | null;
   private active: ActivePlaybackState | null = null;
   private unsubscribers: Array<() => void> = [];
 
-  constructor(
-    private readonly host: HostBridge,
-    private readonly getApi: () => EmbyApiClient | null,
-  ) {}
+  constructor(host: HostBridge, getApi: () => EmbyApiClient | null) {
+    this.host = host;
+    this.getApi = getApi;
+  }
 
   getActivePlayback(): ActivePlaybackState | null {
     return this.active;

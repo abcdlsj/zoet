@@ -37,12 +37,15 @@ export interface SignInParams {
 }
 
 export class EmbySessionStore {
+  private readonly host: HostBridge;
   private deviceId = "zoet-emby-desktop";
   private servers: ServerProfile[] = [];
   private activeSession: ActiveSession | null = null;
   private preferences: PluginPreferences = { autoPlayNext: true };
 
-  constructor(private readonly host: HostBridge) {}
+  constructor(host: HostBridge) {
+    this.host = host;
+  }
 
   getDeviceId(): string {
     return this.deviceId;
