@@ -1,8 +1,8 @@
 # Emby Plugin (`media.emby`) — Architecture & UX Design
 
-This document specifies the design, information architecture, visual system, API contract, session management, and code structure for Zoet's official general-purpose Emby client plugin (`plugins/emby`).
+This document specifies the design, information architecture, visual system, API contract, session management, and code structure for Zoet's official general-purpose Emby client plugin (`plugins/official/emby`).
 
-The plugin operates strictly within Zoet's sandboxed plugin architecture (`docs/DESIGN.md` Chapter 5): Zoet's host core remains 100% source-agnostic, and all Emby-specific networking, metadata, browsing, and playback lifecycle logic lives inside `plugins/emby`.
+The plugin operates strictly within Zoet's sandboxed plugin architecture (`docs/DESIGN.md` Chapter 5): Zoet's host core remains 100% source-agnostic, and all Emby-specific networking, metadata, browsing, and playback lifecycle logic lives inside `plugins/official/emby`.
 
 ---
 
@@ -197,7 +197,7 @@ On startup, if `emby.servers.v2` is absent but legacy `emby.serverConfig` + `emb
 ### Directory Layout
 
 ```
-plugins/emby/
+plugins/official/emby/
 ├── manifest.json             # entry: "index.html", sidebar icon: "icon.svg"
 ├── icon.svg                  # monochrome sidebar icon for Zoet's left rail
 ├── index.html                # Static plugin entry loading ./dist/app.css and ./dist/app.js
@@ -243,10 +243,10 @@ plugins/emby/
 ```
 
 ### Build Output & Git Policy
-`crates/plugin-runtime`'s `PluginCatalog::load_from_dirs` loads `plugins/emby` directly from the workspace `plugins/` directory on app startup (`apps/desktop/src-tauri/src/lib.rs`) and serves `manifest.entry` over `plugin://media.emby/` without invoking a JS bundler at runtime. Therefore:
-- `plugins/emby/dist/` (`index.html`, `app.js`, `app.css`) is **explicitly committed** (via `!plugins/emby/dist/` in `.gitignore`) so `cargo tauri dev`, `cargo test`, and fresh clones always have a ready-to-load `media.emby` plugin.
+`crates/plugin-runtime`'s `PluginCatalog::load_from_dirs` loads official plugins directly from `plugins/official/` on app startup (`apps/desktop/src-tauri/src/lib.rs`) and serves `manifest.entry` over `plugin://media.emby/` without invoking a JS bundler at runtime. Therefore:
+- `plugins/official/emby/dist/` (`app.js`, `app.css`) is **explicitly committed** (via `!plugins/official/*/dist/` in `.gitignore`) so `cargo tauri dev`, `cargo test`, and fresh clones always have a ready-to-load `media.emby` plugin.
 - `vite.config.ts` emits deterministic, hash-free filenames (`app.js`, `app.css`) so updates remain easy to review and never accumulate stale hashed files.
-- `plugins/*` is added to `pnpm-workspace.yaml` so root `pnpm typecheck` and `pnpm test` automatically typecheck and test `@zoet/plugin-emby`.
+- `plugins/official/*` is listed in `pnpm-workspace.yaml` so root `pnpm typecheck` and `pnpm test` automatically typecheck and test `@zoet/plugin-emby`.
 
 ---
 

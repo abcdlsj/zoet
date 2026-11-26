@@ -1,6 +1,6 @@
 # Emby Plugin (`media.emby`)
 
-Official general-purpose Emby client plugin for Zoet (compatible with standard Emby servers and Jellyfin where the MediaBrowser REST API overlaps). See [docs/plugins/EMBY.md](../../docs/plugins/EMBY.md) for the full design and API contract.
+Official general-purpose Emby client plugin for Zoet (compatible with standard Emby servers and Jellyfin where the MediaBrowser REST API overlaps). See [docs/plugins/EMBY.md](../../../docs/plugins/EMBY.md) for the full design and API contract.
 
 ## Development
 

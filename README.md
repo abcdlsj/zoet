@@ -18,8 +18,8 @@ Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); i
   - 100% media-source-agnostic core: plugin directory scanner, `manifest.json` semver & security validation, root-confined `plugin://` custom URI scheme protocol, and `<iframe sandbox="allow-scripts allow-forms">` isolation kept mounted across Play Mode transitions.
   - Controlled `reqwest` CORS proxy (`host.http.fetch`) enforcing `permissions.network` allowlists, explicit per-origin self-signed TLS opt-in (mirrored to `libmpv`'s `tls-verify`), and automatic credential-header stripping across cross-origin redirects.
   - Per-plugin isolated SQLite (WAL) storage (`host.storage`, `host.secrets`, trusted origins) and zero-dependency `@zoet/plugin-sdk` `postMessage` RPC client (`host.player.play`, `host.player.on`).
-- **Official Emby Reference Plugin (`plugins/emby`)**:
-  - Built strictly on the plugin SDK contract: sign-in with self-signed TLS opt-in, poster wall, series/episode detail view, resume playback from `PlaybackPositionTicks`, intro markers (`Skip Intro  Tab` contextual pill), `playback:started` / `playback:progress` / `playback:stopped` / `playback:next` / `playback:prev` reporting, and HLS transcode fallback on error.
+- **Official Plugin Collection (`plugins/official/`)**:
+  - Includes the official Emby client plugin (`plugins/official/emby`, `media.emby`) built strictly on the plugin SDK contract: multi-server auth with self-signed TLS opt-in, Home rows, Library browsing, Item detail, Search, resume playback, intro markers, external subtitles, progress/stop reporting, and HLS transcode fallback. See [`docs/plugins/README.md`](docs/plugins/README.md) for adding official plugins.
 - **Native Window Compositing & Minimalist HUD (`apps/desktop`)**:
   - **macOS (Apple Silicon, verified on macOS 26.4)**:
     - Four-layer single-window AppKit compositor: native **macOS 26 Liquid Glass** (`NSGlassEffectView` / `NSGlassEffectContainerView`) for Browse Mode window chrome and Play Mode HUD capsules/pills with runtime `NSVisualEffectView` vibrancy fallback on macOS `< 26` (ADR-012), `CAMetalLayer`-backed `MpvContainerView` bridging `mpv`'s `macvk` Metal surface (ADR-002), and transparent `WKWebView` on top.
@@ -40,7 +40,7 @@ Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); i
 ├── crates/ai-pipeline/        # Phase 3 boundary: subtitle translation & ASR pipeline contracts
 ├── crates/os-integration/     # Phase 4 boundary: media center, PiP, sleep inhibitor, keychain traits
 ├── packages/plugin-sdk/       # Zero-dependency TypeScript postMessage RPC SDK for plugins
-├── plugins/emby/              # Official Emby reference plugin (media.emby)
+├── plugins/official/          # Official plugin collection (registry.json + emby/)
 ├── assets/shaders/            # Built-in GLSL super-resolution & A/B split shaders + license table
 ├── tests/mock-emby/           # Local Mock Emby Server & E2E test fixture (not shipped)
 └── docs/
@@ -73,7 +73,7 @@ cargo run -p zoet-desktop -- /path/to/video.mp4 --upscale=animeClean --split-com
 
 ### Testing Emby Plugin Against the Local Mock Server
 
-Start the non-shipped mock Emby fixture in one terminal (optionally pointing `--media` at any local `.mp4` file), then launch Zoet and open **Emby** from the left navigation rail:
+Start the non-shipped mock Emby fixture in one terminal (optionally pointing `--media` at any local `.mp4` file), then launch Zoet, open **Plugins** from the top bar, and open **Emby**:
 
 ```bash
 node tests/mock-emby/server.mjs --port=8096 --media=/path/to/sample.mp4

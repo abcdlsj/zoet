@@ -77,10 +77,17 @@ fn resolve_plugin_dirs(app: &tauri::App) -> Vec<PathBuf> {
         let _ = std::fs::create_dir_all(&user_plugins);
         dirs.push(user_plugins);
     }
-    // Workspace plugins folder for local development and official reference plugins.
-    let workspace_plugins = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins");
-    if workspace_plugins.is_dir() {
-        dirs.push(workspace_plugins);
+    // Official plugins shipped with the bundle or in the workspace during development.
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let bundled_official = res_dir.join("plugins").join("official");
+        if bundled_official.is_dir() {
+            dirs.push(bundled_official);
+        }
+    }
+    let workspace_official =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/official");
+    if workspace_official.is_dir() {
+        dirs.push(workspace_official);
     }
     dirs
 }

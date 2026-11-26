@@ -8,12 +8,12 @@ use zoet_plugin_runtime::{
     HttpProxyRequest, HttpResponseType, PluginCatalog, PluginHttpProxy, PluginStorage,
 };
 
-/// Verifies the real `plugins/emby` package loads cleanly through `PluginCatalog`,
+/// Verifies the real `plugins/official/emby` package loads cleanly through `PluginCatalog`,
 /// serves sandboxed `plugin://` assets, proxies authenticated requests through
 /// `PluginHttpProxy`, and persists isolated tokens/settings in SQLite WAL storage.
 #[tokio::test]
 async fn emby_plugin_manifest_assets_proxy_and_storage_end_to_end() {
-    let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
+    let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/official");
     let catalog = PluginCatalog::load_from_dirs(std::slice::from_ref(&plugins_dir), "0.1.0");
 
     let emby = catalog

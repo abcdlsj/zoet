@@ -9,9 +9,9 @@
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { EmbyApiClient } from "../../plugins/emby/src/api/client.ts";
-import { EmbyPlaybackController } from "../../plugins/emby/src/state/playbackController.ts";
-import { EmbySessionStore } from "../../plugins/emby/src/state/sessionStore.ts";
+import { EmbyApiClient } from "../../plugins/official/emby/src/api/client.ts";
+import { EmbyPlaybackController } from "../../plugins/official/emby/src/state/playbackController.ts";
+import { EmbySessionStore } from "../../plugins/official/emby/src/state/sessionStore.ts";
 import { startMockEmbyServer } from "./server.mjs";
 
 function createTestHostBridge() {

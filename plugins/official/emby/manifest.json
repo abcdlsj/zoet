@@ -2,6 +2,7 @@
   "id": "media.emby",
   "name": "Emby",
   "version": "0.2.0",
+  "description": "Browse movies, TV shows, collections, and stream from Emby or compatible Jellyfin servers.",
   "minHostVersion": "0.1.0",
   "entry": "index.html",
   "sidebar": {

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "media.emby",
+      "path": "emby",
+      "name": "Emby",
+      "version": "0.2.0",
+      "description": "Browse movies, TV shows, collections, and stream from Emby or compatible Jellyfin servers."
+    }
+  ]
+}

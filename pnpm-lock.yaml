@@ -45,11 +45,11 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
-  plugins/emby:
+  plugins/official/emby:
     dependencies:
       '@zoet/plugin-sdk':
         specifier: workspace:*
-        version: link:../../packages/plugin-sdk
+        version: link:../../../packages/plugin-sdk
       solid-js:
         specifier: ^1.9.20
         version: 1.9.20
