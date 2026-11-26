@@ -6,6 +6,6 @@
     "dev": "pnpm --filter @zoet/desktop dev",
     "build": "pnpm --filter @zoet/desktop build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs"
   }
 }
