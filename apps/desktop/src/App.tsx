@@ -34,9 +34,9 @@ import {
 import * as ipc from "./lib/ipc";
 import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
 import {
-  LONG_PRESS_SPEED_MS,
+  LongPressSpeedController,
   resolveShortcut,
-  TEMP_FAST_FORWARD_SPEED,
+  shouldIgnoreKeyTarget,
 } from "./lib/shortcuts";
 import {
   INITIAL_SNAPSHOT,
@@ -81,10 +81,21 @@ export function App() {
   let singleClickTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Long-press Right Arrow temporary speedup state.
-  let rightArrowTimer: ReturnType<typeof setTimeout> | undefined;
-  let rightArrowHeld = false;
-  let tempSpeedActive = false;
-  let preTempSpeed = 1.0;
+  const longPressCtrl = new LongPressSpeedController({
+    getCurrentSpeed: () => snapshot().speed,
+    onEnterTempSpeed: (tempSpeed) => {
+      void ipc.setSpeed(tempSpeed);
+      showOsd(`${formatSpeed(tempSpeed)} »`, "Fast Forward", true);
+    },
+    onExitTempSpeed: (restoredSpeed) => {
+      void ipc.setSpeed(restoredSpeed);
+      hidePersistentOsd();
+    },
+    onShortTapSeek: (delta) => {
+      void ipc.seekRelative(delta);
+      showOsd(formatSignedSeconds(delta), formatTimecode(snapshot().position + delta));
+    },
+  });
 
   // Horizontal two-finger trackpad seek accumulator.
   let wheelSeekAccum = 0;
@@ -398,27 +409,10 @@ export function App() {
 
   async function executeShortcut(e: KeyboardEvent) {
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+    if (shouldIgnoreKeyTarget(target?.tagName, Boolean(target?.isContentEditable))) return;
 
-    // Long-press Right Arrow (> 250ms => temporary 2.0x speed, short tap => +5s seek).
-    if (
-      mode() === "play" &&
-      e.key === "ArrowRight" &&
-      !e.shiftKey &&
-      !e.metaKey &&
-      !e.ctrlKey &&
-      !e.altKey
-    ) {
+    if (longPressCtrl.handleKeyDown(e, mode() === "play")) {
       e.preventDefault();
-      if (rightArrowHeld) return;
-      rightArrowHeld = true;
-      tempSpeedActive = false;
-      preTempSpeed = snapshot().speed;
-      rightArrowTimer = setTimeout(() => {
-        tempSpeedActive = true;
-        void ipc.setSpeed(TEMP_FAST_FORWARD_SPEED);
-        showOsd(`${formatSpeed(TEMP_FAST_FORWARD_SPEED)} »`, "Fast Forward", true);
-      }, LONG_PRESS_SPEED_MS);
       return;
     }
 
@@ -505,20 +499,7 @@ export function App() {
   }
 
   function handleKeyUp(e: KeyboardEvent) {
-    if (e.key !== "ArrowRight" || !rightArrowHeld) return;
-    rightArrowHeld = false;
-    if (rightArrowTimer) {
-      clearTimeout(rightArrowTimer);
-      rightArrowTimer = undefined;
-    }
-    if (tempSpeedActive) {
-      tempSpeedActive = false;
-      void ipc.setSpeed(preTempSpeed);
-      hidePersistentOsd();
-    } else if (mode() === "play") {
-      void ipc.seekRelative(5);
-      showOsd("+5s", formatTimecode(snapshot().position + 5));
-    }
+    longPressCtrl.handleKeyUp(e.key, mode() === "play");
   }
 
   onMount(() => {
@@ -567,7 +548,7 @@ export function App() {
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
       if (singleClickTimer) clearTimeout(singleClickTimer);
-      if (rightArrowTimer) clearTimeout(rightArrowTimer);
+      longPressCtrl.dispose();
       if (wheelSeekFlushTimer) clearTimeout(wheelSeekFlushTimer);
     });
   });

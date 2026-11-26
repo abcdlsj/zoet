@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDragGuardState,
   dragGuardPointerDown,
@@ -17,7 +17,13 @@ import {
   onHudPointerMove,
   updateHudLocks,
 } from "./hudStateMachine";
-import { resolveShortcut } from "./shortcuts";
+import {
+  LONG_PRESS_SPEED_MS,
+  LongPressSpeedController,
+  resolveShortcut,
+  shouldIgnoreKeyTarget,
+  TEMP_FAST_FORWARD_SPEED,
+} from "./shortcuts";
 
 describe("format helpers", () => {
   it("formats timecodes with hours only when needed", () => {
@@ -32,47 +38,65 @@ describe("format helpers", () => {
   });
 });
 
-describe("HUD auto-hide state machine", () => {
-  it("hides after idle timeout when playing and unlocked", () => {
+describe("HUD & cursor auto-hide state machine", () => {
+  it("runs a complete immersive hide -> wake -> hover/pause/popover/scrub lock -> re-hide flow", () => {
     let m = createHudMachine(false);
     expect(m.state).toBe("visible");
-    m = onHudIdleTimeout(m);
-    expect(m.state).toBe("hidden");
-  });
 
-  it("ignores sub-threshold 2px jitter and wakes when pointer moves > 2px", () => {
-    let m = createHudMachine(false);
-    m = onHudPointerMove(m, 100, 100).next;
+    // Playing and idle for 2.0s hides HUD and cursor.
     m = onHudIdleTimeout(m);
     expect(m.state).toBe("hidden");
 
-    const jitter = onHudPointerMove(m, 101, 101);
+    // Micro-jitter <= 2px does not wake the HUD.
+    m = onHudPointerMove(m, 200, 200).next;
+    m = onHudIdleTimeout(m);
+    const jitter = onHudPointerMove(m, 201, 201);
     expect(jitter.woke).toBe(false);
     expect(jitter.next.state).toBe("hidden");
 
-    const wake = onHudPointerMove(m, 105, 100);
+    // Intentional pointer movement > 2px wakes HUD and schedules a new hide countdown.
+    const wake = onHudPointerMove(m, 206, 200);
     expect(wake.woke).toBe(true);
     expect(wake.next.state).toBe("visible");
     expect(wake.shouldScheduleHide).toBe(true);
-  });
+    m = wake.next;
 
-  it("stays locked while paused or hovering chrome", () => {
-    let m = createHudMachine(false);
-    const locked = updateHudLocks(m, { hoveringChrome: true });
-    expect(locked.next.state).toBe("locked");
-    expect(locked.shouldCancelHide).toBe(true);
+    // Hovering chrome locks HUD and cancels hide timer.
+    const hover = updateHudLocks(m, { hoveringChrome: true });
+    expect(hover.next.state).toBe("locked");
+    expect(hover.shouldCancelHide).toBe(true);
+    expect(onHudIdleTimeout(hover.next).state).toBe("locked");
+    m = hover.next;
 
-    // Timeout while locked never hides HUD.
-    expect(onHudIdleTimeout(locked.next).state).toBe("locked");
+    // Pausing while hovering keeps HUD locked even after pointer leaves chrome.
+    m = updateHudLocks(m, { paused: true }).next;
+    const leftWhilePaused = updateHudLocks(m, { hoveringChrome: false });
+    expect(leftWhilePaused.next.state).toBe("locked");
+    expect(leftWhilePaused.shouldScheduleHide).toBe(false);
+    m = leftWhilePaused.next;
 
-    const unlocked = updateHudLocks(locked.next, { hoveringChrome: false });
-    expect(unlocked.next.state).toBe("visible");
-    expect(unlocked.shouldScheduleHide).toBe(true);
+    // Resuming playback unlocks HUD and schedules hide timer.
+    const resumed = updateHudLocks(m, { paused: false });
+    expect(resumed.next.state).toBe("visible");
+    expect(resumed.shouldScheduleHide).toBe(true);
+    m = resumed.next;
+
+    // Opening a popover or scrubbing keeps HUD locked until both end.
+    m = updateHudLocks(m, { popoverOpen: true, scrubbing: true }).next;
+    expect(m.state).toBe("locked");
+    m = updateHudLocks(m, { popoverOpen: false }).next;
+    expect(m.state).toBe("locked");
+    const doneScrubbing = updateHudLocks(m, { scrubbing: false });
+    expect(doneScrubbing.next.state).toBe("visible");
+    expect(doneScrubbing.shouldScheduleHide).toBe(true);
+
+    // Idle timeout hides HUD again.
+    expect(onHudIdleTimeout(doneScrubbing.next).state).toBe("hidden");
   });
 });
 
 describe("anti-accidental-click drag guard", () => {
-  it("starts native drag beyond 4px and suppresses click on release", () => {
+  it("starts native drag beyond 4px and suppresses accidental pause click on release", () => {
     let s = createDragGuardState();
     s = dragGuardPointerDown(s, 200, 200);
 
@@ -86,7 +110,7 @@ describe("anti-accidental-click drag guard", () => {
     expect(release.result).toBe("none");
   });
 
-  it("discriminates single click vs double click within 220ms", () => {
+  it("discriminates double click within 220ms vs two separate single clicks", () => {
     let s = createDragGuardState();
     s = dragGuardPointerDown(s, 100, 100);
     const first = dragGuardPointerUp(s, 1000);
@@ -95,10 +119,15 @@ describe("anti-accidental-click drag guard", () => {
     s = dragGuardPointerDown(first.next, 101, 101);
     const second = dragGuardPointerUp(s, 1150);
     expect(second.result).toBe("double-click");
+
+    // Slow follow-up click (> 220ms) starts a fresh single click.
+    s = dragGuardPointerDown(second.next, 100, 100);
+    const third = dragGuardPointerUp(s, 1600);
+    expect(third.result).toBe("pending-single-click");
   });
 });
 
-describe("shortcut resolver", () => {
+describe("shortcut dispatch and long-press speedup", () => {
   const base = {
     metaKey: false,
     ctrlKey: false,
@@ -106,29 +135,101 @@ describe("shortcut resolver", () => {
     shiftKey: false,
   };
 
-  it("maps core mpv/IINA playback shortcuts in Play Mode", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("maps core mpv/IINA playback shortcuts and ignores form input elements", () => {
+    expect(shouldIgnoreKeyTarget("input")).toBe(true);
+    expect(shouldIgnoreKeyTarget("TEXTAREA")).toBe(true);
+    expect(shouldIgnoreKeyTarget("DIV", true)).toBe(true);
+    expect(shouldIgnoreKeyTarget("DIV", false)).toBe(false);
+
     expect(resolveShortcut({ ...base, key: " " }, true)).toEqual({ type: "togglePause" });
+    expect(resolveShortcut({ ...base, key: "ArrowLeft" }, true)).toEqual({
+      type: "seekRelative",
+      delta: -5,
+    });
+    expect(resolveShortcut({ ...base, key: "ArrowLeft", shiftKey: true }, true)).toEqual({
+      type: "seekRelative",
+      delta: -1,
+    });
+    expect(resolveShortcut({ ...base, key: "ArrowRight", shiftKey: true }, true)).toEqual({
+      type: "seekRelative",
+      delta: 1,
+    });
+    expect(resolveShortcut({ ...base, key: "ArrowRight" }, true)).toBeNull();
     expect(resolveShortcut({ ...base, key: "," }, true)).toEqual({ type: "frameBackStep" });
     expect(resolveShortcut({ ...base, key: "." }, true)).toEqual({ type: "frameStep" });
     expect(resolveShortcut({ ...base, key: "[" }, true)).toEqual({ type: "speedDelta", delta: -0.25 });
     expect(resolveShortcut({ ...base, key: "]" }, true)).toEqual({ type: "speedDelta", delta: 0.25 });
+    expect(resolveShortcut({ ...base, key: "Backspace" }, true)).toEqual({ type: "resetSpeed" });
     expect(resolveShortcut({ ...base, key: "v" }, true)).toEqual({ type: "toggleSubVisibility" });
-    expect(resolveShortcut({ ...base, key: "j" }, true)).toEqual({ type: "cycleSubTrack", forward: true });
+    expect(resolveShortcut({ ...base, key: "j" }, true)).toEqual({
+      type: "cycleSubTrack",
+      forward: true,
+    });
     expect(resolveShortcut({ ...base, key: "J", shiftKey: true }, true)).toEqual({
       type: "cycleSubTrack",
       forward: false,
     });
     expect(resolveShortcut({ ...base, key: "f" }, true)).toEqual({ type: "toggleFullscreen" });
+    expect(resolveShortcut({ ...base, key: "Tab" }, true)).toEqual({ type: "skipIntro" });
     expect(resolveShortcut({ ...base, key: "2", metaKey: true }, true)).toEqual({
       type: "scaleWindow",
       multiplier: 1.0,
     });
   });
 
-  it("allows Cmd/Ctrl+O in Browse Mode while ignoring playback-only keys", () => {
+  it("allows Cmd/Ctrl+O in Browse Mode while isolating Play-Mode-only keys", () => {
     expect(resolveShortcut({ ...base, key: "o", metaKey: true }, false)).toEqual({
       type: "openFile",
     });
     expect(resolveShortcut({ ...base, key: " " }, false)).toBeNull();
+    expect(resolveShortcut({ ...base, key: "1", metaKey: true }, false)).toBeNull();
+  });
+
+  it("seeks +5s on short Right-Arrow tap and engages temporary 2.0x speed on hold > 250ms", () => {
+    let currentSpeed = 1.25;
+    const enterTemp = vi.fn((s: number) => {
+      currentSpeed = s;
+    });
+    const exitTemp = vi.fn((s: number) => {
+      currentSpeed = s;
+    });
+    const shortSeek = vi.fn();
+
+    const ctrl = new LongPressSpeedController({
+      getCurrentSpeed: () => currentSpeed,
+      onEnterTempSpeed: enterTemp,
+      onExitTempSpeed: exitTemp,
+      onShortTapSeek: shortSeek,
+    });
+
+    // Short tap (< 250ms): seeks +5s without altering speed.
+    expect(ctrl.handleKeyDown({ ...base, key: "ArrowRight" }, true)).toBe(true);
+    vi.advanceTimersByTime(100);
+    expect(ctrl.handleKeyUp("ArrowRight", true)).toBe(true);
+    expect(shortSeek).toHaveBeenCalledWith(5);
+    expect(enterTemp).not.toHaveBeenCalled();
+    expect(currentSpeed).toBe(1.25);
+
+    // Long press (> 250ms) with OS key repeats: engages 2.0x and restores 1.25x on release.
+    expect(ctrl.handleKeyDown({ ...base, key: "ArrowRight" }, true)).toBe(true);
+    vi.advanceTimersByTime(120);
+    expect(ctrl.handleKeyDown({ ...base, key: "ArrowRight", repeat: true }, true)).toBe(true);
+    vi.advanceTimersByTime(LONG_PRESS_SPEED_MS);
+    expect(enterTemp).toHaveBeenCalledTimes(1);
+    expect(enterTemp).toHaveBeenCalledWith(TEMP_FAST_FORWARD_SPEED);
+    expect(currentSpeed).toBe(TEMP_FAST_FORWARD_SPEED);
+
+    expect(ctrl.handleKeyUp("ArrowRight", true)).toBe(true);
+    expect(exitTemp).toHaveBeenCalledWith(1.25);
+    expect(currentSpeed).toBe(1.25);
+    expect(shortSeek).toHaveBeenCalledTimes(1);
   });
 });

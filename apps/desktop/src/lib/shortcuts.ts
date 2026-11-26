@@ -1,6 +1,6 @@
 /**
- * Core keyboard shortcut mapper aligned with mpv / IINA muscle memory
- * (docs/DESIGN.md section 6.4 and ADR-004).
+ * Core keyboard shortcut mapper and long-press speedup controller aligned with
+ * mpv / IINA muscle memory (docs/DESIGN.md section 6.4 and ADR-004).
  */
 
 export const LONG_PRESS_SPEED_MS = 250;
@@ -23,6 +23,7 @@ export type ShortcutAction =
   | { type: "scaleWindow"; multiplier: number }
   | { type: "openFile" }
   | { type: "toggleAlwaysOnTop" }
+  | { type: "skipIntro" }
   | { type: "escape" };
 
 export interface KeyEventLike {
@@ -35,10 +36,17 @@ export interface KeyEventLike {
   repeat?: boolean;
 }
 
+export function shouldIgnoreKeyTarget(tagName?: string | null, isContentEditable = false): boolean {
+  if (isContentEditable) return true;
+  if (!tagName) return false;
+  const upper = tagName.toUpperCase();
+  return upper === "INPUT" || upper === "TEXTAREA" || upper === "SELECT";
+}
+
 /**
  * Resolves a keydown event to a semantic player action.
- * Note: `ArrowRight` without modifiers is handled by the long-press controller
- * (short tap = +5s seek, hold > 250ms = temporary 2.0x speed).
+ * Plain `ArrowRight` is handled by `LongPressSpeedController` so short taps seek +5s
+ * while holds > 250ms engage temporary 2.0x playback.
  */
 export function resolveShortcut(
   event: KeyEventLike,
@@ -48,7 +56,6 @@ export function resolveShortcut(
   const key = event.key;
   const lower = key.toLowerCase();
 
-  // Global shortcuts active in both Browse and Play modes.
   if (mod && !event.altKey) {
     if (lower === "o") return { type: "openFile" };
     if (lower === "p" && event.shiftKey) return { type: "toggleAlwaysOnTop" };
@@ -70,7 +77,6 @@ export function resolveShortcut(
     case "ArrowLeft":
       return { type: "seekRelative", delta: event.shiftKey ? -1 : -5 };
     case "ArrowRight":
-      // Shift+Right always seeks +1s; plain ArrowRight is handled by long-press controller.
       return event.shiftKey ? { type: "seekRelative", delta: 1 } : null;
     case "ArrowUp":
       return { type: "volumeDelta", delta: 5 };
@@ -86,6 +92,8 @@ export function resolveShortcut(
       return { type: "speedDelta", delta: 0.25 };
     case "Backspace":
       return { type: "resetSpeed" };
+    case "Tab":
+      return { type: "skipIntro" };
     case "Escape":
       return { type: "escape" };
     case "#":
@@ -111,5 +119,87 @@ export function resolveShortcut(
       return { type: "toggleFullscreen" };
     default:
       return null;
+  }
+}
+
+export interface LongPressCallbacks {
+  getCurrentSpeed: () => number;
+  onEnterTempSpeed: (tempSpeed: number) => void;
+  onExitTempSpeed: (restoredSpeed: number) => void;
+  onShortTapSeek: (deltaSeconds: number) => void;
+}
+
+/**
+ * Pure controller distinguishing short Right-Arrow taps (+5s seek) from holds > 250ms
+ * (temporary 2.0x playback that restores the previous speed on key release).
+ */
+export class LongPressSpeedController {
+  private held = false;
+  private tempActive = false;
+  private savedSpeed = 1.0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly callbacks: LongPressCallbacks,
+    private readonly thresholdMs = LONG_PRESS_SPEED_MS,
+    private readonly tempSpeed = TEMP_FAST_FORWARD_SPEED,
+  ) {}
+
+  handleKeyDown(event: KeyEventLike, inPlayMode: boolean): boolean {
+    if (
+      !inPlayMode ||
+      event.key !== "ArrowRight" ||
+      event.shiftKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return false;
+    }
+
+    if (this.held) {
+      // Suppress OS auto-repeat events while holding the key down.
+      return true;
+    }
+
+    this.held = true;
+    this.tempActive = false;
+    this.savedSpeed = this.callbacks.getCurrentSpeed();
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.tempActive = true;
+      this.callbacks.onEnterTempSpeed(this.tempSpeed);
+    }, this.thresholdMs);
+
+    return true;
+  }
+
+  handleKeyUp(key: string, inPlayMode: boolean): boolean {
+    if (key !== "ArrowRight" || !this.held) {
+      return false;
+    }
+
+    this.held = false;
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+
+    if (this.tempActive) {
+      this.tempActive = false;
+      this.callbacks.onExitTempSpeed(this.savedSpeed);
+    } else if (inPlayMode) {
+      this.callbacks.onShortTapSeek(5);
+    }
+    return true;
+  }
+
+  dispose(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.held = false;
+    this.tempActive = false;
   }
 }
