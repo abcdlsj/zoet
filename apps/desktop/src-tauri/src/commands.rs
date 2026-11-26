@@ -8,8 +8,8 @@ use tauri::ipc::Channel;
 use tauri::{Emitter, State, WebviewWindow};
 use url::Url;
 use zoet_player_core::{
-    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlayerController, UpscaleManager,
-    UpscalePreset, UpscaleStatus, VideoDimensions, ViewportRect, WindowMode,
+    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlayerController, ThumbnailCache,
+    UpscaleManager, UpscalePreset, UpscaleStatus, VideoDimensions, ViewportRect, WindowMode,
 };
 use zoet_plugin_runtime::{
     is_url_permitted, self_signed_allowed, HttpProxyRequest, HttpProxyResponse, PluginCatalog,
@@ -351,6 +351,7 @@ pub struct AppState {
     pub plugins: Arc<PluginCatalog>,
     pub plugin_storage: Arc<PluginStorage>,
     pub plugin_proxy: Arc<PluginHttpProxy>,
+    pub thumbnails: Arc<ThumbnailCache>,
 }
 
 #[derive(Debug, Serialize)]
@@ -599,6 +600,31 @@ pub async fn set_hud_chrome_visible(
 ) -> Result<(), String> {
     let bridge = TauriWindowBridge::new(window, Arc::clone(&state.compositor));
     state.core.set_hud_chrome_visible(&bridge, visible)
+}
+
+/// Extracts (or serves from disk cache) a preview thumbnail for a local media file
+/// strictly on a blocking worker thread so the UI main thread and cold start stay unblocked.
+#[tauri::command]
+pub async fn get_media_thumbnail(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Option<String>, String> {
+    let media_path = std::path::PathBuf::from(&path);
+    if !media_path.is_file() {
+        return Ok(None);
+    }
+    let cache = Arc::clone(&state.thumbnails);
+    tauri::async_runtime::spawn_blocking(move || {
+        match cache.get_or_generate_data_uri(&media_path) {
+            Ok(uri) => Ok(Some(uri)),
+            Err(err) => {
+                tracing::debug!(error = %err, "thumbnail extraction skipped");
+                Ok(None)
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("thumbnail worker join error: {e}"))?
 }
 
 // ---------- GPU Super-Resolution Commands ----------

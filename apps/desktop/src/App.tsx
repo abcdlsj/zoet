@@ -8,7 +8,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { BrowseView } from "./components/BrowseView";
+import { BrowseView, type ThumbnailEntry } from "./components/BrowseView";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
 import { OsdPill, type OsdState } from "./components/OsdPill";
 import { TopBar } from "./components/TopBar";
@@ -71,6 +71,8 @@ export function App() {
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(INITIAL_SNAPSHOT);
   const [upscaleStatus, setUpscaleStatus] = createSignal<UpscaleStatus>(INITIAL_UPSCALE_STATUS);
   const [recentItems, setRecentItems] = createSignal<RecentMediaItem[]>(loadRecentMedia());
+  const [thumbnails, setThumbnails] = createSignal<Record<string, ThumbnailEntry>>({});
+  const requestedThumbs = new Set<string>();
   const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
   const [activeTab, setActiveTab] = createSignal<string>("local");
   const [mountedPluginIds, setMountedPluginIds] = createSignal<string[]>([]);
@@ -253,6 +255,52 @@ export function App() {
     if (mode() === "miniPlayer") {
       void ipc.setWindowMode("miniPlayer", miniRect());
     }
+  });
+
+  // Lazily request disk-cached preview thumbnails for Browse Mode cards without slowing cold start.
+  createEffect(() => {
+    const items = recentItems();
+    const visible = mode() !== "play" && activeTab() === "local";
+    if (!visible || items.length === 0) return;
+
+    const pending = items.filter((item) => !requestedThumbs.has(item.path));
+    if (pending.length === 0) return;
+
+    for (const item of pending) {
+      requestedThumbs.add(item.path);
+    }
+
+    setThumbnails((prev) => {
+      const next = { ...prev };
+      for (const item of pending) {
+        if (!next[item.path]) {
+          next[item.path] = { status: "loading" };
+        }
+      }
+      return next;
+    });
+
+    // Defer extraction until after first paint so Browse Mode opens instantaneously.
+    const timer = setTimeout(() => {
+      for (const item of pending) {
+        void ipc
+          .getMediaThumbnail(item.path)
+          .then((url) => {
+            setThumbnails((prev) => ({
+              ...prev,
+              [item.path]: url ? { status: "ready", url } : { status: "error" },
+            }));
+          })
+          .catch(() => {
+            setThumbnails((prev) => ({
+              ...prev,
+              [item.path]: { status: "error" },
+            }));
+          });
+      }
+    }, 0);
+
+    onCleanup(() => clearTimeout(timer));
   });
 
   function persistRecent(snap: PlaybackSnapshot) {
@@ -815,6 +863,7 @@ export function App() {
         activeTab={activeTab()}
         mountedPluginIds={mountedPluginIds()}
         recentItems={recentItems()}
+        thumbnails={thumbnails()}
         dragOver={dragOver()}
         miniActive={mode() === "miniPlayer"}
         miniRect={miniRect()}

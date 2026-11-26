@@ -203,6 +203,11 @@ export async function setHudChromeVisible(visible: boolean): Promise<void> {
   await invoke("set_hud_chrome_visible", { visible });
 }
 
+export async function getMediaThumbnail(path: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>("get_media_thumbnail", { path });
+}
+
 // ---------- GPU Super-Resolution ----------
 
 export async function getUpscaleStatus(): Promise<UpscaleStatus> {

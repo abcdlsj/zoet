@@ -15,6 +15,11 @@ import {
   PlayIcon,
 } from "./Icons";
 
+export interface ThumbnailEntry {
+  status: "loading" | "ready" | "error";
+  url?: string;
+}
+
 interface BrowseViewProps {
   os: string;
   hidden: boolean;
@@ -22,6 +27,7 @@ interface BrowseViewProps {
   activeTab: string; // "local" or plugin.id
   mountedPluginIds: string[];
   recentItems: RecentMediaItem[];
+  thumbnails: Record<string, ThumbnailEntry>;
   dragOver: boolean;
   miniActive: boolean;
   miniRect: ViewportRect;
@@ -136,6 +142,7 @@ export function BrowseView(props: BrowseViewProps) {
                         item.duration > 0
                           ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
                           : 0;
+                      const thumb = () => props.thumbnails[item.path];
                       return (
                         <button
                           type="button"
@@ -143,8 +150,26 @@ export function BrowseView(props: BrowseViewProps) {
                           onClick={() => props.onOpenRecent(item)}
                           title={item.path}
                         >
-                          <div class="recent-thumb">
-                            <PlayIcon size={22} class="recent-play-glyph" />
+                          <div
+                            class="recent-thumb"
+                            classList={{ "is-loading": !thumb() || thumb()?.status === "loading" }}
+                          >
+                            <Show when={thumb()?.status === "ready" && thumb()?.url}>
+                              {(src) => (
+                                <img
+                                  class="recent-thumb-img"
+                                  src={src()}
+                                  alt={item.title}
+                                  decoding="async"
+                                />
+                              )}
+                            </Show>
+                            <div
+                              class="recent-play-badge"
+                              classList={{ "has-preview": thumb()?.status === "ready" }}
+                            >
+                              <PlayIcon size={20} class="recent-play-glyph" />
+                            </div>
                             <div class="recent-progress-rail">
                               <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
                             </div>

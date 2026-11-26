@@ -9,6 +9,7 @@ pub mod ffi;
 pub mod geometry;
 pub mod surface;
 pub mod throttle;
+pub mod thumbnail;
 pub mod types;
 pub mod upscale;
 
@@ -24,6 +25,7 @@ pub use surface::{
     baseline_mpv_options, probe_linux_display_server, resolve_gpu_options, LinuxDisplayServer,
 };
 pub use throttle::ProgressThrottle;
+pub use thumbnail::{compute_file_fingerprint, ThumbnailCache};
 pub use types::{
     EndFileReason, HudEvent, LoadOptions, MediaTrack, PlaybackSnapshot, PlaybackState,
     PlayerConfig, PluginProgressSnapshot, RenderBackend, TrackType, VideoDimensions, ViewportRect,

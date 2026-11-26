@@ -10,7 +10,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 use zoet_player_core::{
-    PlayerConfig, PlayerController, PlayerEngine, UpscaleManager, UpscalePreset,
+    PlayerConfig, PlayerController, PlayerEngine, ThumbnailCache, UpscaleManager, UpscalePreset,
 };
 use zoet_plugin_runtime::{PluginCatalog, PluginHttpProxy, PluginStorage};
 
@@ -93,6 +93,17 @@ fn resolve_plugin_db_path(app: &tauri::App) -> PathBuf {
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("zoet"))
         .join("zoet-plugins.db")
+}
+
+fn resolve_thumbnail_cache_dir(app: &tauri::App) -> PathBuf {
+    if let Ok(custom) = std::env::var("ZOET_THUMBNAIL_CACHE_DIR") {
+        return PathBuf::from(custom);
+    }
+    app.path()
+        .app_cache_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .unwrap_or_else(|_| std::env::temp_dir().join("zoet"))
+        .join("thumbnails")
 }
 
 fn parse_plugin_uri(uri: &tauri::http::Uri) -> Option<(String, String)> {
@@ -181,6 +192,7 @@ pub fn run() {
             let plugin_storage =
                 Arc::new(PluginStorage::open(&plugin_db).map_err(|e| e.to_string())?);
             let plugin_proxy = Arc::new(PluginHttpProxy::new().map_err(|e| e.to_string())?);
+            let thumbnails = Arc::new(ThumbnailCache::new(resolve_thumbnail_cache_dir(app)));
 
             info!(
                 shader_dir = %shader_dir.display(),
@@ -241,6 +253,7 @@ pub fn run() {
                 plugins,
                 plugin_storage,
                 plugin_proxy,
+                thumbnails,
             });
             Ok(())
         })
@@ -268,6 +281,7 @@ pub fn run() {
             commands::set_window_mode,
             commands::scale_window_to_video,
             commands::set_hud_chrome_visible,
+            commands::get_media_thumbnail,
             commands::get_upscale_status,
             commands::set_upscale_preset,
             commands::set_upscale_split_compare,
