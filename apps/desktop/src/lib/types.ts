@@ -1,3 +1,5 @@
+import type { PlaySessionPayload } from "@zoet/plugin-sdk";
+
 export type PlaybackState =
   | "idle"
   | "loading"
@@ -9,6 +11,64 @@ export type PlaybackState =
 export type WindowMode = "browse" | "play" | "miniPlayer";
 
 export type TrackType = "video" | "audio" | "sub";
+
+export type UpscalePreset = "off" | "animeClean" | "animeDenoise" | "cinemaSharp";
+
+export interface UpscaleOverloadAlert {
+  dropRatePercent: number;
+  suggestedPreset: UpscalePreset;
+}
+
+export interface UpscaleStatus {
+  selectedPreset: UpscalePreset;
+  effectivePreset: UpscalePreset;
+  autoBypassed: boolean;
+  bypassReason: string | null;
+  splitCompare: boolean;
+  overloadAlert: UpscaleOverloadAlert | null;
+}
+
+export const INITIAL_UPSCALE_STATUS: UpscaleStatus = {
+  selectedPreset: "off",
+  effectivePreset: "off",
+  autoBypassed: false,
+  bypassReason: null,
+  splitCompare: false,
+  overloadAlert: null,
+};
+
+export interface PluginPermissions {
+  network: string[];
+  allowSelfSignedTls: boolean;
+  storage: boolean;
+  player: boolean;
+  overlay: boolean;
+}
+
+export interface PluginDescriptor {
+  id: string;
+  name: string;
+  version: string;
+  entryUrl: string;
+  sidebarLabel: string;
+  sidebarIconSvg: string | null;
+  permissions: PluginPermissions;
+}
+
+export interface ActivePluginSession {
+  pluginId: string;
+  payload: PlaySessionPayload;
+}
+
+export interface PluginProgressSnapshot {
+  position: number;
+  duration: number;
+  paused: boolean;
+  eofReached: boolean;
+  volume: number;
+  activeAudioId: number | null;
+  activeSubId: number | null;
+}
 
 export interface VideoDimensions {
   width: number;
@@ -48,6 +108,7 @@ export interface PlaybackSnapshot {
   subVisible: boolean;
   subDelay: number;
   audioDelay: number;
+  fps?: number | null;
   dimensions: VideoDimensions | null;
   tracks: MediaTrack[];
   activeAudioId: number | null;
@@ -91,6 +152,10 @@ export type HudEvent =
   | {
       kind: "seekCompleted";
       position: number;
+    }
+  | {
+      kind: "upscaleStatusChanged";
+      status: UpscaleStatus;
     };
 
 export interface PlatformInfo {
@@ -98,6 +163,8 @@ export interface PlatformInfo {
   arch: string;
   libmpvApi: string;
   startupFile: string | null;
+  startupUpscale: UpscalePreset | null;
+  startupSplitCompare: boolean;
 }
 
 export interface RecentMediaItem {
@@ -123,6 +190,7 @@ export const INITIAL_SNAPSHOT: PlaybackSnapshot = {
   subVisible: true,
   subDelay: 0,
   audioDelay: 0,
+  fps: null,
   dimensions: null,
   tracks: [],
   activeAudioId: null,

@@ -1,21 +1,28 @@
+import type { PlaybackCapabilities, TimelineMarker } from "@zoet/plugin-sdk";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { formatRemainingTime, formatSpeed, formatTimecode } from "../lib/format";
-import type { MediaTrack, PlaybackSnapshot } from "../lib/types";
+import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "../lib/types";
 import {
   CheckIcon,
   ForwardIcon,
   FullscreenIcon,
+  NextTrackIcon,
   PauseIcon,
   PlayIcon,
+  PrevTrackIcon,
   RewindIcon,
   SubtitlesIcon,
+  UpscaleIcon,
   VolumeIcon,
 } from "./Icons";
 
-export type ActivePopover = "none" | "speed" | "tracks";
+export type ActivePopover = "none" | "speed" | "tracks" | "upscale";
 
 interface FloatingOscProps {
   snapshot: PlaybackSnapshot;
+  upscaleStatus: UpscaleStatus;
+  markers: TimelineMarker[];
+  capabilities: PlaybackCapabilities;
   visible: boolean;
   fullscreen: boolean;
   activePopover: ActivePopover;
@@ -23,6 +30,8 @@ interface FloatingOscProps {
   onTogglePause: () => void;
   onSeekAbsolute: (seconds: number) => void;
   onSeekRelative: (delta: number) => void;
+  onPrevEpisode: () => void;
+  onNextEpisode: () => void;
   onSetVolume: (volume: number) => void;
   onToggleMute: () => void;
   onSetSpeed: (speed: number) => void;
@@ -30,6 +39,8 @@ interface FloatingOscProps {
   onSelectSubTrack: (id: number | null) => void;
   onSelectAudioTrack: (id: number | null) => void;
   onAddSubDelay: (delta: number) => void;
+  onSelectUpscalePreset: (preset: UpscalePreset) => void;
+  onToggleSplitCompare: (enabled: boolean) => void;
   onToggleFullscreen: () => void;
   onHoverChange: (hovering: boolean) => void;
   onScrubbingChange: (scrubbing: boolean) => void;
@@ -38,10 +49,15 @@ interface FloatingOscProps {
 
 const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
+const UPSCALE_PRESETS: Array<{ id: UpscalePreset; label: string; caption: string }> = [
+  { id: "off", label: "Off", caption: "Original rendering" },
+  { id: "animeClean", label: "Clear Lines", caption: "ArtCNN C4F16 · HD Anime" },
+  { id: "animeDenoise", label: "Denoise & Restore", caption: "Anime4K + Deband · Classic" },
+  { id: "cinemaSharp", label: "Cinema Sharpness", caption: "FSRCNNX + KrigBilateral" },
+];
+
 /**
- * Centered Dark Vibrancy Glass floating OSC capsule (docs/DESIGN.md section 6.3).
- * Supports interactive seek scrubbing with timecode tooltip, hover-expanding volume,
- * speed/track quick popovers, and dragging the capsule to avoid subtitles.
+ * Centered Dark Vibrancy Glass floating OSC capsule (`docs/DESIGN.md` §6.3).
  */
 export function FloatingOsc(props: FloatingOscProps) {
   const [showRemaining, setShowRemaining] = createSignal(false);
@@ -118,7 +134,6 @@ export function FloatingOsc(props: FloatingOscProps) {
   }
 
   function handleCapsulePointerDown(e: PointerEvent) {
-    // Allow dragging the floating capsule by its non-interactive margin/background.
     const el = e.target as HTMLElement;
     if (el.closest("button, input, .seek-track-hit, .osc-popover")) return;
     e.stopPropagation();
@@ -159,6 +174,7 @@ export function FloatingOsc(props: FloatingOscProps) {
   }
 
   const isNonDefaultSpeed = () => Math.abs(props.snapshot.speed - 1.0) > 0.01;
+  const isUpscaleActive = () => props.upscaleStatus.selectedPreset !== "off";
 
   return (
     <div
@@ -198,6 +214,56 @@ export function FloatingOsc(props: FloatingOscProps) {
                 </button>
               )}
             </For>
+          </div>
+        </div>
+      </Show>
+
+      {/* Quick Popover: GPU Super-Resolution (DESIGN.md §4.1 & §6.3) */}
+      <Show when={props.activePopover === "upscale"}>
+        <div class="osc-popover osc-popover-tracks glass-surface" role="menu">
+          <div class="popover-header-row">
+            <span class="popover-header">4K Super-Resolution</span>
+            <Show when={props.upscaleStatus.autoBypassed}>
+              <span class="popover-badge" title={props.upscaleStatus.bypassReason ?? undefined}>
+                Bypassed
+              </span>
+            </Show>
+          </div>
+          <div class="popover-list">
+            <For each={UPSCALE_PRESETS}>
+              {(item) => (
+                <button
+                  type="button"
+                  class="popover-item popover-item-stack"
+                  classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.id }}
+                  onClick={() => props.onSelectUpscalePreset(item.id)}
+                >
+                  <div class="popover-item-copy">
+                    <span class="popover-item-label">{item.label}</span>
+                    <span class="popover-item-caption">{item.caption}</span>
+                  </div>
+                  <Show when={props.upscaleStatus.selectedPreset === item.id}>
+                    <CheckIcon size={14} />
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={props.upscaleStatus.bypassReason}>
+            <div class="popover-note">{props.upscaleStatus.bypassReason}</div>
+          </Show>
+          <div class="popover-divider" />
+          <div class="popover-header-row">
+            <span class="popover-item-label">A/B Split Compare</span>
+            <button
+              type="button"
+              class="popover-toggle-pill"
+              classList={{ "is-selected": props.upscaleStatus.splitCompare }}
+              disabled={props.upscaleStatus.effectivePreset === "off"}
+              onClick={() => props.onToggleSplitCompare(!props.upscaleStatus.splitCompare)}
+            >
+              {props.upscaleStatus.splitCompare ? "On" : "Off"}
+            </button>
           </div>
         </div>
       </Show>
@@ -298,7 +364,7 @@ export function FloatingOsc(props: FloatingOscProps) {
 
       {/* Main Floating OSC Capsule */}
       <div class="osc-capsule glass-surface">
-        {/* Top Row: Interactive Seek Track */}
+        {/* Top Row: Interactive Seek Track with Timeline Marker Notches */}
         <div
           ref={trackEl}
           class="seek-track-hit"
@@ -321,6 +387,24 @@ export function FloatingOsc(props: FloatingOscProps) {
 
           <div class="seek-rail">
             <div class="seek-buffered" style={{ width: `${bufferedPct()}%` }} />
+            <Show when={duration() > 0}>
+              <For each={props.markers}>
+                {(marker) => {
+                  const startPct = Math.min(100, Math.max(0, (marker.startSeconds / duration()) * 100));
+                  const widthPct = Math.min(
+                    100 - startPct,
+                    Math.max(0.5, ((marker.endSeconds - marker.startSeconds) / duration()) * 100),
+                  );
+                  return (
+                    <div
+                      class="seek-marker-band"
+                      style={{ left: `${startPct}%`, width: `${widthPct}%` }}
+                      title={marker.label ?? marker.kind}
+                    />
+                  );
+                }}
+              </For>
+            </Show>
             <div class="seek-played" style={{ width: `${playedPct()}%` }} />
             <div class="seek-thumb" style={{ left: `${playedPct()}%` }} />
           </div>
@@ -374,6 +458,17 @@ export function FloatingOsc(props: FloatingOscProps) {
           </div>
 
           <div class="osc-group osc-center">
+            <Show when={props.capabilities.canPrev}>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Previous Episode"
+                aria-label="Previous episode"
+                onClick={props.onPrevEpisode}
+              >
+                <PrevTrackIcon size={16} />
+              </button>
+            </Show>
             <button
               type="button"
               class="icon-btn"
@@ -405,6 +500,17 @@ export function FloatingOsc(props: FloatingOscProps) {
             >
               <ForwardIcon size={17} />
             </button>
+            <Show when={props.capabilities.canNext}>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Next Episode"
+                aria-label="Next episode"
+                onClick={props.onNextEpisode}
+              >
+                <NextTrackIcon size={16} />
+              </button>
+            </Show>
           </div>
 
           <div class="osc-group osc-right">
@@ -418,6 +524,19 @@ export function FloatingOsc(props: FloatingOscProps) {
               onClick={() => togglePopover("speed")}
             >
               {formatSpeed(props.snapshot.speed)}
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn"
+              classList={{
+                "is-active": isUpscaleActive() || props.activePopover === "upscale",
+              }}
+              title="4K GPU Super-Resolution"
+              aria-label="GPU super-resolution presets"
+              onClick={() => togglePopover("upscale")}
+            >
+              <UpscaleIcon size={17} />
             </button>
 
             <button

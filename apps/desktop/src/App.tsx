@@ -1,3 +1,4 @@
+import type { PlaySessionPayload, TimelineMarker } from "@zoet/plugin-sdk";
 import {
   createEffect,
   createMemo,
@@ -32,6 +33,7 @@ import {
   updateHudLocks,
 } from "./lib/hudStateMachine";
 import * as ipc from "./lib/ipc";
+import { PluginHostBridge } from "./lib/pluginBridge";
 import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
 import {
   LongPressSpeedController,
@@ -40,25 +42,44 @@ import {
 } from "./lib/shortcuts";
 import {
   INITIAL_SNAPSHOT,
+  INITIAL_UPSCALE_STATUS,
+  type ActivePluginSession,
   type HudEvent,
   type PlaybackSnapshot,
+  type PluginDescriptor,
   type RecentMediaItem,
+  type UpscalePreset,
+  type UpscaleStatus,
   type ViewportRect,
   type WindowMode,
 } from "./lib/types";
 
 const OSD_HOLD_MS = 1200;
+const SKIP_INTRO_DISMISS_MS = 6000;
 const MINI_MARGIN = 24;
+
+const PRESET_LABELS: Record<UpscalePreset, string> = {
+  off: "Off",
+  animeClean: "Clear Lines",
+  animeDenoise: "Denoise & Restore",
+  cinemaSharp: "Cinema Sharpness",
+};
 
 export function App() {
   const [os, setOs] = createSignal("macos");
   const [mode, setMode] = createSignal<WindowMode>("browse");
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(INITIAL_SNAPSHOT);
+  const [upscaleStatus, setUpscaleStatus] = createSignal<UpscaleStatus>(INITIAL_UPSCALE_STATUS);
   const [recentItems, setRecentItems] = createSignal<RecentMediaItem[]>(loadRecentMedia());
+  const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
+  const [activeTab, setActiveTab] = createSignal<string>("local");
+  const [mountedPluginIds, setMountedPluginIds] = createSignal<string[]>([]);
+  const [activeSession, setActiveSession] = createSignal<ActivePluginSession | null>(null);
   const [dragOver, setDragOver] = createSignal(false);
   const [fullscreen, setFullscreen] = createSignal(false);
   const [pinned, setPinned] = createSignal(false);
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
+  const [dismissedIntroKey, setDismissedIntroKey] = createSignal<string | null>(null);
   const [windowSize, setWindowSize] = createSignal({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -75,6 +96,7 @@ export function App() {
     persistent: false,
   });
   let osdTimer: ReturnType<typeof setTimeout> | undefined;
+  let introDismissTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Anti-accidental-click window drag guard state.
   let dragGuard = createDragGuardState();
@@ -101,7 +123,55 @@ export function App() {
   let wheelSeekAccum = 0;
   let wheelSeekFlushTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const pluginBridge = new PluginHostBridge({
+    onPluginPlay: (pluginId, payload) => openPluginSession(pluginId, payload),
+  });
+
   const hudVisible = createMemo(() => mode() === "play" && hudMachine().state !== "hidden");
+
+  const displayTitle = createMemo(() => {
+    const sess = activeSession();
+    if (sess) {
+      return sess.payload.metadata.subtitle
+        ? `${sess.payload.metadata.title} · ${sess.payload.metadata.subtitle}`
+        : sess.payload.metadata.title;
+    }
+    return snapshot().title;
+  });
+
+  const activeMarkers = createMemo<TimelineMarker[]>(
+    () => activeSession()?.payload.markers ?? [],
+  );
+
+  const activeCapabilities = createMemo(
+    () => activeSession()?.payload.capabilities ?? {},
+  );
+
+  // Active intro marker for the bottom-right contextual action pill (DESIGN.md §6.3).
+  const activeIntroMarker = createMemo<TimelineMarker | null>(() => {
+    if (mode() !== "play") return null;
+    const pos = snapshot().position;
+    const intro = activeMarkers().find(
+      (m) => m.kind === "intro" && pos >= m.startSeconds && pos < m.endSeconds - 0.5,
+    );
+    if (!intro) return null;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${intro.startSeconds}:${intro.endSeconds}`;
+    return dismissedIntroKey() === key ? null : intro;
+  });
+
+  // Automatically dismiss the Skip Intro pill after 6 seconds if ignored.
+  createEffect(() => {
+    const marker = activeIntroMarker();
+    if (introDismissTimer) {
+      clearTimeout(introDismissTimer);
+      introDismissTimer = undefined;
+    }
+    if (!marker) return;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.startSeconds}:${marker.endSeconds}`;
+    introDismissTimer = setTimeout(() => {
+      setDismissedIntroKey(key);
+    }, SKIP_INTRO_DISMISS_MS);
+  });
 
   const miniRect = createMemo<ViewportRect>(() => {
     const { width, height } = windowSize();
@@ -168,20 +238,17 @@ export function App() {
     }
   }
 
-  // Synchronize native macOS traffic lights & cursor visibility with HUD visibility.
   createEffect(() => {
     const inPlay = mode() === "play";
     const visible = inPlay ? hudMachine().state !== "hidden" : true;
     void ipc.setHudChromeVisible(visible);
   });
 
-  // Lock HUD visible whenever playback is paused.
   createEffect(() => {
     const paused = snapshot().paused || snapshot().eofReached;
     applyHudLockPatch({ paused });
   });
 
-  // Sync Mini-Player viewport rect with native compositor when window resizes.
   createEffect(() => {
     if (mode() === "miniPlayer") {
       void ipc.setWindowMode("miniPlayer", miniRect());
@@ -189,7 +256,7 @@ export function App() {
   });
 
   function persistRecent(snap: PlaybackSnapshot) {
-    if (!snap.path) return;
+    if (!snap.path || activeSession()) return;
     setRecentItems((prev) =>
       upsertRecentMedia(prev, {
         path: snap.path!,
@@ -201,7 +268,15 @@ export function App() {
     );
   }
 
+  function handleSelectTab(tabId: string) {
+    setActiveTab(tabId);
+    if (tabId !== "local" && !mountedPluginIds().includes(tabId)) {
+      setMountedPluginIds((prev) => [...prev, tabId]);
+    }
+  }
+
   function handleHudEvent(event: HudEvent) {
+    const sess = activeSession();
     switch (event.kind) {
       case "progress":
         setSnapshot((prev) => ({
@@ -220,14 +295,33 @@ export function App() {
         break;
       case "fileLoaded":
         setMode("play");
-        showOsd(event.title || deriveFilename(event.path));
+        showOsd(displayTitle() || event.title || deriveFilename(event.path));
         scheduleHideTimer();
+        if (sess) {
+          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:started", {
+            sessionId: sess.payload.sessionId,
+          });
+        }
         break;
       case "endFile":
         if (event.reason === "error" && event.error) {
           showOsd("Playback Error", event.error);
+          if (sess) {
+            pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:error", {
+              sessionId: sess.payload.sessionId,
+              code: "PLAYBACK_ERROR",
+              message: event.error,
+            });
+          }
         } else if (event.reason === "eof") {
           showOsd("Playback Ended");
+          if (sess) {
+            pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:stopped", {
+              sessionId: sess.payload.sessionId,
+              reason: "eof",
+              positionSeconds: snapshot().position,
+            });
+          }
         }
         break;
       case "videoDimensionsChanged":
@@ -236,11 +330,16 @@ export function App() {
       case "seekCompleted":
         setSnapshot((prev) => ({ ...prev, position: event.position }));
         break;
+      case "upscaleStatusChanged":
+        setUpscaleStatus(event.status);
+        break;
     }
   }
 
   async function openPath(path: string, startPosition?: number) {
     const title = deriveFilename(path);
+    setActiveSession(null);
+    setDismissedIntroKey(null);
     setActivePopover("none");
     setMode("play");
     setHudMachine(createHudMachine(false));
@@ -260,6 +359,36 @@ export function App() {
       showOsd("Failed to Open", String(err));
       setMode("browse");
     }
+  }
+
+  async function openPluginSession(pluginId: string, payload: PlaySessionPayload) {
+    const prevSess = activeSession();
+    if (prevSess && prevSess.payload.sessionId !== payload.sessionId) {
+      pluginBridge.emitPlaybackEvent(prevSess.pluginId, "playback:stopped", {
+        sessionId: prevSess.payload.sessionId,
+        reason: "user",
+        positionSeconds: snapshot().position,
+      });
+    }
+
+    setActiveSession({ pluginId, payload });
+    setDismissedIntroKey(null);
+    setActivePopover("none");
+    setMode("play");
+    setHudMachine(createHudMachine(false));
+    scheduleHideTimer();
+
+    const title = payload.metadata.subtitle
+      ? `${payload.metadata.title} · ${payload.metadata.subtitle}`
+      : payload.metadata.title;
+
+    await ipc.pluginPlayMedia(pluginId, {
+      url: payload.source.url,
+      headers: payload.source.headers,
+      title,
+      startPosition: payload.startPosition,
+      externalSubtitles: payload.externalSubtitles,
+    });
   }
 
   async function handleOpenDialog() {
@@ -293,7 +422,17 @@ export function App() {
   }
 
   async function stopAndReturnToBrowse() {
-    persistRecent(snapshot());
+    const sess = activeSession();
+    if (sess) {
+      pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:stopped", {
+        sessionId: sess.payload.sessionId,
+        reason: "user",
+        positionSeconds: snapshot().position,
+      });
+      setActiveSession(null);
+    } else {
+      persistRecent(snapshot());
+    }
     setActivePopover("none");
     cancelHideTimer();
     if (fullscreen()) {
@@ -302,6 +441,60 @@ export function App() {
     }
     setMode("browse");
     await ipc.stopPlayback();
+  }
+
+  async function skipActiveIntro() {
+    const marker = activeIntroMarker();
+    if (!marker) return;
+    const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.startSeconds}:${marker.endSeconds}`;
+    setDismissedIntroKey(key);
+    await ipc.seekAbsolute(marker.endSeconds);
+    showOsd("Skipped Intro", formatTimecode(marker.endSeconds));
+  }
+
+  async function selectUpscalePreset(preset: UpscalePreset) {
+    try {
+      const next = await ipc.setUpscalePreset(preset);
+      setUpscaleStatus(next);
+      showOsd(
+        "Super-Resolution",
+        next.autoBypassed ? `${PRESET_LABELS[preset]} (Bypassed)` : PRESET_LABELS[preset],
+      );
+    } catch (err) {
+      showOsd("Upscale Error", String(err));
+    }
+  }
+
+  async function toggleSplitCompare(enabled: boolean) {
+    try {
+      const next = await ipc.setUpscaleSplitCompare(enabled);
+      setUpscaleStatus(next);
+      showOsd("A/B Split Compare", enabled ? "On" : "Off");
+    } catch (err) {
+      showOsd("Split Compare Error", String(err));
+    }
+  }
+
+  async function handleDowngradeUpscale() {
+    const next = await ipc.downgradeUpscale();
+    setUpscaleStatus(next);
+    showOsd("Super-Resolution Downgraded", PRESET_LABELS[next.selectedPreset]);
+  }
+
+  async function handleDismissOverload() {
+    const next = await ipc.dismissUpscaleOverload();
+    setUpscaleStatus(next);
+  }
+
+  function triggerPluginEpisode(direction: "next" | "prev") {
+    const sess = activeSession();
+    if (!sess) return;
+    pluginBridge.emitPlaybackEvent(
+      sess.pluginId,
+      direction === "next" ? "playback:next" : "playback:prev",
+      { sessionId: sess.payload.sessionId },
+    );
+    showOsd(direction === "next" ? "Next Episode" : "Previous Episode");
   }
 
   async function toggleFullscreen() {
@@ -329,7 +522,6 @@ export function App() {
     showOsd("Volume", `${next}%`);
   }
 
-  // Video canvas pointer handlers (anti-accidental-click drag guard + HUD wake).
   function handleCanvasPointerMove(e: PointerEvent) {
     const hudRes = onHudPointerMove(hudMachine(), e.clientX, e.clientY);
     setHudMachine(hudRes.next);
@@ -350,7 +542,13 @@ export function App() {
 
   function handleCanvasPointerDown(e: PointerEvent) {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest(".top-bar, .osc-anchor")) return;
+    if (
+      (e.target as HTMLElement).closest(
+        ".top-bar, .osc-anchor, .skip-intro-pill, .overload-banner",
+      )
+    ) {
+      return;
+    }
     if (activePopover() !== "none") {
       setActivePopover("none");
       applyHudLockPatch({ popoverOpen: false });
@@ -379,7 +577,6 @@ export function App() {
     }
   }
 
-  // Trackpad & mouse wheel gestures: vertical = volume, horizontal = fine seek.
   function handleCanvasWheel(e: WheelEvent) {
     if (mode() !== "play") return;
     if ((e.target as HTMLElement).closest(".osc-popover")) return;
@@ -485,6 +682,9 @@ export function App() {
         await ipc.scaleWindowToVideo(action.multiplier);
         showOsd("Window Size", `${Math.round(action.multiplier * 100)}%`);
         break;
+      case "skipIntro":
+        await skipActiveIntro();
+        break;
       case "escape":
         if (activePopover() !== "none") {
           setActivePopover("none");
@@ -505,34 +705,74 @@ export function App() {
   onMount(() => {
     const onResize = () =>
       setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+    const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+    const onThemeChange = () => pluginBridge.pushTheme();
+
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", executeShortcut);
     window.addEventListener("keyup", handleKeyUp);
+    themeMedia.addEventListener("change", onThemeChange);
 
     let unlistenDrop: (() => void) | undefined;
+    let unlistenPluginProgress: (() => void) | undefined;
+    let unlistenUpscale: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
-      const dropCleanup = await ipc.listenFileDrop(
-        (hovering) => setDragOver(hovering),
-        (paths) => {
-          if (paths[0]) void openPath(paths[0]);
-        },
-      );
+      const [dropCleanup, progressCleanup, upscaleCleanup] = await Promise.all([
+        ipc.listenFileDrop(
+          (hovering) => setDragOver(hovering),
+          (paths) => {
+            if (paths[0]) void openPath(paths[0]);
+          },
+        ),
+        ipc.listenPluginProgress((progress) => {
+          const sess = activeSession();
+          if (!sess) return;
+          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
+            sessionId: sess.payload.sessionId,
+            positionSeconds: progress.position,
+            durationSeconds: progress.duration,
+            paused: progress.paused,
+            volume: progress.volume,
+            audioTrackId: progress.activeAudioId,
+            subtitleTrackId: progress.activeSubId,
+          });
+        }),
+        ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
+      ]);
+
       if (disposed) {
         dropCleanup();
+        progressCleanup();
+        upscaleCleanup();
         return;
       }
       unlistenDrop = dropCleanup;
+      unlistenPluginProgress = progressCleanup;
+      unlistenUpscale = upscaleCleanup;
 
-      const info = await ipc.getPlatformInfo();
+      const [info, pluginList, initialUpscale, initialSnap] = await Promise.all([
+        ipc.getPlatformInfo(),
+        ipc.listPlugins(),
+        ipc.getUpscaleStatus(),
+        ipc.subscribePlayerEvents(handleHudEvent),
+      ]);
       if (disposed) return;
+
       setOs(info.os);
-
-      const initialSnap = await ipc.subscribePlayerEvents(handleHudEvent);
-      if (disposed) return;
+      setPlugins(pluginList);
+      setUpscaleStatus(initialUpscale);
       if (initialSnap) {
         setSnapshot(initialSnap);
+      }
+      if (info.startupUpscale) {
+        const st = await ipc.setUpscalePreset(info.startupUpscale);
+        setUpscaleStatus(st);
+      }
+      if (info.startupSplitCompare) {
+        const st = await ipc.setUpscaleSplitCompare(true);
+        setUpscaleStatus(st);
       }
       if (info.startupFile) {
         await openPath(info.startupFile);
@@ -544,9 +784,14 @@ export function App() {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", executeShortcut);
       window.removeEventListener("keyup", handleKeyUp);
+      themeMedia.removeEventListener("change", onThemeChange);
       unlistenDrop?.();
+      unlistenPluginProgress?.();
+      unlistenUpscale?.();
+      pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
+      if (introDismissTimer) clearTimeout(introDismissTimer);
       if (singleClickTimer) clearTimeout(singleClickTimer);
       longPressCtrl.dispose();
       if (wheelSeekFlushTimer) clearTimeout(wheelSeekFlushTimer);
@@ -562,25 +807,29 @@ export function App() {
         "cursor-hidden": mode() === "play" && !hudVisible(),
       }}
     >
-      <Show
-        when={mode() === "play"}
-        fallback={
-          <BrowseView
-            os={os()}
-            recentItems={recentItems()}
-            dragOver={dragOver()}
-            miniActive={mode() === "miniPlayer"}
-            miniRect={miniRect()}
-            snapshot={snapshot()}
-            onOpenDialog={handleOpenDialog}
-            onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
-            onExpandMini={expandFromMiniPlayer}
-            onToggleMiniPause={() => void ipc.togglePause()}
-            onCloseMini={stopAndReturnToBrowse}
-            onStartDrag={() => void ipc.startWindowDragging()}
-          />
-        }
-      >
+      {/* Keep BrowseView & mounted plugin iframes alive (hidden during Play Mode) per DESIGN.md §6.3 */}
+      <BrowseView
+        os={os()}
+        hidden={mode() === "play"}
+        plugins={plugins()}
+        activeTab={activeTab()}
+        mountedPluginIds={mountedPluginIds()}
+        recentItems={recentItems()}
+        dragOver={dragOver()}
+        miniActive={mode() === "miniPlayer"}
+        miniRect={miniRect()}
+        snapshot={snapshot()}
+        onSelectTab={handleSelectTab}
+        onRegisterPluginIframe={(id, iframe) => pluginBridge.registerIframe(id, iframe)}
+        onOpenDialog={handleOpenDialog}
+        onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+        onExpandMini={expandFromMiniPlayer}
+        onToggleMiniPause={() => void ipc.togglePause()}
+        onCloseMini={stopAndReturnToBrowse}
+        onStartDrag={() => void ipc.startWindowDragging()}
+      />
+
+      <Show when={mode() === "play"}>
         <div
           class="play-canvas"
           onPointerMove={handleCanvasPointerMove}
@@ -590,7 +839,7 @@ export function App() {
         >
           <TopBar
             os={os()}
-            title={snapshot().title}
+            title={displayTitle()}
             visible={hudVisible()}
             pinned={pinned()}
             onBack={() => void enterMiniPlayer()}
@@ -605,8 +854,52 @@ export function App() {
 
           <OsdPill osd={osd()} />
 
+          {/* Dropped-Frame Circuit-Breaker Alert (DESIGN.md §4.1) */}
+          <Show when={upscaleStatus().overloadAlert}>
+            {(alert) => (
+              <div
+                class="overload-banner glass-surface tabular-nums"
+                onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
+                onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
+              >
+                <span>GPU overload ({alert().dropRatePercent.toFixed(1)}% drops)</span>
+                <button
+                  type="button"
+                  class="popover-toggle-pill is-selected"
+                  onClick={() => void handleDowngradeUpscale()}
+                >
+                  Switch to {PRESET_LABELS[alert().suggestedPreset]}
+                </button>
+                <button
+                  type="button"
+                  class="popover-toggle-pill"
+                  onClick={() => void handleDismissOverload()}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </Show>
+
+          {/* Bottom-Right Contextual Action Pill: Skip Intro (DESIGN.md §6.3) */}
+          <Show when={activeIntroMarker()}>
+            <button
+              type="button"
+              class="skip-intro-pill glass-surface"
+              onClick={() => void skipActiveIntro()}
+              onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
+              onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
+            >
+              <span>Skip Intro</span>
+              <kbd class="skip-intro-kbd">Tab</kbd>
+            </button>
+          </Show>
+
           <FloatingOsc
             snapshot={snapshot()}
+            upscaleStatus={upscaleStatus()}
+            markers={activeMarkers()}
+            capabilities={activeCapabilities()}
             visible={hudVisible()}
             fullscreen={fullscreen()}
             activePopover={activePopover()}
@@ -626,6 +919,8 @@ export function App() {
                 formatTimecode(Math.max(0, snapshot().position + delta)),
               );
             }}
+            onPrevEpisode={() => triggerPluginEpisode("prev")}
+            onNextEpisode={() => triggerPluginEpisode("next")}
             onSetVolume={(v) => {
               void ipc.setVolume(v);
               showOsd("Volume", `${Math.round(v)}%`);
@@ -655,6 +950,8 @@ export function App() {
               void ipc.addSubDelay(delta);
               showOsd("Subtitle Delay", formatSignedSeconds(next));
             }}
+            onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
+            onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}
             onToggleFullscreen={() => void toggleFullscreen()}
             onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
             onScrubbingChange={(scrubbing) => applyHudLockPatch({ scrubbing })}

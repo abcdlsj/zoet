@@ -1,13 +1,24 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
+import type {
+  ExternalSubtitle,
+  HostHttpRequest,
+  HostHttpResponse,
+} from "@zoet/plugin-sdk";
 import type {
   HudEvent,
   PlatformInfo,
   PlaybackSnapshot,
+  PluginDescriptor,
+  PluginProgressSnapshot,
+  UpscalePreset,
+  UpscaleStatus,
   ViewportRect,
   WindowMode,
 } from "./types";
+import { INITIAL_UPSCALE_STATUS } from "./types";
 
 export const VIDEO_EXTENSIONS = [
   "mp4",
@@ -31,7 +42,14 @@ export function isTauriRuntime(): boolean {
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isTauriRuntime()) {
-    return { os: "macos", arch: "arm64", libmpvApi: "2.6", startupFile: null };
+    return {
+      os: "macos",
+      arch: "arm64",
+      libmpvApi: "2.6",
+      startupFile: null,
+      startupUpscale: null,
+      startupSplitCompare: false,
+    };
   }
   return invoke<PlatformInfo>("get_platform_info");
 }
@@ -43,6 +61,24 @@ export async function subscribePlayerEvents(
   const channel = new Channel<HudEvent>();
   channel.onmessage = onEvent;
   return invoke<PlaybackSnapshot>("subscribe_player_events", { channel });
+}
+
+export async function listenPluginProgress(
+  onProgress: (progress: PluginProgressSnapshot) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PluginProgressSnapshot>("zoet://plugin-progress", (ev) => {
+    onProgress(ev.payload);
+  });
+}
+
+export async function listenUpscaleStatus(
+  onStatus: (status: UpscaleStatus) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<UpscaleStatus>("zoet://upscale-status", (ev) => {
+    onStatus(ev.payload);
+  });
 }
 
 export async function pickVideoFile(): Promise<string | null> {
@@ -166,6 +202,109 @@ export async function setHudChromeVisible(visible: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("set_hud_chrome_visible", { visible });
 }
+
+// ---------- GPU Super-Resolution ----------
+
+export async function getUpscaleStatus(): Promise<UpscaleStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPSCALE_STATUS;
+  return invoke<UpscaleStatus>("get_upscale_status");
+}
+
+export async function setUpscalePreset(preset: UpscalePreset): Promise<UpscaleStatus> {
+  if (!isTauriRuntime()) return { ...INITIAL_UPSCALE_STATUS, selectedPreset: preset };
+  return invoke<UpscaleStatus>("set_upscale_preset", { preset });
+}
+
+export async function setUpscaleSplitCompare(enabled: boolean): Promise<UpscaleStatus> {
+  if (!isTauriRuntime()) return { ...INITIAL_UPSCALE_STATUS, splitCompare: enabled };
+  return invoke<UpscaleStatus>("set_upscale_split_compare", { enabled });
+}
+
+export async function downgradeUpscale(): Promise<UpscaleStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPSCALE_STATUS;
+  return invoke<UpscaleStatus>("downgrade_upscale");
+}
+
+export async function dismissUpscaleOverload(): Promise<UpscaleStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPSCALE_STATUS;
+  return invoke<UpscaleStatus>("dismiss_upscale_overload");
+}
+
+// ---------- Source-Agnostic Plugin Runtime ----------
+
+export async function listPlugins(): Promise<PluginDescriptor[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PluginDescriptor[]>("list_plugins");
+}
+
+export async function pluginHttpFetch(
+  pluginId: string,
+  request: HostHttpRequest,
+): Promise<HostHttpResponse> {
+  return invoke<HostHttpResponse>("plugin_http_fetch", { pluginId, request });
+}
+
+export async function pluginSetTrustedOrigin(
+  pluginId: string,
+  origin: string,
+  trusted: boolean,
+): Promise<void> {
+  await invoke("plugin_set_trusted_origin", { pluginId, origin, trusted });
+}
+
+export async function pluginListTrustedOrigins(pluginId: string): Promise<string[]> {
+  return invoke<string[]>("plugin_list_trusted_origins", { pluginId });
+}
+
+export async function pluginStorageGet<T = unknown>(
+  pluginId: string,
+  key: string,
+): Promise<T | null> {
+  return invoke<T | null>("plugin_storage_get", { pluginId, key });
+}
+
+export async function pluginStorageSet(
+  pluginId: string,
+  key: string,
+  value: unknown,
+): Promise<void> {
+  await invoke("plugin_storage_set", { pluginId, key, value });
+}
+
+export async function pluginStorageDelete(pluginId: string, key: string): Promise<void> {
+  await invoke("plugin_storage_delete", { pluginId, key });
+}
+
+export async function pluginSecretGet(pluginId: string, key: string): Promise<string | null> {
+  return invoke<string | null>("plugin_secret_get", { pluginId, key });
+}
+
+export async function pluginSecretSet(
+  pluginId: string,
+  key: string,
+  value: string,
+): Promise<void> {
+  await invoke("plugin_secret_set", { pluginId, key, value });
+}
+
+export async function pluginSecretDelete(pluginId: string, key: string): Promise<void> {
+  await invoke("plugin_secret_delete", { pluginId, key });
+}
+
+export async function pluginPlayMedia(
+  pluginId: string,
+  request: {
+    url: string;
+    headers?: Record<string, string>;
+    title?: string;
+    startPosition?: number;
+    externalSubtitles?: ExternalSubtitle[];
+  },
+): Promise<void> {
+  await invoke("plugin_play_media", { pluginId, request });
+}
+
+// ---------- Native Window Helpers ----------
 
 export async function startWindowDragging(): Promise<void> {
   if (!isTauriRuntime()) return;

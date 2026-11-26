@@ -180,3 +180,41 @@ export function CheckIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function UpscaleIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="m9 15 6-6" />
+      <path d="M11 9h4v4" />
+    </svg>
+  );
+}
+
+export function PrevTrackIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M6 6v12" />
+      <path d="M18 6.5 10.5 12 18 17.5V6.5z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function NextTrackIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M18 6v12" />
+      <path d="M6 6.5 13.5 12 6 17.5V6.5z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function HomeIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19v-8.5z" />
+      <path d="M9.5 20.5v-6h5v6" />
+    </svg>
+  );
+}
+

@@ -1,21 +1,33 @@
 import { For, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
-import type { PlaybackSnapshot, RecentMediaItem, ViewportRect } from "../lib/types";
+import type {
+  PlaybackSnapshot,
+  PluginDescriptor,
+  RecentMediaItem,
+  ViewportRect,
+} from "../lib/types";
 import {
   CloseIcon,
   ExpandIcon,
   FolderOpenIcon,
+  HomeIcon,
   PauseIcon,
   PlayIcon,
 } from "./Icons";
 
 interface BrowseViewProps {
   os: string;
+  hidden: boolean;
+  plugins: PluginDescriptor[];
+  activeTab: string; // "local" or plugin.id
+  mountedPluginIds: string[];
   recentItems: RecentMediaItem[];
   dragOver: boolean;
   miniActive: boolean;
   miniRect: ViewportRect;
   snapshot: PlaybackSnapshot;
+  onSelectTab: (tabId: string) => void;
+  onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
   onOpenDialog: () => void;
   onOpenRecent: (item: RecentMediaItem) => void;
   onExpandMini: () => void;
@@ -25,13 +37,23 @@ interface BrowseViewProps {
 }
 
 /**
- * Minimalist Browse / Welcome view (docs/DESIGN.md section 6.3).
- * In Phase 1 (zero third-party plugins), degrades gracefully without the 56px sidebar rail
- * while preserving a clean layout hook for Phase 2 media-source plugins.
+ * Browse & Workbench Mode (`docs/DESIGN.md` §6.3).
+ * - Displays the 56px minimalist left navigation rail when third-party plugins are installed,
+ *   and degrades gracefully without the rail when zero plugins are present.
+ * - Keeps visited plugin iframes mounted (hidden via CSS) across Play Mode transitions so
+ *   returning restores scroll position with zero network reload.
  */
 export function BrowseView(props: BrowseViewProps) {
+  const hasPlugins = () => props.plugins.length > 0;
+
   return (
-    <div class="browse-root" classList={{ "is-drag-over": props.dragOver }}>
+    <div
+      class="browse-root"
+      classList={{
+        "is-drag-over": props.dragOver,
+        "is-hidden": props.hidden,
+      }}
+    >
       <div
         class="browse-drag-strip"
         classList={{ "is-macos": props.os === "macos" }}
@@ -43,66 +65,127 @@ export function BrowseView(props: BrowseViewProps) {
         <span class="browse-brand">Zoet</span>
       </div>
 
-      <main class="browse-stage">
-        <section class="welcome-card">
-          <div class="welcome-copy">
-            <h1 class="welcome-title">Drop a video to play</h1>
-            <p class="welcome-subtitle">
-              Hardware-accelerated playback via libmpv (`vo=gpu-next`). Drag any local file here or
-              open one from disk.
-            </p>
-          </div>
-          <div class="welcome-actions">
-            <button type="button" class="primary-btn" onClick={props.onOpenDialog}>
-              <FolderOpenIcon size={16} />
-              <span>Open Video</span>
-              <kbd class="kbd-hint">{props.os === "macos" ? "⌘O" : "Ctrl+O"}</kbd>
+      <div class="browse-body">
+        <Show when={hasPlugins()}>
+          <nav class="nav-rail" aria-label="Media sources">
+            <button
+              type="button"
+              class="nav-rail-item"
+              classList={{ "is-active": props.activeTab === "local" }}
+              title="Local & Recent"
+              aria-label="Local and recent files"
+              onClick={() => props.onSelectTab("local")}
+            >
+              <HomeIcon size={19} />
             </button>
-          </div>
-        </section>
 
-        <Show when={props.recentItems.length > 0}>
-          <section class="recent-section">
-            <h2 class="section-heading">Recently Played</h2>
-            <div class="recent-grid">
-              <For each={props.recentItems}>
-                {(item) => {
-                  const pct =
-                    item.duration > 0
-                      ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
-                      : 0;
-                  return (
-                    <button
-                      type="button"
-                      class="recent-card"
-                      onClick={() => props.onOpenRecent(item)}
-                      title={item.path}
-                    >
-                      <div class="recent-thumb">
-                        <PlayIcon size={22} class="recent-play-glyph" />
-                        <div class="recent-progress-rail">
-                          <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                      <div class="recent-meta">
-                        <span class="recent-title">{item.title}</span>
-                        <span class="recent-time tabular-nums">
-                          {item.duration > 0
-                            ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                            : "Local file"}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                }}
-              </For>
-            </div>
-          </section>
+            <div class="nav-rail-divider" />
+
+            <For each={props.plugins}>
+              {(plugin) => (
+                <button
+                  type="button"
+                  class="nav-rail-item"
+                  classList={{ "is-active": props.activeTab === plugin.id }}
+                  title={plugin.sidebarLabel}
+                  aria-label={plugin.sidebarLabel}
+                  onClick={() => props.onSelectTab(plugin.id)}
+                >
+                  <Show
+                    when={plugin.sidebarIconSvg}
+                    fallback={<span class="nav-rail-monogram">{plugin.sidebarLabel[0]}</span>}
+                  >
+                    {(svg) => <span class="nav-rail-svg" innerHTML={svg()} />}
+                  </Show>
+                </button>
+              )}
+            </For>
+          </nav>
         </Show>
-      </main>
+
+        <div class="browse-content">
+          {/* Built-in Local / Recent View */}
+          <main
+            class="browse-stage"
+            style={{ display: props.activeTab === "local" ? "flex" : "none" }}
+          >
+            <section class="welcome-card">
+              <div class="welcome-copy">
+                <h1 class="welcome-title">Drop a video to play</h1>
+                <p class="welcome-subtitle">
+                  Hardware-accelerated playback via libmpv (vo=gpu-next) with real-time 4K GPU
+                  super-resolution and sandboxed media plugins.
+                </p>
+              </div>
+              <div class="welcome-actions">
+                <button type="button" class="primary-btn" onClick={props.onOpenDialog}>
+                  <FolderOpenIcon size={16} />
+                  <span>Open Video</span>
+                  <kbd class="kbd-hint">{props.os === "macos" ? "⌘O" : "Ctrl+O"}</kbd>
+                </button>
+              </div>
+            </section>
+
+            <Show when={props.recentItems.length > 0}>
+              <section class="recent-section">
+                <h2 class="section-heading">Recently Played</h2>
+                <div class="recent-grid">
+                  <For each={props.recentItems}>
+                    {(item) => {
+                      const pct =
+                        item.duration > 0
+                          ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
+                          : 0;
+                      return (
+                        <button
+                          type="button"
+                          class="recent-card"
+                          onClick={() => props.onOpenRecent(item)}
+                          title={item.path}
+                        >
+                          <div class="recent-thumb">
+                            <PlayIcon size={22} class="recent-play-glyph" />
+                            <div class="recent-progress-rail">
+                              <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                          <div class="recent-meta">
+                            <span class="recent-title">{item.title}</span>
+                            <span class="recent-time tabular-nums">
+                              {item.duration > 0
+                                ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
+                                : "Local file"}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    }}
+                  </For>
+                </div>
+              </section>
+            </Show>
+          </main>
+
+          {/* Persistent Sandboxed Plugin Iframes (kept mounted across Play Mode transitions) */}
+          <For each={props.plugins}>
+            {(plugin) => (
+              <Show when={props.mountedPluginIds.includes(plugin.id)}>
+                <iframe
+                  class="plugin-iframe"
+                  style={{ display: props.activeTab === plugin.id ? "block" : "none" }}
+                  src={plugin.entryUrl}
+                  title={plugin.name}
+                  sandbox="allow-scripts allow-forms"
+                  onLoad={(e) => props.onRegisterPluginIframe(plugin.id, e.currentTarget)}
+                />
+              </Show>
+            )}
+          </For>
+        </div>
+      </div>
 
       {/* Transparent cutout frame aligned with the native Mini-Player viewport rect */}
-      <Show when={props.miniActive}>
+      <Show when={props.miniActive && !props.hidden}>
         <div
           class="mini-player-frame"
           style={{
