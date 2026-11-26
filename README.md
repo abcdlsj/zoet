@@ -21,10 +21,14 @@ Architecture and UX specifications live in [`docs/DESIGN.md`](docs/DESIGN.md); i
 - **Official Emby Reference Plugin (`plugins/emby`)**:
   - Built strictly on the plugin SDK contract: sign-in with self-signed TLS opt-in, poster wall, series/episode detail view, resume playback from `PlaybackPositionTicks`, intro markers (`Skip Intro  Tab` contextual pill), `playback:started` / `playback:progress` / `playback:stopped` / `playback:next` / `playback:prev` reporting, and HLS transcode fallback on error.
 - **Native Window Compositing & Minimalist HUD (`apps/desktop`)**:
-  - **macOS (Apple Silicon, verified)**: Transparent `WKWebView` over a `CAMetalLayer`-backed `MpvContainerView` inside a single `NSWindow` bridging `mpv`'s `macvk` Metal surface (ADR-002), center-anchored aspect-ratio window fit (clamped to 85% work area), traffic-light fade sync, and single-instance Browse / Play / Mini-Player transitions.
-  - **Windows (implemented, not yet verified on physical hardware)**: Frameless Win32 `WS_DISABLED` child `HWND` at `HWND_BOTTOM` beneath transparent WebView2 (`d3d11` default, `vulkan` selectable) with `SetWindowPos` bounds sync and `OwnedOverlay` compatibility hook.
-  - **Linux (scaffolded, not yet verified)**: Startup display-server probe (`WAYLAND_DISPLAY` / `DISPLAY`).
-  - Dark Vibrancy Glass floating OSC capsule (draggable, seek track with marker notches & timecode tooltip, hover volume, speed/track/upscaling popovers), top-left OSD pill, anti-accidental-click drag guard (`> 4px`), HUD/cursor auto-hide state machine (`2.0s`), core `mpv`/IINA shortcuts, and long-press `Right` (`> 250ms`) temporary `2.0x` speedup.
+  - **macOS (Apple Silicon, verified on macOS 26.4)**:
+    - Four-layer single-window AppKit compositor: native **macOS 26 Liquid Glass** (`NSGlassEffectView` / `NSGlassEffectContainerView`) for Browse Mode window chrome and Play Mode HUD capsules/pills with runtime `NSVisualEffectView` vibrancy fallback on macOS `< 26` (ADR-012), `CAMetalLayer`-backed `MpvContainerView` bridging `mpv`'s `macvk` Metal surface (ADR-002), and transparent `WKWebView` on top.
+    - Center-anchored aspect-ratio window fit (clamped to 85% work area), traffic-light fade sync, and single-instance Browse / Play / Mini-Player transitions.
+  - **Browse Mode Local Video Thumbnails (`crates/player-core/src/thumbnail.rs`)**:
+    - Non-blocking off-main-thread preview extraction (~10% duration via headless `libmpv` `vo=image`) with atomic disk caching keyed by file fingerprint (`path + size + mtime`) and shimmer loading placeholders (ADR-011).
+  - **Windows (implemented, not yet verified on physical hardware)**: Frameless Win32 `WS_DISABLED` child `HWND` at `HWND_BOTTOM` beneath transparent WebView2 (`d3d11` default, `vulkan` selectable) with `SetWindowPos` bounds sync and `OwnedOverlay` compatibility hook; retains CSS `backdrop-filter` glass tokens.
+  - **Linux (scaffolded, not yet verified)**: Startup display-server probe (`WAYLAND_DISPLAY` / `DISPLAY`); retains CSS `backdrop-filter` glass tokens.
+  - Dark Vibrancy / Liquid Glass floating OSC capsule (draggable, seek track with marker notches & timecode tooltip, hover volume, speed/track/upscaling popovers), top-left OSD pill, anti-accidental-click drag guard (`> 4px`), HUD/cursor auto-hide state machine (`2.0s`), core `mpv`/IINA shortcuts, and long-press `Right` (`> 250ms`) temporary `2.0x` speedup.
 
 ## Repository Layout
 
@@ -118,6 +122,7 @@ pnpm build
 
 | Platform | Status | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | Verified | Verified unit/integration suites, live local playback with `vo=gpu-next` (`macvk`) + `ArtCNN`/`Anime4K`/`FSRCNNX` + A/B split shaders, and full Emby plugin flow against the local mock Emby server. |
+| **macOS 26 (Apple Silicon)** | Verified | Verified unit/integration suites, native `NSGlassEffectView` / `NSGlassEffectContainerView` Liquid Glass chrome & HUD surfaces, disk-cached Browse Mode video thumbnails, live local playback with `vo=gpu-next` (`macvk`) + `ArtCNN`/`Anime4K`/`FSRCNNX` + A/B split shaders, and full Emby plugin flow against the local mock Emby server. |
+| **macOS `< 26`** | Compile-checked | Runtime `NSVisualEffectView` vibrancy fallback is compiled and type-checked, but not yet verified on a physical macOS 15/14 host. |
 | **Windows (Win32 + WebView2)** | Unverified on hardware | Win32 child `HWND` (`WS_DISABLED`, `HWND_BOTTOM`), `d3d11`/`vulkan` options, and `OwnedOverlay` hook are structurally implemented; physical Windows verification is pending. |
 | **Linux (X11 / Wayland)** | Unverified on hardware | Display-server probe and option routing are in place; physical Linux verification is pending. |

@@ -78,3 +78,25 @@ This document records technical decisions made during Zoet's implementation wher
 - **Context**: `plugins/emby` serves as the acceptance benchmark for the plugin architecture, and no live external Emby server is assumed in development or CI.
 - **Decision**: Author `plugins/emby/` as zero-build ES modules (`manifest.json`, `index.html`, `app.js`, `emby-client.mjs`, `sdk-bridge.js`, `styles.css`, `icon.svg`) speaking the exact `zoet.plugin.rpc.v1` contract defined in `@zoet/plugin-sdk`, inheriting Zoet's semantic CSS variables via `theme:update`. Provide a standalone, non-shipped local mock Emby server (`tests/mock-emby/server.mjs`) and E2E test (`tests/mock-emby/emby-e2e.test.mjs`) verifying login, poster wall, resume ticks, intro markers, HTTP Range streaming, progress reporting, episode switching, and stop reporting.
 
+## ADR-011: Async Disk-Cached Local Video Thumbnails via Headless `libmpv`
+
+- **Context**: Browse Mode's recent media grid needs preview frames for local videos without shipping an external `ffmpeg` binary, blocking the UI thread, or slowing cold start (`docs/DESIGN.md` sections 1.2 & 2.2).
+- **Decision**:
+  - Implement `ThumbnailCache` in `crates/player-core/src/thumbnail.rs` backed by the already-linked `libmpv` library running headlessly (`vo=image`, `ao=null`, `aid=no`, `sid=no`, `vid=auto`, `frames=1`, `start=10%`, `vf=scale=w=480:h=-2:force_original_aspect_ratio=decrease`, `vo-image-format=jpg`, `vo-image-jpeg-quality=82`).
+  - If seeking to `10%` produces no frame (e.g., ultra-short clips or streams without a duration index), automatically retry from `0%`.
+  - Key disk cache files (`<app_cache_dir>/thumbnails/<fnv1a-64-hex>.jpg`) by a file fingerprint derived from canonical path, byte length, and modification timestamp, and write atomically via temp file + rename so partial images are never served.
+  - Bound background extraction concurrency with a Tokio `Semaphore` (2 permits) and deduplicate concurrent requests for the same fingerprint in memory. The frontend defers thumbnail IPC requests until after Browse Mode's first paint (`setTimeout(..., 0)`), showing a subtle shimmer placeholder while loading and fading in the preview once ready.
+
+## ADR-012: macOS 26 Native Liquid Glass (`NSGlassEffectView`) with `< 26` Vibrancy Fallback
+
+- **Context**: On macOS 26 (Tahoe), first-party apps adopt AppKit's native Liquid Glass material (`NSGlassEffectView` and `NSGlassEffectContainerView`) rather than opaque backgrounds or CSS blur approximation, while macOS `< 26` uses `NSVisualEffectView` vibrancy and Windows/Linux continue using `docs/DESIGN.md` section 6.2 CSS glass tokens.
+- **Decision**:
+  - **Runtime Class Detection (Zero Compile-Time SDK Lock-In)**: On macOS, `MacCompositor` probes `objc2::runtime::AnyClass::get(c"NSGlassEffectView")` and `c"NSGlassEffectContainerView"` at startup. When present (macOS 26+), it reports `GlassMaterial::LiquidGlass`; on older macOS releases, it falls back seamlessly to `GlassMaterial::Vibrancy` (`NSVisualEffectView`); Windows and Linux report `GlassMaterial::Css` and remain untouched.
+  - **Four-Layer Single-Window AppKit Stack**:
+    0. `BrowseGlassBackdrop`: Full-window `NSGlassEffectView` (`style = Regular`, `cornerRadius = 0`, adaptive system tint) on macOS 26+, or `NSVisualEffectView` (`UnderWindowBackground` + `BehindWindow`) on macOS `< 26`. Active in Browse and Mini-Player modes; hidden in Play Mode so the video frame renders unobstructed.
+    1. `MpvContainerView`: `CAMetalLayer` hosting `libmpv` (`vo=gpu-next` / `macvk`).
+    2. `HudGlassContainer`: `NSGlassEffectContainerView` (`spacing = 12pt`) on macOS 26+ (plain `NSView` on `< 26`) positioned **above** `MpvContainerView` and **below** the transparent `WKWebView`. Play Mode HUD elements (`FloatingOsc` capsule, quick popovers, top-left `OsdPill`, `Skip Intro` pill, overload banner) synchronize their logical DOM rects and corner radii via `requestAnimationFrame`-coalesced `sync_hud_glass_surfaces` IPC calls so native `NSGlassEffectView` instances with a neutral dark tint (`rgba(20, 20, 22, 0.46)` per `DESIGN.md` §6.2) refract the live video frame directly underneath the HUD controls.
+    3. Transparent `WKWebView`: Renders crisp monochrome iconography, typography, and hairline borders with `backdrop-filter: none` when native glass is active (avoiding double-blur), and `--browse-bg: transparent` with translucent neutral card surfaces so both the Local Browse stage and sandboxed plugin iframes sit directly on the native macOS 26 Liquid Glass window chrome.
+  - **Verification Scope**: Live-verified on macOS 26.4.1 (Apple Silicon). The macOS `< 26` `NSVisualEffectView` fallback branch is compiled and type-checked on every build, but has not been runtime-verified on a physical macOS 15/14 host.
+
+
