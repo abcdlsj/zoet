@@ -4,6 +4,9 @@
 # Node / pnpm / Frontend
 node_modules/
 dist/
+# PluginCatalog loads plugins/emby directly from disk at runtime (see ADR-013).
+!plugins/emby/dist/
+!plugins/emby/dist/**
 dist-ssr/
 *.local
 .vite/

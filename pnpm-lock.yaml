@@ -45,6 +45,28 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  plugins/emby:
+    dependencies:
+      '@zoet/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      solid-js:
+        specifier: ^1.9.20
+        version: 1.9.20
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.3.5
+        version: 6.4.6(@types/node@22.20.7)
+      vite-plugin-solid:
+        specifier: ^2.11.17
+        version: 2.11.17(solid-js@1.9.20)(vite@6.4.6(@types/node@22.20.7))
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.7)
+
 packages:
 
   '@babel/code-frame@7.29.7':

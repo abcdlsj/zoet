@@ -1,0 +1,251 @@
+import type { HostBridge, PlaySessionPayload } from "@zoet/plugin-sdk";
+import { EmbyApiClient, extractExternalSubtitles, secondsToTicks } from "../api/client.ts";
+import type { MediaItem, MediaSourceInfo } from "../api/types.ts";
+import { formatEpisodeCode } from "../lib/format.ts";
+
+export interface PlayOptions {
+  resume?: boolean;
+  transcode?: boolean;
+  mediaSourceId?: string;
+}
+
+export interface ActivePlaybackState {
+  sessionId: string;
+  item: MediaItem;
+  mediaSource: MediaSourceInfo | undefined;
+  playlist: MediaItem[];
+  index: number;
+  transcodedFallbackUsed: boolean;
+  lastReportedPosition: number;
+}
+
+export interface PlaybackLifecycleCallbacks {
+  onProgress?: (itemId: string, positionSeconds: number) => void;
+  onStopped?: (itemId: string, positionSeconds: number, reason: "user" | "eof") => void;
+  getAutoPlayNext?: () => boolean;
+}
+
+export class EmbyPlaybackController {
+  private active: ActivePlaybackState | null = null;
+  private unsubscribers: Array<() => void> = [];
+
+  constructor(
+    private readonly host: HostBridge,
+    private readonly getApi: () => EmbyApiClient | null,
+  ) {}
+
+  getActivePlayback(): ActivePlaybackState | null {
+    return this.active;
+  }
+
+  async playItem(
+    item: MediaItem,
+    playlist: MediaItem[] = [],
+    options: PlayOptions = {},
+  ): Promise<PlaySessionPayload> {
+    const api = this.getApi();
+    if (!api) throw new Error("Not signed in to Emby");
+
+    const resume = options.resume ?? true;
+    const transcode = options.transcode ?? false;
+
+    // Fetch authoritative PlaybackInfo for direct/transcode URLs and PlaySessionId,
+    // falling back gracefully to item MediaSources when unavailable.
+    const playbackInfo = await api.getPlaybackInfo(item.id);
+    const sources =
+      playbackInfo && playbackInfo.mediaSources.length > 0
+        ? playbackInfo.mediaSources
+        : item.mediaSources;
+
+    const chosenSource =
+      (options.mediaSourceId ? sources.find((s) => s.id === options.mediaSourceId) : undefined) ??
+      sources[0];
+
+    const playSessionId = playbackInfo?.playSessionId || `emby:${item.id}:${Date.now()}`;
+    const streamUrl = transcode
+      ? api.buildHlsTranscodeUrl(item.id, chosenSource, playSessionId)
+      : api.buildDirectStreamUrl(item.id, chosenSource);
+
+    const externalSubtitles =
+      chosenSource && chosenSource.mediaStreams.some((s) => s.type === "Subtitle" && s.isExternal)
+        ? extractExternalSubtitles(
+            api.context.serverUrl,
+            api.context.token ?? "",
+            item.id,
+            [chosenSource],
+          )
+        : item.externalSubtitles;
+
+    const effectivePlaylist = playlist.length > 0 ? playlist : [item];
+    const index = effectivePlaylist.findIndex((entry) => entry.id === item.id);
+
+    const subtitleText = item.seriesName
+      ? formatEpisodeCode(item, true)
+      : item.productionYear
+        ? String(item.productionYear)
+        : undefined;
+
+    const payload: PlaySessionPayload = {
+      sessionId: playSessionId,
+      source: {
+        url: streamUrl,
+        headers: api.authHeaders(),
+      },
+      metadata: {
+        title: item.seriesName ?? item.name,
+        subtitle: subtitleText,
+        posterUrl: item.poster?.url ?? item.landscape?.url,
+      },
+      startPosition: resume && item.resumeSeconds > 0 ? item.resumeSeconds : 0,
+      externalSubtitles,
+      markers: item.markers,
+      capabilities: {
+        canPrev: index > 0,
+        canNext: index >= 0 && index < effectivePlaylist.length - 1,
+      },
+    };
+
+    this.active = {
+      sessionId: playSessionId,
+      item: { ...item },
+      mediaSource: chosenSource,
+      playlist: effectivePlaylist,
+      index,
+      transcodedFallbackUsed: transcode,
+      lastReportedPosition: payload.startPosition ?? 0,
+    };
+
+    await this.host.player.play(payload);
+    return payload;
+  }
+
+  attach(callbacks: PlaybackLifecycleCallbacks = {}): void {
+    this.detach();
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:started", async ({ sessionId }) => {
+        if (!this.active || this.active.sessionId !== sessionId) return;
+        const api = this.getApi();
+        if (!api) return;
+        try {
+          await api.reportPlaybackStart({
+            ItemId: this.active.item.id,
+            MediaSourceId: this.active.mediaSource?.id ?? this.active.item.id,
+            PlaySessionId: sessionId,
+            PositionTicks: secondsToTicks(this.active.lastReportedPosition),
+            IsPaused: false,
+            CanSeek: true,
+            PlayMethod: this.active.transcodedFallbackUsed ? "Transcode" : "DirectStream",
+          });
+        } catch {
+          // Best-effort reporting should never disrupt playback.
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:progress", async (ev) => {
+        if (!this.active || this.active.sessionId !== ev.sessionId) return;
+        this.active.lastReportedPosition = Math.max(0, ev.positionSeconds);
+        this.active.item.resumeSeconds = Math.floor(ev.positionSeconds);
+        callbacks.onProgress?.(this.active.item.id, ev.positionSeconds);
+
+        const api = this.getApi();
+        if (!api) return;
+        try {
+          await api.reportPlaybackProgress({
+            ItemId: this.active.item.id,
+            MediaSourceId: this.active.mediaSource?.id ?? this.active.item.id,
+            PlaySessionId: ev.sessionId,
+            PositionTicks: secondsToTicks(ev.positionSeconds),
+            IsPaused: ev.paused,
+            CanSeek: true,
+            PlayMethod: this.active.transcodedFallbackUsed ? "Transcode" : "DirectStream",
+            VolumeLevel: Math.round(ev.volume),
+            AudioStreamIndex: ev.audioTrackId ?? null,
+            SubtitleStreamIndex: ev.subtitleTrackId ?? null,
+          });
+        } catch {
+          // Best-effort progress report.
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:stopped", async (ev) => {
+        if (!this.active || this.active.sessionId !== ev.sessionId) return;
+        const finished = this.active;
+        this.active = null;
+
+        const api = this.getApi();
+        if (api) {
+          try {
+            await api.reportPlaybackStopped({
+              ItemId: finished.item.id,
+              MediaSourceId: finished.mediaSource?.id ?? finished.item.id,
+              PlaySessionId: ev.sessionId,
+              PositionTicks: secondsToTicks(ev.positionSeconds),
+            });
+          } catch {
+            // Best-effort stop report.
+          }
+        }
+
+        callbacks.onStopped?.(finished.item.id, ev.positionSeconds, ev.reason);
+
+        const autoPlayNext = callbacks.getAutoPlayNext ? callbacks.getAutoPlayNext() : true;
+        if (
+          ev.reason === "eof" &&
+          autoPlayNext &&
+          finished.index >= 0 &&
+          finished.index + 1 < finished.playlist.length
+        ) {
+          const nextItem = finished.playlist[finished.index + 1];
+          await this.playItem(nextItem, finished.playlist, { resume: false });
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:next", async ({ sessionId }) => {
+        if (!this.active || this.active.sessionId !== sessionId) return;
+        const { playlist, index } = this.active;
+        if (index >= 0 && index + 1 < playlist.length) {
+          await this.playItem(playlist[index + 1], playlist, { resume: false });
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:prev", async ({ sessionId }) => {
+        if (!this.active || this.active.sessionId !== sessionId) return;
+        const { playlist, index } = this.active;
+        if (index > 0) {
+          await this.playItem(playlist[index - 1], playlist, { resume: false });
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.host.player.on("playback:error", async ({ sessionId }) => {
+        if (!this.active || this.active.sessionId !== sessionId) return;
+        if (this.active.transcodedFallbackUsed) return;
+        const { item, playlist, mediaSource, lastReportedPosition } = this.active;
+        await this.playItem(
+          { ...item, resumeSeconds: Math.floor(lastReportedPosition) },
+          playlist,
+          {
+            resume: lastReportedPosition > 0,
+            transcode: true,
+            mediaSourceId: mediaSource?.id,
+          },
+        );
+      }),
+    );
+  }
+
+  detach(): void {
+    for (const unsub of this.unsubscribers) unsub();
+    this.unsubscribers = [];
+  }
+}
