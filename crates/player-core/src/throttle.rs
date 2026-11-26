@@ -48,9 +48,7 @@ impl<T> ProgressThrottle<T> {
 
     /// Flushes a coalesced pending sample if its interval has elapsed.
     pub fn flush_if_due(&mut self, now: Instant) -> Option<T> {
-        if self.pending.is_none() {
-            return None;
-        }
+        self.pending.as_ref()?;
         let due = match self.last_emit {
             None => true,
             Some(last) => now.saturating_duration_since(last) >= self.interval,
@@ -102,7 +100,9 @@ mod tests {
             throttle.push(1.03, t0 + Duration::from_millis(32), false),
             None
         );
-        assert!(throttle.next_deadline(t0 + Duration::from_millis(32)).is_some());
+        assert!(throttle
+            .next_deadline(t0 + Duration::from_millis(32))
+            .is_some());
 
         // Flush before deadline does nothing.
         assert_eq!(throttle.flush_if_due(t0 + Duration::from_millis(50)), None);
@@ -121,7 +121,10 @@ mod tests {
         let t0 = Instant::now();
 
         assert_eq!(throttle.push(10.0, t0, false), Some(10.0));
-        assert_eq!(throttle.push(12.0, t0 + Duration::from_secs(2), false), None);
+        assert_eq!(
+            throttle.push(12.0, t0 + Duration::from_secs(2), false),
+            None
+        );
 
         // Pause/seek/eof forces immediate emission and drops stale pending sample.
         assert_eq!(

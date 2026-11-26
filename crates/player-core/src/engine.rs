@@ -140,7 +140,9 @@ impl PlayerEngine {
                         plugin_interval,
                     );
                 })
-                .map_err(|e| PlayerError::InvalidArgument(format!("failed to spawn mpv loop: {e}")))?
+                .map_err(|e| {
+                    PlayerError::InvalidArgument(format!("failed to spawn mpv loop: {e}"))
+                })?
         };
 
         Ok(Self {
@@ -170,10 +172,7 @@ impl PlayerEngine {
 
     /// Returns a cloned snapshot of current player state without touching libmpv.
     pub fn snapshot(&self) -> PlaybackSnapshot {
-        self.snapshot
-            .read()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.snapshot.read().map(|g| g.clone()).unwrap_or_default()
     }
 
     /// Loads a local file path or media URL into the single persistent libmpv instance.
@@ -455,9 +454,11 @@ impl Drop for PlayerEngine {
 fn configure_mpv(handle: &MpvHandle, config: &PlayerConfig) -> Result<()> {
     for (name, value) in baseline_mpv_options(&config.hwdec, config.render_backend) {
         let c_name = CString::new(name).expect("option name has no NUL");
-        let c_val = CString::new(value)
-            .map_err(|_| PlayerError::InvalidArgument(format!("invalid value for option {name}")))?;
-        let rc = unsafe { ffi::mpv_set_option_string(handle.as_ptr(), c_name.as_ptr(), c_val.as_ptr()) };
+        let c_val = CString::new(value).map_err(|_| {
+            PlayerError::InvalidArgument(format!("invalid value for option {name}"))
+        })?;
+        let rc =
+            unsafe { ffi::mpv_set_option_string(handle.as_ptr(), c_name.as_ptr(), c_val.as_ptr()) };
         if rc < 0 {
             // Log non-fatal optional option mismatches (e.g. font/backend differences across builds)
             // while still failing fast on critical options like `vo`.
@@ -485,7 +486,11 @@ fn register_observers(handle: &MpvHandle) -> Result<()> {
     let props: &[(u64, &str, ffi::mpv_format)] = &[
         (PROP_TIME_POS, "time-pos", ffi::MPV_FORMAT_DOUBLE),
         (PROP_DURATION, "duration", ffi::MPV_FORMAT_DOUBLE),
-        (PROP_CACHE_TIME, "demuxer-cache-time", ffi::MPV_FORMAT_DOUBLE),
+        (
+            PROP_CACHE_TIME,
+            "demuxer-cache-time",
+            ffi::MPV_FORMAT_DOUBLE,
+        ),
         (PROP_PAUSE, "pause", ffi::MPV_FORMAT_FLAG),
         (PROP_EOF_REACHED, "eof-reached", ffi::MPV_FORMAT_FLAG),
         (PROP_VOLUME, "volume", ffi::MPV_FORMAT_DOUBLE),
@@ -590,13 +595,7 @@ fn run_event_loop(
             }
             ffi::MPV_EVENT_VIDEO_RECONFIG => {
                 if let (Some(w), Some(h)) = (pending_dwidth, pending_dheight) {
-                    maybe_emit_dimensions(
-                        w,
-                        h,
-                        &mut last_emitted_dims,
-                        &snapshot,
-                        &hud_sink,
-                    );
+                    maybe_emit_dimensions(w, h, &mut last_emitted_dims, &snapshot, &hud_sink);
                 }
             }
             ffi::MPV_EVENT_PLAYBACK_RESTART => {
@@ -748,8 +747,7 @@ fn handle_property_change(
                 if let Some(emitted) = hud_throttle.push(sample, now, false) {
                     emit_progress(hud_sink, emitted);
                 }
-                if let Some(plugin_ev) =
-                    plugin_throttle.push(to_plugin_progress(&snap), now, false)
+                if let Some(plugin_ev) = plugin_throttle.push(to_plugin_progress(&snap), now, false)
                 {
                     emit_plugin_progress(plugin_sink, plugin_ev);
                 }
@@ -794,8 +792,7 @@ fn handle_property_change(
                     },
                 );
                 // Pause/resume bypasses plugin throttle immediately per DESIGN.md 2.2.
-                if let Some(plugin_ev) =
-                    plugin_throttle.push(to_plugin_progress(&snap), now, true)
+                if let Some(plugin_ev) = plugin_throttle.push(to_plugin_progress(&snap), now, true)
                 {
                     emit_plugin_progress(plugin_sink, plugin_ev);
                 }
@@ -944,7 +941,10 @@ fn maybe_emit_dimensions(
     }
     *last_emitted = Some(dims);
     let snap = update_snapshot(snapshot, |s| s.dimensions = Some(dims));
-    emit_hud(hud_sink, HudEvent::VideoDimensionsChanged { dimensions: dims });
+    emit_hud(
+        hud_sink,
+        HudEvent::VideoDimensionsChanged { dimensions: dims },
+    );
     emit_hud(hud_sink, HudEvent::StateChanged { snapshot: snap });
 }
 
@@ -1156,7 +1156,9 @@ fn cstr_to_string(ptr: *const c_char) -> String {
     if ptr.is_null() {
         return String::new();
     }
-    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn mpv_error_text(code: c_int) -> String {

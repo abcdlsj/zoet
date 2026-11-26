@@ -79,7 +79,6 @@ pub fn compute_aspect_fit_frame(
             .max(min_h / target_h)
             .min((max_w / target_w).min(max_h / target_h));
         target_w *= up_scale;
-        target_h *= up_scale;
     }
 
     // Re-enforce exact aspect ratio after rounding.
@@ -114,17 +113,18 @@ pub fn compute_scaled_frame(
     };
 
     let mut target_w = (video.width as f64 / scale) * multiplier;
-    let mut target_h = (video.height as f64 / scale) * multiplier;
+    let target_h = (video.height as f64 / scale) * multiplier;
 
     // Never exceed 100% of usable work area.
     if target_w > work_area.width || target_h > work_area.height {
         let fit_scale = (work_area.width / target_w).min(work_area.height / target_h);
         target_w *= fit_scale;
-        target_h *= fit_scale;
     }
 
     target_w = target_w.round().max(240.0_f64.min(work_area.width));
-    target_h = (target_w / ratio).round().max(135.0_f64.min(work_area.height));
+    let target_h = (target_w / ratio)
+        .round()
+        .max(135.0_f64.min(work_area.height));
 
     anchor_and_clamp(current, work_area, target_w, target_h)
 }
@@ -222,13 +222,8 @@ mod tests {
             height: 2160,
         };
 
-        let frame = compute_aspect_fit_frame(
-            current,
-            work_area,
-            video,
-            DEFAULT_MAX_WORK_AREA_RATIO,
-            2.0,
-        );
+        let frame =
+            compute_aspect_fit_frame(current, work_area, video, DEFAULT_MAX_WORK_AREA_RATIO, 2.0);
 
         assert!(frame.width <= work_area.width * 0.85 + 1.0);
         assert!(frame.height <= work_area.height * 0.85 + 1.0);
@@ -259,13 +254,8 @@ mod tests {
             height: 1080,
         };
 
-        let frame = compute_aspect_fit_frame(
-            current,
-            work_area,
-            video,
-            DEFAULT_MAX_WORK_AREA_RATIO,
-            1.0,
-        );
+        let frame =
+            compute_aspect_fit_frame(current, work_area, video, DEFAULT_MAX_WORK_AREA_RATIO, 1.0);
         let ratio = frame.width / frame.height;
         assert!((ratio - (2560.0 / 1080.0)).abs() < 0.01);
         assert!(frame.x >= work_area.x && frame.x + frame.width <= work_area.width);

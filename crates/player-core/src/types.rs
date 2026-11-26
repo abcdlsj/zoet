@@ -237,7 +237,10 @@ pub struct PluginProgressSnapshot {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadOptions {
+    #[serde(default)]
     pub start_position: Option<f64>,
+    #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
     pub headers: Vec<(String, String)>,
 }
