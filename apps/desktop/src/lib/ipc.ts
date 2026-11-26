@@ -250,6 +250,21 @@ export async function listPlugins(): Promise<PluginDescriptor[]> {
   return invoke<PluginDescriptor[]>("list_plugins");
 }
 
+/** Persists a plugin's enabled flag and returns the refreshed catalog. */
+export async function setPluginEnabled(
+  pluginId: string,
+  enabled: boolean,
+): Promise<PluginDescriptor[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PluginDescriptor[]>("set_plugin_enabled", { pluginId, enabled });
+}
+
+/** Wipes a plugin's isolated KV entries, secrets, and trusted origins. */
+export async function clearPluginData(pluginId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("clear_plugin_data", { pluginId });
+}
+
 export async function pluginHttpFetch(
   pluginId: string,
   request: HostHttpRequest,

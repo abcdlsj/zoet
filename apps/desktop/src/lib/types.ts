@@ -49,11 +49,16 @@ export interface PluginDescriptor {
   id: string;
   name: string;
   version: string;
+  description: string | null;
   entryUrl: string;
   sidebarLabel: string;
   sidebarIconSvg: string | null;
   permissions: PluginPermissions;
+  source: PluginSource;
+  enabled: boolean;
 }
+
+export type PluginSource = "official" | "local";
 
 export interface ActivePluginSession {
   pluginId: string;

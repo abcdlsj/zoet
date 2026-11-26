@@ -108,3 +108,8 @@ This document records technical decisions made during Zoet's implementation wher
 
 
 
+
+## ADR-014: Dedicated Plugins Area Separate From Zoet's Home
+
+- **Context**: Plugins previously appeared as icons in a left navigation rail next to Zoet's own "Local & Recent" home, which made third-party sources look like part of the core app.
+- **Decision**: Zoet's home shows only Zoet's own UI. A single Plugins button in the top strip opens a Zoet-owned management page (`PluginsView`) that lists every discovered plugin with its icon, version, Official/Local source, description, and manifest permissions, plus an enable switch and a two-click "Clear data" action. Opening an enabled plugin gives its sandboxed iframe the whole content area, where it may apply its own styling; Zoet keeps only the top strip with a back button to the Plugins page. Disabling a plugin or clearing its data unmounts its iframe so the next open starts fresh. Enabled state persists in the plugin SQLite store and is enforced in Rust for every plugin command and `plugin://` asset request.

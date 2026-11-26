@@ -8,14 +8,21 @@ import type {
   ViewportRect,
 } from "../lib/types";
 import {
+  BackIcon,
   CloseIcon,
   ExpandIcon,
   FolderOpenIcon,
-  HomeIcon,
   PauseIcon,
   PlayIcon,
+  PluginsIcon,
   SettingsIcon,
 } from "./Icons";
+import { PluginsView } from "./PluginsView";
+
+/** Zoet's own home view (local files & recent). */
+export const HOME_TAB = "local";
+/** Zoet-owned Plugins management area. Any other tab id is an opened plugin. */
+export const PLUGINS_TAB = "plugins";
 
 const THEME_LABELS: Record<ThemePreference, string> = {
   system: "System",
@@ -32,8 +39,9 @@ interface BrowseViewProps {
   os: string;
   hidden: boolean;
   plugins: PluginDescriptor[];
-  activeTab: string; // "local" or plugin.id
+  activeTab: string; // HOME_TAB, PLUGINS_TAB, or an opened plugin's id
   mountedPluginIds: string[];
+  busyPluginId: string | null;
   recentItems: RecentMediaItem[];
   thumbnails: Record<string, ThumbnailEntry>;
   dragOver: boolean;
@@ -44,6 +52,8 @@ interface BrowseViewProps {
   onChangeTheme: (pref: ThemePreference) => void;
   onSelectTab: (tabId: string) => void;
   onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
+  onTogglePluginEnabled: (pluginId: string, enabled: boolean) => void;
+  onClearPluginData: (pluginId: string) => void;
   onOpenDialog: () => void;
   onOpenRecent: (item: RecentMediaItem) => void;
   onExpandMini: () => void;
@@ -54,14 +64,20 @@ interface BrowseViewProps {
 
 /**
  * Browse & Workbench Mode (`docs/DESIGN.md` §6.3).
- * - Displays the 56px minimalist left navigation rail when third-party plugins are installed,
- *   and degrades gracefully without the rail when zero plugins are present.
+ * - Home shows only Zoet's own UI; plugins are reached through the separate Plugins entry.
+ * - An opened plugin owns the whole content area (and may restyle it), but nothing outside it.
  * - Keeps visited plugin iframes mounted (hidden via CSS) across Play Mode transitions so
  *   returning restores scroll position with zero network reload.
  */
 export function BrowseView(props: BrowseViewProps) {
-  const hasPlugins = () => props.plugins.length > 0;
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const isHome = () => props.activeTab === HOME_TAB;
+  const isPluginsList = () => props.activeTab === PLUGINS_TAB;
+  const openedPlugin = () =>
+    isHome() || isPluginsList()
+      ? undefined
+      : props.plugins.find((p) => p.id === props.activeTab && p.enabled);
+  const enabledPlugins = () => props.plugins.filter((p) => p.enabled);
 
   return (
     <div
@@ -69,6 +85,7 @@ export function BrowseView(props: BrowseViewProps) {
       classList={{
         "is-drag-over": props.dragOver,
         "is-hidden": props.hidden,
+        "is-plugin-surface": openedPlugin() !== undefined,
       }}
     >
       <div
@@ -81,8 +98,33 @@ export function BrowseView(props: BrowseViewProps) {
           props.onStartDrag();
         }}
       >
-        <span class="browse-brand">Zoet</span>
+        <Show
+          when={!isHome()}
+          fallback={<span class="browse-brand">Zoet</span>}
+        >
+          <button
+            type="button"
+            class="strip-back-btn"
+            title={openedPlugin() ? "Back to Plugins" : "Back to Zoet"}
+            onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
+          >
+            <BackIcon size={15} />
+            <span>{openedPlugin() ? "Plugins" : "Zoet"}</span>
+          </button>
+          <span class="strip-title">{openedPlugin()?.name ?? "Plugins"}</span>
+        </Show>
         <div class="browse-strip-actions">
+          <Show when={isHome()}>
+            <button
+              type="button"
+              class="icon-btn browse-settings-btn"
+              title="Plugins"
+              aria-label="Plugins"
+              onClick={() => props.onSelectTab(PLUGINS_TAB)}
+            >
+              <PluginsIcon size={16} />
+            </button>
+          </Show>
           <button
             type="button"
             class="icon-btn browse-settings-btn"
@@ -122,48 +164,12 @@ export function BrowseView(props: BrowseViewProps) {
       </div>
 
       <div class="browse-body">
-        <Show when={hasPlugins()}>
-          <nav class="nav-rail" aria-label="Media sources">
-            <button
-              type="button"
-              class="nav-rail-item"
-              classList={{ "is-active": props.activeTab === "local" }}
-              title="Local & Recent"
-              aria-label="Local and recent files"
-              onClick={() => props.onSelectTab("local")}
-            >
-              <HomeIcon size={19} />
-            </button>
-
-            <div class="nav-rail-divider" />
-
-            <For each={props.plugins}>
-              {(plugin) => (
-                <button
-                  type="button"
-                  class="nav-rail-item"
-                  classList={{ "is-active": props.activeTab === plugin.id }}
-                  title={plugin.sidebarLabel}
-                  aria-label={plugin.sidebarLabel}
-                  onClick={() => props.onSelectTab(plugin.id)}
-                >
-                  <Show
-                    when={plugin.sidebarIconSvg}
-                    fallback={<span class="nav-rail-monogram">{plugin.sidebarLabel[0]}</span>}
-                  >
-                    {(svg) => <span class="nav-rail-svg" innerHTML={svg()} />}
-                  </Show>
-                </button>
-              )}
-            </For>
-          </nav>
-        </Show>
 
         <div class="browse-content">
           {/* Built-in Local / Recent View */}
           <main
             class="browse-stage"
-            style={{ display: props.activeTab === "local" ? "flex" : "none" }}
+            style={{ display: isHome() ? "flex" : "none" }}
           >
             <section class="welcome-card">
               <div class="welcome-copy">
@@ -238,8 +244,18 @@ export function BrowseView(props: BrowseViewProps) {
             </Show>
           </main>
 
+          <Show when={isPluginsList()}>
+            <PluginsView
+              plugins={props.plugins}
+              busyPluginId={props.busyPluginId}
+              onOpen={props.onSelectTab}
+              onToggleEnabled={props.onTogglePluginEnabled}
+              onClearData={props.onClearPluginData}
+            />
+          </Show>
+
           {/* Persistent Sandboxed Plugin Iframes (kept mounted across Play Mode transitions) */}
-          <For each={props.plugins}>
+          <For each={enabledPlugins()}>
             {(plugin) => (
               <Show when={props.mountedPluginIds.includes(plugin.id)}>
                 <iframe

@@ -8,7 +8,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { BrowseView, type ThumbnailEntry } from "./components/BrowseView";
+import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
 import { OsdPill, type OsdState } from "./components/OsdPill";
 import { TopBar } from "./components/TopBar";
@@ -88,8 +88,9 @@ export function App() {
   const [thumbnails, setThumbnails] = createSignal<Record<string, ThumbnailEntry>>({});
   const requestedThumbs = new Set<string>();
   const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
-  const [activeTab, setActiveTab] = createSignal<string>("local");
+  const [activeTab, setActiveTab] = createSignal<string>(HOME_TAB);
   const [mountedPluginIds, setMountedPluginIds] = createSignal<string[]>([]);
+  const [busyPluginId, setBusyPluginId] = createSignal<string | null>(null);
   const [activeSession, setActiveSession] = createSignal<ActivePluginSession | null>(null);
   const [dragOver, setDragOver] = createSignal(false);
   const [fullscreen, setFullscreen] = createSignal(false);
@@ -329,7 +330,7 @@ export function App() {
   // Lazily request disk-cached preview thumbnails for Browse Mode cards without slowing cold start.
   createEffect(() => {
     const items = recentItems();
-    const visible = mode() !== "play" && activeTab() === "local";
+    const visible = mode() !== "play" && activeTab() === HOME_TAB;
     if (!visible || items.length === 0) return;
 
     const pending = items.filter((item) => !requestedThumbs.has(item.path));
@@ -386,9 +387,46 @@ export function App() {
   }
 
   function handleSelectTab(tabId: string) {
+    if (tabId === HOME_TAB || tabId === PLUGINS_TAB) {
+      setActiveTab(tabId);
+      return;
+    }
+    const plugin = plugins().find((p) => p.id === tabId);
+    if (!plugin?.enabled) return;
     setActiveTab(tabId);
-    if (tabId !== "local" && !mountedPluginIds().includes(tabId)) {
+    if (!mountedPluginIds().includes(tabId)) {
       setMountedPluginIds((prev) => [...prev, tabId]);
+    }
+  }
+
+  /** Tears down a plugin's iframe so its next open starts from a clean load. */
+  function unmountPlugin(pluginId: string) {
+    pluginBridge.unregisterIframe(pluginId);
+    setMountedPluginIds((prev) => prev.filter((id) => id !== pluginId));
+    if (activeTab() === pluginId) setActiveTab(PLUGINS_TAB);
+  }
+
+  async function handleTogglePluginEnabled(pluginId: string, enabled: boolean) {
+    setBusyPluginId(pluginId);
+    try {
+      setPlugins(await ipc.setPluginEnabled(pluginId, enabled));
+      if (!enabled) unmountPlugin(pluginId);
+    } catch (err) {
+      console.error("Failed to update plugin state", err);
+    } finally {
+      setBusyPluginId(null);
+    }
+  }
+
+  async function handleClearPluginData(pluginId: string) {
+    setBusyPluginId(pluginId);
+    try {
+      await ipc.clearPluginData(pluginId);
+      unmountPlugin(pluginId);
+    } catch (err) {
+      console.error("Failed to clear plugin data", err);
+    } finally {
+      setBusyPluginId(null);
     }
   }
 
@@ -943,6 +981,7 @@ export function App() {
         plugins={plugins()}
         activeTab={activeTab()}
         mountedPluginIds={mountedPluginIds()}
+        busyPluginId={busyPluginId()}
         recentItems={recentItems()}
         thumbnails={thumbnails()}
         dragOver={dragOver()}
@@ -953,6 +992,8 @@ export function App() {
         onChangeTheme={changeThemePreference}
         onSelectTab={handleSelectTab}
         onRegisterPluginIframe={(id, iframe) => pluginBridge.registerIframe(id, iframe)}
+        onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
+        onClearPluginData={(id) => void handleClearPluginData(id)}
         onOpenDialog={handleOpenDialog}
         onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
         onExpandMini={expandFromMiniPlayer}
