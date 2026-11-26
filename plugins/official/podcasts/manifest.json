@@ -1,0 +1,19 @@
+{
+  "id": "media.podcasts",
+  "name": "Podcasts",
+  "version": "0.1.0",
+  "description": "Subscribe to RSS/Atom feeds, search iTunes podcasts, manage an Up Next queue, and play episodes with chapters and resume.",
+  "minHostVersion": "0.1.0",
+  "entry": "index.html",
+  "sidebar": {
+    "label": "Podcasts",
+    "icon": "icon.svg"
+  },
+  "permissions": {
+    "network": ["*"],
+    "allowSelfSignedTls": false,
+    "storage": true,
+    "player": true,
+    "overlay": false
+  }
+}
