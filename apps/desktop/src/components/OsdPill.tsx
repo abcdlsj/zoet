@@ -19,6 +19,7 @@ export function OsdPill(props: OsdPillProps) {
   return (
     <div
       class="osd-pill glass-surface tabular-nums"
+      data-glass-id="osd"
       classList={{
         "is-visible": props.osd.visible,
         "is-persistent": props.osd.persistent,

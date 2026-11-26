@@ -44,7 +44,9 @@ import {
   INITIAL_SNAPSHOT,
   INITIAL_UPSCALE_STATUS,
   type ActivePluginSession,
+  type GlassMaterial,
   type HudEvent,
+  type HudGlassSurface,
   type PlaybackSnapshot,
   type PluginDescriptor,
   type RecentMediaItem,
@@ -67,7 +69,11 @@ const PRESET_LABELS: Record<UpscalePreset, string> = {
 
 export function App() {
   const [os, setOs] = createSignal("macos");
+  const [glassMaterial, setGlassMaterial] = createSignal<GlassMaterial>("css");
   const [mode, setMode] = createSignal<WindowMode>("browse");
+  const [oscLayoutTick, setOscLayoutTick] = createSignal(0);
+  let playCanvasEl: HTMLDivElement | undefined;
+  let glassSyncRaf: number | undefined;
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(INITIAL_SNAPSHOT);
   const [upscaleStatus, setUpscaleStatus] = createSignal<UpscaleStatus>(INITIAL_UPSCALE_STATUS);
   const [recentItems, setRecentItems] = createSignal<RecentMediaItem[]>(loadRecentMedia());
@@ -255,6 +261,61 @@ export function App() {
     if (mode() === "miniPlayer") {
       void ipc.setWindowMode("miniPlayer", miniRect());
     }
+  });
+
+  function scheduleGlassSync() {
+    if (glassMaterial() === "css") return;
+    if (glassSyncRaf !== undefined) {
+      cancelAnimationFrame(glassSyncRaf);
+    }
+    glassSyncRaf = requestAnimationFrame(() => {
+      glassSyncRaf = undefined;
+      if (mode() !== "play" || !playCanvasEl) {
+        void ipc.syncHudGlassSurfaces([]);
+        return;
+      }
+      const nodes = playCanvasEl.querySelectorAll<HTMLElement>("[data-glass-id]");
+      const surfaces: HudGlassSurface[] = [];
+      for (const el of nodes) {
+        const id = el.dataset.glassId;
+        if (!id) continue;
+        let visible = true;
+        if (id === "osc" || id === "popover") {
+          visible = hudVisible();
+        } else if (id === "osd") {
+          visible = osd().visible;
+        }
+        if (!visible) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) continue;
+        const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+        surfaces.push({
+          id,
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+          cornerRadius: radius,
+          opacity: 1,
+        });
+      }
+      void ipc.syncHudGlassSurfaces(surfaces);
+    });
+  }
+
+  // Synchronize Play Mode HUD glass rects with native macOS NSGlassEffectView / NSVisualEffectView.
+  createEffect(() => {
+    void glassMaterial();
+    void mode();
+    void hudVisible();
+    void osd();
+    void activePopover();
+    void activeIntroMarker();
+    void upscaleStatus();
+    void dragOver();
+    void windowSize();
+    void oscLayoutTick();
+    scheduleGlassSync();
   });
 
   // Lazily request disk-cached preview thumbnails for Browse Mode cards without slowing cold start.
@@ -809,6 +870,9 @@ export function App() {
       if (disposed) return;
 
       setOs(info.os);
+      setGlassMaterial(info.glassMaterial);
+      document.documentElement.dataset.glass = info.glassMaterial;
+      pluginBridge.pushTheme();
       setPlugins(pluginList);
       setUpscaleStatus(initialUpscale);
       if (initialSnap) {
@@ -841,6 +905,7 @@ export function App() {
       if (osdTimer) clearTimeout(osdTimer);
       if (introDismissTimer) clearTimeout(introDismissTimer);
       if (singleClickTimer) clearTimeout(singleClickTimer);
+      if (glassSyncRaf !== undefined) cancelAnimationFrame(glassSyncRaf);
       longPressCtrl.dispose();
       if (wheelSeekFlushTimer) clearTimeout(wheelSeekFlushTimer);
     });
@@ -880,6 +945,7 @@ export function App() {
 
       <Show when={mode() === "play"}>
         <div
+          ref={playCanvasEl}
           class="play-canvas"
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
@@ -908,6 +974,7 @@ export function App() {
             {(alert) => (
               <div
                 class="overload-banner glass-surface tabular-nums"
+                data-glass-id="overload"
                 onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
                 onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
               >
@@ -935,6 +1002,7 @@ export function App() {
             <button
               type="button"
               class="skip-intro-pill glass-surface"
+              data-glass-id="skip-intro"
               onClick={() => void skipActiveIntro()}
               onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
               onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
@@ -1005,11 +1073,14 @@ export function App() {
             onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
             onScrubbingChange={(scrubbing) => applyHudLockPatch({ scrubbing })}
             onDraggingOscChange={(draggingOsc) => applyHudLockPatch({ draggingOsc })}
+            onLayoutChange={() => setOscLayoutTick((n) => n + 1)}
           />
 
           <Show when={dragOver()}>
             <div class="drop-scrim">
-              <div class="drop-pill glass-surface">Drop to play video</div>
+              <div class="drop-pill glass-surface" data-glass-id="drop-pill">
+                Drop to play video
+              </div>
             </div>
           </Show>
         </div>

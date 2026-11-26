@@ -281,6 +281,7 @@ pub fn run() {
             commands::set_window_mode,
             commands::scale_window_to_video,
             commands::set_hud_chrome_visible,
+            commands::sync_hud_glass_surfaces,
             commands::get_media_thumbnail,
             commands::get_upscale_status,
             commands::set_upscale_preset,

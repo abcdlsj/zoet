@@ -7,10 +7,39 @@ mod windows;
 
 use std::sync::Mutex;
 
+use serde::{Deserialize, Serialize};
 use tauri::WebviewWindow;
 use zoet_player_core::{ViewportRect, WindowMode};
 
-/// Cross-platform native video surface compositor mounted behind the transparent WebView.
+/// Native backdrop glass capability detected at runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GlassMaterial {
+    /// macOS 26+ native Liquid Glass (`NSGlassEffectView` / `NSGlassEffectContainerView`).
+    LiquidGlass,
+    /// macOS < 26 native AppKit vibrancy fallback (`NSVisualEffectView`).
+    Vibrancy,
+    /// Non-macOS platforms using CSS `backdrop-filter` glass tokens.
+    Css,
+}
+
+/// Logical point rectangle of a Play Mode HUD glass surface synchronized from the WebView
+/// so macOS can render real native `NSGlassEffectView` / `NSVisualEffectView` backdrops
+/// directly over the Metal video layer and beneath the transparent HUD controls.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HudGlassSurface {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub corner_radius: f64,
+    pub opacity: f64,
+}
+
+/// Cross-platform native video surface & glass material compositor mounted behind
+/// the transparent WebView.
 pub struct NativeCompositor {
     mode: Mutex<WindowMode>,
     mini_rect: Mutex<Option<ViewportRect>>,
@@ -23,8 +52,7 @@ pub struct NativeCompositor {
 }
 
 impl NativeCompositor {
-    /// Creates the underlying video surface container behind the WebView and returns
-    /// the compositor holding its native `wid`.
+    /// Creates the underlying video surface and native glass views behind the WebView.
     pub fn attach(window: &WebviewWindow) -> Result<Self, String> {
         #[cfg(target_os = "macos")]
         let inner = macos::MacCompositor::attach(window)?;
@@ -40,17 +68,25 @@ impl NativeCompositor {
         })
     }
 
-    /// Raw native window/view identifier passed to `libmpv`'s `wid` option.
     pub fn wid(&self) -> i64 {
         self.inner.wid()
+    }
+
+    pub fn glass_material(&self) -> GlassMaterial {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.glass_material()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            GlassMaterial::Css
+        }
     }
 
     pub fn current_mode(&self) -> WindowMode {
         self.mode.lock().map(|g| *g).unwrap_or(WindowMode::Browse)
     }
 
-    /// Bridges an auxiliary VO window created by `libmpv` (used by macOS `macvk`
-    /// where upstream `wid` embedding is not yet implemented).
     pub fn attach_mpv_window(&self, window: &WebviewWindow, mpv_window_id: i64) {
         let mode = self.current_mode();
         let rect = self.mini_rect.lock().ok().and_then(|g| *g);
@@ -61,8 +97,6 @@ impl NativeCompositor {
         let _ = (window, mpv_window_id, mode, rect);
     }
 
-    /// Switches between Browse (hidden), Play (full window), and Mini-Player (custom rect)
-    /// while reusing the exact same underlying `libmpv` instance.
     pub fn set_viewport(
         &self,
         window: &WebviewWindow,
@@ -78,18 +112,66 @@ impl NativeCompositor {
         self.inner.set_viewport(window, mode, mini_rect);
     }
 
-    /// Synchronizes underlying native video bounds with the host window during resize/move.
     pub fn sync_bounds(&self, window: &WebviewWindow) {
         let mode = self.current_mode();
         let rect = self.mini_rect.lock().ok().and_then(|g| *g);
         self.inner.sync_bounds(window, mode, rect);
     }
 
-    /// Fades macOS native traffic-light window controls in sync with the Play Mode HUD.
+    pub fn sync_hud_glass_surfaces(&self, window: &WebviewWindow, surfaces: Vec<HudGlassSurface>) {
+        #[cfg(target_os = "macos")]
+        self.inner.sync_hud_glass_surfaces(window, surfaces);
+        #[cfg(not(target_os = "macos"))]
+        let _ = (window, surfaces);
+    }
+
     pub fn set_window_controls_visible(&self, window: &WebviewWindow, visible: bool) {
         #[cfg(target_os = "macos")]
         self.inner.set_traffic_lights_visible(window, visible);
         #[cfg(not(target_os = "macos"))]
         let _ = (window, visible);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glass_material_and_surface_use_camel_case_json_contract() {
+        let material_json = serde_json::to_string(&GlassMaterial::LiquidGlass).unwrap();
+        assert_eq!(material_json, "\"liquidGlass\"");
+        assert_eq!(
+            serde_json::to_string(&GlassMaterial::Vibrancy).unwrap(),
+            "\"vibrancy\""
+        );
+        assert_eq!(
+            serde_json::to_string(&GlassMaterial::Css).unwrap(),
+            "\"css\""
+        );
+
+        let surface = HudGlassSurface {
+            id: "osc".into(),
+            x: 120.0,
+            y: 640.0,
+            width: 680.0,
+            height: 76.0,
+            corner_radius: 14.0,
+            opacity: 1.0,
+        };
+        let encoded = serde_json::to_value(&surface).unwrap();
+        assert_eq!(encoded["cornerRadius"], 14.0);
+        let decoded: HudGlassSurface = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, surface);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_detects_native_glass_material_without_panicking() {
+        let detected = macos::detect_glass_material();
+        assert!(matches!(
+            detected,
+            GlassMaterial::LiquidGlass | GlassMaterial::Vibrancy
+        ));
     }
 }

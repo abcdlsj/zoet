@@ -45,6 +45,7 @@ interface FloatingOscProps {
   onHoverChange: (hovering: boolean) => void;
   onScrubbingChange: (scrubbing: boolean) => void;
   onDraggingOscChange: (dragging: boolean) => void;
+  onLayoutChange?: () => void;
 }
 
 const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -150,6 +151,7 @@ export function FloatingOsc(props: FloatingOscProps) {
         x: Math.max(-360, Math.min(360, nextX)),
         y: Math.max(-420, Math.min(18, nextY)),
       });
+      props.onLayoutChange?.();
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
@@ -192,11 +194,12 @@ export function FloatingOsc(props: FloatingOscProps) {
           return;
         }
         setOffset({ x: 0, y: 0 });
+        props.onLayoutChange?.();
       }}
     >
       {/* Quick Popover: Playback Speed */}
       <Show when={props.activePopover === "speed"}>
-        <div class="osc-popover glass-surface" role="menu">
+        <div class="osc-popover glass-surface" data-glass-id="popover" role="menu">
           <div class="popover-header">Playback Speed</div>
           <div class="popover-speed-grid">
             <For each={SPEED_PRESETS}>
@@ -220,7 +223,7 @@ export function FloatingOsc(props: FloatingOscProps) {
 
       {/* Quick Popover: GPU Super-Resolution (DESIGN.md §4.1 & §6.3) */}
       <Show when={props.activePopover === "upscale"}>
-        <div class="osc-popover osc-popover-tracks glass-surface" role="menu">
+        <div class="osc-popover osc-popover-tracks glass-surface" data-glass-id="popover" role="menu">
           <div class="popover-header-row">
             <span class="popover-header">4K Super-Resolution</span>
             <Show when={props.upscaleStatus.autoBypassed}>
@@ -270,7 +273,7 @@ export function FloatingOsc(props: FloatingOscProps) {
 
       {/* Quick Popover: Subtitles & Audio Tracks */}
       <Show when={props.activePopover === "tracks"}>
-        <div class="osc-popover osc-popover-tracks glass-surface" role="menu">
+        <div class="osc-popover osc-popover-tracks glass-surface" data-glass-id="popover" role="menu">
           <div class="popover-section">
             <div class="popover-header-row">
               <span class="popover-header">Subtitles</span>
@@ -363,7 +366,7 @@ export function FloatingOsc(props: FloatingOscProps) {
       </Show>
 
       {/* Main Floating OSC Capsule */}
-      <div class="osc-capsule glass-surface">
+      <div class="osc-capsule glass-surface" data-glass-id="osc">
         {/* Top Row: Interactive Seek Track with Timeline Marker Notches */}
         <div
           ref={trackEl}

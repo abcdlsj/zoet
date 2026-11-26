@@ -22,6 +22,27 @@
   color: var(--text-primary);
 }
 
+/* Native macOS glass surfaces render real optical refraction beneath the WebView;
+ * keep show/hide opacity transitions crisp so controls stay locked to the AppKit backdrop. */
+:root[data-glass="liquidGlass"] .osc-anchor,
+:root[data-glass="vibrancy"] .osc-anchor,
+:root[data-glass="liquidGlass"] .osd-pill,
+:root[data-glass="vibrancy"] .osd-pill {
+  transition-duration: 90ms;
+}
+
+:root[data-glass="liquidGlass"] .nav-rail,
+:root[data-glass="vibrancy"] .nav-rail {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-glass="liquidGlass"] .nav-rail,
+  :root[data-glass="vibrancy"] .nav-rail {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+
 /* ---------- Play Mode Canvas ---------- */
 
 .play-canvas {

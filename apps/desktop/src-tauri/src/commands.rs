@@ -16,7 +16,7 @@ use zoet_plugin_runtime::{
     PluginDescriptor, PluginHttpProxy, PluginStorage,
 };
 
-use crate::compositor::NativeCompositor;
+use crate::compositor::{GlassMaterial, HudGlassSurface, NativeCompositor};
 use crate::window_geometry;
 
 /// Minimal host-window operations needed by IPC command handlers.
@@ -360,6 +360,7 @@ pub struct PlatformInfo {
     pub os: &'static str,
     pub arch: &'static str,
     pub libmpv_api: String,
+    pub glass_material: GlassMaterial,
     pub startup_file: Option<String>,
     pub startup_upscale: Option<UpscalePreset>,
     pub startup_split_compare: bool,
@@ -368,14 +369,17 @@ pub struct PlatformInfo {
 #[tauri::command]
 pub async fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInfo, String> {
     let (major, minor) = libmpv_api_version();
+    let glass_material = state.compositor.glass_material();
     tracing::info!(
         has_startup_file = state.core.startup_file.is_some(),
+        ?glass_material,
         "IPC get_platform_info invoked"
     );
     Ok(PlatformInfo {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         libmpv_api: format!("{major}.{minor}"),
+        glass_material,
         startup_file: state.core.startup_file.clone(),
         startup_upscale: state.core.startup_upscale,
         startup_split_compare: state.core.startup_split_compare,
@@ -600,6 +604,16 @@ pub async fn set_hud_chrome_visible(
 ) -> Result<(), String> {
     let bridge = TauriWindowBridge::new(window, Arc::clone(&state.compositor));
     state.core.set_hud_chrome_visible(&bridge, visible)
+}
+
+#[tauri::command]
+pub async fn sync_hud_glass_surfaces(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    surfaces: Vec<HudGlassSurface>,
+) -> Result<(), String> {
+    state.compositor.sync_hud_glass_surfaces(&window, surfaces);
+    Ok(())
 }
 
 /// Extracts (or serves from disk cache) a preview thumbnail for a local media file

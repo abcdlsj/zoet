@@ -1,11 +1,16 @@
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSAutoresizingMaskOptions, NSColor, NSView, NSWindow, NSWindowButton,
-    NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
+    NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSColor,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 use objc2_quartz_core::CAMetalLayer;
@@ -13,13 +18,27 @@ use tauri::WebviewWindow;
 use tracing::{debug, info, warn};
 use zoet_player_core::{ViewportRect, WindowMode};
 
-/// macOS AppKit compositor embedding `libmpv` (`vo=gpu-next` / `macvk`) directly
-/// beneath Tauri's transparent `WKWebView` inside a single `NSWindow`.
+use super::{GlassMaterial, HudGlassSurface};
+
+/// macOS 26 `NSGlassEffectViewStyleRegular` raw enum value from `NSGlassEffectView.h`.
+const NS_GLASS_EFFECT_STYLE_REGULAR: isize = 0;
+
+/// macOS AppKit compositor layering:
+/// 0. `BrowseGlassBackdrop` (`NSGlassEffectView` on macOS 26+, `NSVisualEffectView` on < 26)
+/// 1. `MpvContainerView` (`CAMetalLayer` hosting `libmpv` `vo=gpu-next` / `macvk`)
+/// 2. `HudGlassContainer` (`NSGlassEffectContainerView` on macOS 26+, plain `NSView` on < 26)
+///    hosting native `NSGlassEffectView` / `NSVisualEffectView` backdrops for Play Mode HUD pills
+/// 3. Transparent `WKWebView` (top layer; owns 100% of user input & text rendering)
 ///
-/// Safety invariant: All AppKit pointers are accessed exclusively on the macOS main thread
-/// via `window.run_on_main_thread` or during Tauri's main-thread `setup()`.
+/// Safety invariant: All AppKit object pointers are dereferenced strictly on the macOS main thread
+/// during Tauri `setup()` or via `window.run_on_main_thread`.
 pub struct MacCompositor {
+    glass_material: GlassMaterial,
+    browse_glass_ptr: AtomicIsize,
     container_ptr: AtomicIsize,
+    hud_glass_root_ptr: AtomicIsize,
+    hud_glass_host_ptr: AtomicIsize,
+    hud_glass_views: Arc<Mutex<HashMap<String, isize>>>,
     mpv_window_ptr: AtomicIsize,
 }
 
@@ -45,15 +64,17 @@ impl MacCompositor {
             .ok_or_else(|| "NSWindow has no contentView".to_string())?;
         content_view.setWantsLayer(true);
 
-        // Enforce transparent background on WKWebView subviews so the underlying
-        // Metal video surface shines through with Core Animation compositing.
         enforce_transparent_webviews(&content_view);
 
-        // Create MpvContainerView backed by a CAMetalLayer.
         let bounds = content_view.bounds();
+        let glass_material = detect_glass_material();
+
+        // Layer 0: Native Browse Mode window glass backdrop (Liquid Glass on macOS 26+, Vibrancy on < 26).
+        let browse_glass = create_browse_glass_view(mtm, bounds, glass_material);
+
+        // Layer 1: `MpvContainerView` backed by a CAMetalLayer (starts hidden in Browse Mode).
         let container: Retained<NSView> = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         container.setWantsLayer(true);
-
         let metal_layer = CAMetalLayer::new();
         metal_layer.setContentsScale(ns_window.backingScaleFactor());
         container.setLayer(Some(&metal_layer));
@@ -61,32 +82,64 @@ impl MacCompositor {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-        // Start hidden in Browse Mode so the minimalist welcome surface is unobstructed.
         container.setHidden(true);
 
+        // Layer 2: Play Mode HUD glass container (`NSGlassEffectContainerView` on macOS 26+).
+        let (hud_glass_root, hud_glass_host) =
+            create_hud_glass_container(mtm, bounds, glass_material);
+        hud_glass_root.setHidden(true);
+
+        // Insert Layers 0 -> 1 -> 2 strictly below WKWebView in `content_view`.
         let subviews = content_view.subviews();
         if let Some(first_subview) = subviews.firstObject() {
             content_view.addSubview_positioned_relativeTo(
-                &container,
+                &browse_glass,
                 NSWindowOrderingMode::Below,
                 Some(&first_subview),
             );
+            content_view.addSubview_positioned_relativeTo(
+                &container,
+                NSWindowOrderingMode::Above,
+                Some(&browse_glass),
+            );
+            content_view.addSubview_positioned_relativeTo(
+                &hud_glass_root,
+                NSWindowOrderingMode::Above,
+                Some(&container),
+            );
         } else {
+            content_view.addSubview(&browse_glass);
             content_view.addSubview(&container);
+            content_view.addSubview(&hud_glass_root);
         }
 
-        // `content_view` now retains `container`; keep raw pointer for main-thread updates.
+        let browse_glass_raw = Retained::as_ptr(&browse_glass) as isize;
         let container_raw = Retained::as_ptr(&container) as isize;
-        info!("macOS MpvContainerView attached behind transparent WKWebView");
+        let hud_root_raw = Retained::as_ptr(&hud_glass_root) as isize;
+        let hud_host_raw = Retained::as_ptr(&hud_glass_host) as isize;
+
+        info!(
+            ?glass_material,
+            "macOS compositor attached with native glass chrome and MpvContainerView"
+        );
 
         Ok(Self {
+            glass_material,
+            browse_glass_ptr: AtomicIsize::new(browse_glass_raw),
             container_ptr: AtomicIsize::new(container_raw),
+            hud_glass_root_ptr: AtomicIsize::new(hud_root_raw),
+            hud_glass_host_ptr: AtomicIsize::new(hud_host_raw),
+            hud_glass_views: Arc::new(Mutex::new(HashMap::new())),
             mpv_window_ptr: AtomicIsize::new(0),
         })
     }
 
     pub fn wid(&self) -> i64 {
         self.container_ptr.load(Ordering::Acquire) as i64
+    }
+
+    pub fn glass_material(&self) -> GlassMaterial {
+        self.glass_material
     }
 
     /// Reparents `mpv 0.42`'s `macvk` Metal view into `MpvContainerView` when upstream
@@ -99,22 +152,19 @@ impl MacCompositor {
         mini_rect: Option<ViewportRect>,
     ) {
         let container_raw = self.container_ptr.load(Ordering::Acquire);
+        let browse_raw = self.browse_glass_ptr.load(Ordering::Acquire);
+        let hud_root_raw = self.hud_glass_root_ptr.load(Ordering::Acquire);
         if container_raw == 0 || mpv_window_id == 0 {
             return;
         }
-        let already = self.mpv_window_ptr.load(Ordering::Acquire);
-        if already == mpv_window_id as isize {
+        if self.mpv_window_ptr.load(Ordering::Acquire) == mpv_window_id as isize {
             return;
         }
 
-        let win_handle = window.clone();
-        let mpv_ptr_store = &self.mpv_window_ptr as *const AtomicIsize as usize;
-        // Clone window handle; capture only integers across threads and verify pointers on main thread.
-        let _ = mpv_ptr_store;
-        // Store early; reset to 0 on main thread if verification fails.
         self.mpv_window_ptr
             .store(mpv_window_id as isize, Ordering::Release);
 
+        let win_handle = window.clone();
         let _ = window.run_on_main_thread(move || {
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
@@ -123,12 +173,10 @@ impl MacCompositor {
                 return;
             };
             if host_raw as i64 == mpv_window_id {
-                // Upstream libmpv honored `wid` directly inside our window.
                 debug!("libmpv macvk rendered directly into host NSWindow");
                 return;
             }
 
-            // Verify `mpv_window_id` is a live NSWindow owned by this NSApplication before dereferencing.
             let Some(mpv_window) = find_live_window(mtm, mpv_window_id as isize) else {
                 warn!("mpv window-id {mpv_window_id:#x} not found in NSApplication.windows");
                 return;
@@ -136,9 +184,10 @@ impl MacCompositor {
 
             let host_window: &NSWindow = unsafe { &*(host_raw as *const NSWindow) };
             let container: &NSView = unsafe { &*(container_raw as *const NSView) };
+            let browse_glass: &NSView = unsafe { &*(browse_raw as *const NSView) };
+            let hud_root: &NSView = unsafe { &*(hud_root_raw as *const NSView) };
 
             if let Some(mpv_view) = mpv_window.contentView() {
-                // Move mpv's MetalLayer-backed view inside our container behind WKWebView.
                 let placeholder: Retained<NSView> =
                     NSView::initWithFrame(NSView::alloc(mtm), mpv_view.frame());
                 mpv_window.setContentView(Some(&placeholder));
@@ -152,8 +201,6 @@ impl MacCompositor {
                 container.addSubview(&mpv_view);
             }
 
-            // Convert mpv's now-empty auxiliary NSWindow into a 0-alpha child window synced
-            // to our container rect so MacCommon's `occlusionState` & `framePixel` stay exact.
             mpv_window.setStyleMask(NSWindowStyleMask::Borderless);
             mpv_window.setOpaque(false);
             mpv_window.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -169,7 +216,15 @@ impl MacCompositor {
                     | NSWindowCollectionBehavior::FullScreenAuxiliary,
             );
 
-            apply_container_geometry(host_window, container, Some(&mpv_window), mode, mini_rect);
+            apply_container_geometry(
+                host_window,
+                browse_glass,
+                container,
+                hud_root,
+                Some(&mpv_window),
+                mode,
+                mini_rect,
+            );
             // SAFETY: Both NSWindows belong to the active AppKit main thread and are live.
             unsafe {
                 host_window.addChildWindow_ordered(&mpv_window, NSWindowOrderingMode::Below);
@@ -185,6 +240,8 @@ impl MacCompositor {
         mini_rect: Option<ViewportRect>,
     ) {
         let container_raw = self.container_ptr.load(Ordering::Acquire);
+        let browse_raw = self.browse_glass_ptr.load(Ordering::Acquire);
+        let hud_root_raw = self.hud_glass_root_ptr.load(Ordering::Acquire);
         let mpv_win_raw = self.mpv_window_ptr.load(Ordering::Acquire);
         if container_raw == 0 {
             return;
@@ -199,11 +256,15 @@ impl MacCompositor {
             };
             let host_window: &NSWindow = unsafe { &*(host_raw as *const NSWindow) };
             let container: &NSView = unsafe { &*(container_raw as *const NSView) };
+            let browse_glass: &NSView = unsafe { &*(browse_raw as *const NSView) };
+            let hud_root: &NSView = unsafe { &*(hud_root_raw as *const NSView) };
             let mpv_window = find_live_window(mtm, mpv_win_raw);
 
             apply_container_geometry(
                 host_window,
+                browse_glass,
                 container,
+                hud_root,
                 mpv_window.as_deref(),
                 mode,
                 mini_rect,
@@ -218,6 +279,90 @@ impl MacCompositor {
         mini_rect: Option<ViewportRect>,
     ) {
         self.set_viewport(window, mode, mini_rect);
+    }
+
+    /// Updates native `NSGlassEffectView` / `NSVisualEffectView` backdrops behind Play Mode
+    /// HUD elements (Floating OSC capsule, OSD pill, quick popovers, skip-intro pill).
+    pub fn sync_hud_glass_surfaces(&self, window: &WebviewWindow, surfaces: Vec<HudGlassSurface>) {
+        let host_raw = self.hud_glass_host_ptr.load(Ordering::Acquire);
+        if host_raw == 0 {
+            return;
+        }
+        let material = self.glass_material;
+        let views_map = Arc::clone(&self.hud_glass_views);
+        let win_handle = window.clone();
+
+        let _ = window.run_on_main_thread(move || {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let Ok(ns_win_raw) = win_handle.ns_window() else {
+                return;
+            };
+            let host_window: &NSWindow = unsafe { &*(ns_win_raw as *const NSWindow) };
+            let Some(content_view) = host_window.contentView() else {
+                return;
+            };
+            let bounds = content_view.bounds();
+            let hud_host: &NSView = unsafe { &*(host_raw as *const NSView) };
+            let host_bounds = hud_host.bounds();
+            let coord_height = if host_bounds.size.height > 1.0 {
+                host_bounds.size.height
+            } else {
+                bounds.size.height
+            };
+
+            let Ok(mut map) = views_map.lock() else {
+                return;
+            };
+
+            let mut active_ids = std::collections::HashSet::with_capacity(surfaces.len());
+
+            for surf in surfaces {
+                if surf.width < 2.0 || surf.height < 2.0 || surf.opacity <= 0.01 {
+                    continue;
+                }
+                active_ids.insert(surf.id.clone());
+
+                // Flip top-left web coordinates to AppKit bottom-left coordinates.
+                let macos_y = (coord_height - surf.y - surf.height).max(0.0);
+                let frame = NSRect::new(
+                    NSPoint::new(surf.x, macos_y),
+                    NSSize::new(surf.width, surf.height),
+                );
+                let clamped_radius = surf
+                    .corner_radius
+                    .min(surf.width * 0.5)
+                    .min(surf.height * 0.5)
+                    .max(0.0);
+
+                let view_ptr = match map.get(&surf.id).copied() {
+                    Some(ptr) => ptr,
+                    None => {
+                        let created =
+                            create_hud_pill_glass_view(mtm, frame, clamped_radius, material);
+                        hud_host.addSubview(&created);
+                        let ptr = Retained::as_ptr(&created) as isize;
+                        map.insert(surf.id.clone(), ptr);
+                        ptr
+                    }
+                };
+
+                let view: &NSView = unsafe { &*(view_ptr as *const NSView) };
+                view.setFrame(frame);
+                view.setAlphaValue(surf.opacity.clamp(0.0, 1.0));
+                view.setHidden(false);
+                update_hud_pill_corner_radius(view, clamped_radius, material);
+            }
+
+            // Hide any previously created HUD glass surfaces not present in this frame.
+            for (id, &ptr) in map.iter() {
+                if !active_ids.contains(id) {
+                    let view: &NSView = unsafe { &*(ptr as *const NSView) };
+                    view.setHidden(true);
+                }
+            }
+        });
     }
 
     pub fn set_traffic_lights_visible(&self, window: &WebviewWindow, visible: bool) {
@@ -242,6 +387,138 @@ impl MacCompositor {
     }
 }
 
+fn create_browse_glass_view(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+    material: GlassMaterial,
+) -> Retained<NSView> {
+    if material == GlassMaterial::LiquidGlass {
+        if let Some(glass) = alloc_ns_glass_effect_view(frame, 0.0, None) {
+            glass.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            return glass;
+        }
+    }
+
+    // Graceful macOS < 26 vibrancy fallback.
+    let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+    effect.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+    effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    effect.setState(NSVisualEffectState::Active);
+    effect.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    Retained::into_super(effect)
+}
+
+fn create_hud_glass_container(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+    material: GlassMaterial,
+) -> (Retained<NSView>, Retained<NSView>) {
+    let host_content: Retained<NSView> = NSView::initWithFrame(NSView::alloc(mtm), frame);
+    host_content.setWantsLayer(true);
+    host_content.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+
+    if material == GlassMaterial::LiquidGlass {
+        if let Some(container_cls) = AnyClass::get(c"NSGlassEffectContainerView") {
+            let raw: *mut NSView = unsafe {
+                let alloc: *mut AnyObject = msg_send![container_cls, alloc];
+                msg_send![alloc, initWithFrame: frame]
+            };
+            if let Some(container) = unsafe { Retained::from_raw(raw) } {
+                container.setAutoresizingMask(
+                    NSAutoresizingMaskOptions::ViewWidthSizable
+                        | NSAutoresizingMaskOptions::ViewHeightSizable,
+                );
+                unsafe {
+                    let _: () = msg_send![&*container, setSpacing: 12.0_f64];
+                    let _: () = msg_send![&*container, setContentView: &*host_content];
+                }
+                return (container, host_content);
+            }
+        }
+    }
+
+    // Fallback container for macOS < 26: `host_content` acts directly as root & host.
+    let clone_ref = host_content.clone();
+    (host_content, clone_ref)
+}
+
+fn create_hud_pill_glass_view(
+    mtm: MainThreadMarker,
+    frame: NSRect,
+    corner_radius: f64,
+    material: GlassMaterial,
+) -> Retained<NSView> {
+    if material == GlassMaterial::LiquidGlass {
+        // Dark neutral tint aligned with DESIGN.md §6.2 Dark Vibrancy Glass (`rgba(20, 20, 22, ...)`).
+        let tint = NSColor::colorWithSRGBRed_green_blue_alpha(
+            20.0 / 255.0,
+            20.0 / 255.0,
+            22.0 / 255.0,
+            0.46,
+        );
+        if let Some(glass) = alloc_ns_glass_effect_view(frame, corner_radius, Some(&tint)) {
+            return glass;
+        }
+    }
+
+    // macOS < 26 fallback: dark HUDWindow NSVisualEffectView with rounded CALayer mask.
+    let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+    effect.setMaterial(NSVisualEffectMaterial::HUDWindow);
+    effect.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+    effect.setState(NSVisualEffectState::Active);
+    effect.setWantsLayer(true);
+
+    // Lock Play Mode HUD pills to dark appearance per DESIGN.md §6.2.
+    let dark_name = NSString::from_str("NSAppearanceNameVibrantDark");
+    if let Some(appearance) = NSAppearance::appearanceNamed(&dark_name) {
+        effect.setAppearance(Some(&appearance));
+    }
+    if let Some(layer) = effect.layer() {
+        layer.setCornerRadius(corner_radius);
+        layer.setMasksToBounds(true);
+    }
+    Retained::into_super(effect)
+}
+
+fn alloc_ns_glass_effect_view(
+    frame: NSRect,
+    corner_radius: f64,
+    tint_color: Option<&NSColor>,
+) -> Option<Retained<NSView>> {
+    let glass_cls = AnyClass::get(c"NSGlassEffectView")?;
+    let raw: *mut NSView = unsafe {
+        let alloc: *mut AnyObject = msg_send![glass_cls, alloc];
+        msg_send![alloc, initWithFrame: frame]
+    };
+    let view = unsafe { Retained::from_raw(raw) }?;
+    unsafe {
+        let _: () = msg_send![&*view, setStyle: NS_GLASS_EFFECT_STYLE_REGULAR];
+        let _: () = msg_send![&*view, setCornerRadius: corner_radius];
+        if let Some(tint) = tint_color {
+            let _: () = msg_send![&*view, setTintColor: tint];
+        }
+    }
+    Some(view)
+}
+
+fn update_hud_pill_corner_radius(view: &NSView, corner_radius: f64, material: GlassMaterial) {
+    if material == GlassMaterial::LiquidGlass {
+        unsafe {
+            let _: () = msg_send![view, setCornerRadius: corner_radius];
+        }
+    } else if let Some(layer) = view.layer() {
+        layer.setCornerRadius(corner_radius);
+        layer.setMasksToBounds(true);
+    }
+}
+
 fn find_live_window(mtm: MainThreadMarker, raw_ptr: isize) -> Option<Retained<NSWindow>> {
     if raw_ptr == 0 {
         return None;
@@ -254,7 +531,9 @@ fn find_live_window(mtm: MainThreadMarker, raw_ptr: isize) -> Option<Retained<NS
 
 fn apply_container_geometry(
     host_window: &NSWindow,
+    browse_glass: &NSView,
     container: &NSView,
+    hud_root: &NSView,
     mpv_window: Option<&NSWindow>,
     mode: WindowMode,
     mini_rect: Option<ViewportRect>,
@@ -266,21 +545,34 @@ fn apply_container_geometry(
 
     match mode {
         WindowMode::Browse => {
+            browse_glass.setFrame(bounds);
+            browse_glass.setHidden(false);
             container.setHidden(true);
+            hud_root.setHidden(true);
             if let Some(mpv_win) = mpv_window {
                 mpv_win.setAlphaValue(0.0);
             }
             return;
         }
         WindowMode::Play => {
+            browse_glass.setHidden(true);
             container.setHidden(false);
             container.setAutoresizingMask(
                 NSAutoresizingMaskOptions::ViewWidthSizable
                     | NSAutoresizingMaskOptions::ViewHeightSizable,
             );
             container.setFrame(bounds);
+            if let Some(layer) = container.layer() {
+                layer.setCornerRadius(0.0);
+                layer.setMasksToBounds(false);
+            }
+            hud_root.setFrame(bounds);
+            hud_root.setHidden(false);
         }
         WindowMode::MiniPlayer => {
+            browse_glass.setFrame(bounds);
+            browse_glass.setHidden(false);
+            hud_root.setHidden(true);
             container.setHidden(false);
             container.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
             let rect = mini_rect.unwrap_or(ViewportRect {
@@ -289,17 +581,19 @@ fn apply_container_geometry(
                 width: 320.0,
                 height: 180.0,
             });
-            // Convert top-left web coordinates into AppKit's bottom-left coordinate space.
             let macos_y = (bounds.size.height - rect.y - rect.height).max(0.0);
             let frame = NSRect::new(
                 NSPoint::new(rect.x, macos_y),
                 NSSize::new(rect.width.max(1.0), rect.height.max(1.0)),
             );
             container.setFrame(frame);
+            if let Some(layer) = container.layer() {
+                layer.setCornerRadius(12.0);
+                layer.setMasksToBounds(true);
+            }
         }
     }
 
-    // Keep child mpv view & CAMetalLayer scale synchronized with container bounds.
     let container_bounds = container.bounds();
     let scale = host_window.backingScaleFactor();
     if let Some(layer) = container.layer() {
@@ -309,8 +603,6 @@ fn apply_container_geometry(
         sub.setFrame(container_bounds);
     }
 
-    // Sync invisible auxiliary mpv NSWindow frame so `macvk` updates its Vulkan swapchain
-    // pixel dimensions cleanly on resize, fullscreen, and Mini-Player transitions.
     if let Some(mpv_win) = mpv_window {
         let win_rect = container.convertRect_toView(container_bounds, None);
         let screen_rect = host_window.convertRectToScreen(win_rect);
@@ -327,14 +619,21 @@ fn enforce_transparent_webviews(root: &NSView) {
     for subview in root.subviews().iter() {
         let cls_name = subview.class().name().to_string_lossy();
         if cls_name.contains("WebView") {
-            // SAFETY: Private AppKit/WebKit KVC key enabled via Tauri `macOSPrivateApi`.
             let _: () = unsafe { msg_send![&*subview, setValue: &*no_val, forKey: &*key] };
         }
         enforce_transparent_webviews(&subview);
     }
 }
 
-// Keep unused import check satisfied when compiling macOS target.
+/// Runtime-detects whether macOS 26+ Liquid Glass (`NSGlassEffectView`) is available.
+pub(crate) fn detect_glass_material() -> GlassMaterial {
+    if AnyClass::get(c"NSGlassEffectView").is_some() {
+        GlassMaterial::LiquidGlass
+    } else {
+        GlassMaterial::Vibrancy
+    }
+}
+
 #[allow(dead_code)]
 fn _assert_c_void_size() -> usize {
     std::mem::size_of::<*mut c_void>()

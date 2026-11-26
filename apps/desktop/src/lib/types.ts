@@ -158,10 +158,23 @@ export type HudEvent =
       status: UpscaleStatus;
     };
 
+export type GlassMaterial = "liquidGlass" | "vibrancy" | "css";
+
+export interface HudGlassSurface {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cornerRadius: number;
+  opacity: number;
+}
+
 export interface PlatformInfo {
   os: string;
   arch: string;
   libmpvApi: string;
+  glassMaterial: GlassMaterial;
   startupFile: string | null;
   startupUpscale: UpscalePreset | null;
   startupSplitCompare: boolean;

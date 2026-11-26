@@ -38,6 +38,7 @@ objc2-foundation = { version = "0.3", features = [
     "NSValue",
 ] }
 objc2-app-kit = { version = "0.3", features = [
+    "NSAppearance",
     "NSApplication",
     "NSButton",
     "NSColor",
@@ -45,6 +46,7 @@ objc2-app-kit = { version = "0.3", features = [
     "NSResponder",
     "NSScreen",
     "NSView",
+    "NSVisualEffectView",
     "NSWindow",
 ] }
 objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer"] }

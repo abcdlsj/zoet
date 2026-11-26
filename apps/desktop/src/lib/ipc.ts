@@ -9,6 +9,7 @@ import type {
 } from "@zoet/plugin-sdk";
 import type {
   HudEvent,
+  HudGlassSurface,
   PlatformInfo,
   PlaybackSnapshot,
   PluginDescriptor,
@@ -46,6 +47,7 @@ export async function getPlatformInfo(): Promise<PlatformInfo> {
       os: "macos",
       arch: "arm64",
       libmpvApi: "2.6",
+      glassMaterial: "css",
       startupFile: null,
       startupUpscale: null,
       startupSplitCompare: false,
@@ -201,6 +203,11 @@ export async function scaleWindowToVideo(multiplier: number): Promise<void> {
 export async function setHudChromeVisible(visible: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("set_hud_chrome_visible", { visible });
+}
+
+export async function syncHudGlassSurfaces(surfaces: HudGlassSurface[]): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("sync_hud_glass_surfaces", { surfaces });
 }
 
 export async function getMediaThumbnail(path: string): Promise<string | null> {
