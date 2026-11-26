@@ -1,0 +1,11 @@
+{
+  "name": "zoet",
+  "private": true,
+  "description": "Cross-platform modular video player built with Tauri v2 and libmpv",
+  "scripts": {
+    "dev": "pnpm --filter @zoet/desktop dev",
+    "build": "pnpm --filter @zoet/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  }
+}

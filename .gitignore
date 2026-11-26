@@ -1,0 +1,32 @@
+# Rust / Cargo
+/target
+Cargo.lock
+
+# Node / pnpm / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# Tauri generated artifacts
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.log
+
+# Local test media & temporary files
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.avi
+*.ts.tmp
+tmp/
