@@ -58,6 +58,20 @@ export function updateHudLocks(
   patch: Partial<HudLockFlags>,
 ): { next: HudMachineSnapshot; shouldScheduleHide: boolean; shouldCancelHide: boolean } {
   const locks: HudLockFlags = { ...snap.locks, ...patch };
+  const unchanged =
+    locks.paused === snap.locks.paused &&
+    locks.hoveringChrome === snap.locks.hoveringChrome &&
+    locks.popoverOpen === snap.locks.popoverOpen &&
+    locks.scrubbing === snap.locks.scrubbing &&
+    locks.draggingOsc === snap.locks.draggingOsc;
+  if (unchanged) {
+    return {
+      next: snap,
+      shouldScheduleHide: false,
+      shouldCancelHide: false,
+    };
+  }
+
   const locked = isHudLocked(locks);
 
   if (locked) {
@@ -68,7 +82,7 @@ export function updateHudLocks(
     };
   }
 
-  // Unlocked: remain visible and start/restart the 2.0s auto-hide timer.
+  // Unlocked: remain visible and start/restart the auto-hide timer.
   const nextState: HudVisibilityState = snap.state === "hidden" ? "hidden" : "visible";
   return {
     next: { ...snap, locks, state: nextState },

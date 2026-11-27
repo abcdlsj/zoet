@@ -97,6 +97,21 @@ describe("HUD & cursor auto-hide state machine", () => {
     // Idle timeout hides HUD again.
     expect(onHudIdleTimeout(doneScrubbing.next).state).toBe("hidden");
   });
+
+  it("ignores redundant no-op lock patches so 12 Hz progress updates never starve the hide timer", () => {
+    const m = createHudMachine(false);
+    expect(m.state).toBe("visible");
+
+    const noopPause = updateHudLocks(m, { paused: false });
+    expect(noopPause.next).toBe(m);
+    expect(noopPause.shouldScheduleHide).toBe(false);
+    expect(noopPause.shouldCancelHide).toBe(false);
+
+    const noopHover = updateHudLocks(m, { hoveringChrome: false });
+    expect(noopHover.next).toBe(m);
+    expect(noopHover.shouldScheduleHide).toBe(false);
+    expect(noopHover.shouldCancelHide).toBe(false);
+  });
 });
 
 describe("anti-accidental-click drag guard", () => {

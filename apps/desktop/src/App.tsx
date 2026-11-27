@@ -294,6 +294,7 @@ export function App() {
     const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.kind}:${marker.startSeconds}:${marker.endSeconds}`;
     introDismissTimer = setTimeout(() => {
       setDismissedIntroKey(key);
+      applyHudLockPatch({ hoveringChrome: false });
     }, SKIP_INTRO_DISMISS_MS);
   });
 
@@ -370,9 +371,9 @@ export function App() {
     void ipc.setHudChromeVisible(visible);
   });
 
+  const isPlaybackPaused = createMemo(() => snapshot().paused || snapshot().eofReached);
   createEffect(() => {
-    const paused = snapshot().paused || snapshot().eofReached;
-    applyHudLockPatch({ paused });
+    applyHudLockPatch({ paused: isPlaybackPaused() });
   });
 
   // Briefly announce super-resolution pipeline changes (preset, auto-bypass, overload) as OSD;
@@ -753,6 +754,7 @@ export function App() {
     if (next.hudAutoHideMs !== prev.hudAutoHideMs && mode() === "play") {
       if (next.hudAutoHideMs <= 0) {
         cancelHideTimer();
+        setHudMachine((m) => (m.state === "hidden" ? { ...m, state: "visible" } : m));
       } else {
         scheduleHideTimer();
       }
@@ -1254,6 +1256,7 @@ export function App() {
     };
     const onWindowBlur = () => {
       dragGuard = dragGuardCancel(dragGuard);
+      applyHudLockPatch({ hoveringChrome: false });
       if (singleClickTimer) {
         clearTimeout(singleClickTimer);
         singleClickTimer = undefined;
@@ -1459,6 +1462,7 @@ export function App() {
           class="play-canvas"
           classList={{ "stats-open": statsOpen() }}
           onContextMenu={handleCanvasContextMenu}
+          onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
           onPointerUp={handleCanvasPointerUp}
