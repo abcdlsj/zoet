@@ -7,6 +7,7 @@ pub mod error;
 pub mod events;
 pub mod ffi;
 pub mod geometry;
+pub mod stats;
 pub mod surface;
 pub mod throttle;
 pub mod thumbnail;
@@ -21,6 +22,7 @@ pub use geometry::{
     compute_aspect_fit_frame, compute_mini_player_rect, compute_scaled_frame, MiniPlayerCorner,
     WindowFrame, WorkArea, DEFAULT_MAX_WORK_AREA_RATIO,
 };
+pub use stats::{PlaybackStats, STATS_PROPERTIES};
 pub use surface::{
     baseline_mpv_options, probe_linux_display_server, resolve_gpu_options, LinuxDisplayServer,
 };

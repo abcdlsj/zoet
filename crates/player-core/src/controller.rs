@@ -1,4 +1,5 @@
 use crate::error::Result;
+use crate::stats::PlaybackStats;
 use crate::types::{HudEvent, LoadOptions, PlaybackSnapshot, PluginProgressSnapshot};
 use std::sync::Arc;
 
@@ -46,6 +47,25 @@ pub trait PlayerController: Send + Sync {
 
     fn set_audio_track(&self, id: Option<i64>) -> Result<()>;
     fn cycle_audio_track(&self, forward: bool) -> Result<()>;
+    fn set_audio_delay(&self, delay_seconds: f64) -> Result<()>;
+    fn add_audio_delay(&self, delta_seconds: f64) -> Result<()>;
+
+    /// Overrides the display aspect ratio (`"16:9"`, `"2.35:1"`, ...); `None` restores the
+    /// container/stream aspect.
+    fn set_aspect_override(&self, aspect: Option<&str>) -> Result<()>;
+
+    /// Synchronously writes the current frame (with subtitles) to `path`. The image format
+    /// follows the file extension.
+    fn screenshot_to_file(&self, path: &str) -> Result<()>;
+
+    /// One-shot read of a property in libmpv's string form. Node-valued properties are
+    /// returned as JSON text. `None` when the property is unavailable.
+    fn get_property_string(&self, name: &str) -> Option<String>;
+
+    /// On-demand diagnostics for the stats overlay, built from one-shot property reads.
+    fn playback_stats(&self) -> PlaybackStats {
+        PlaybackStats::collect(|name| self.get_property_string(name))
+    }
 
     fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()>;
     fn set_deband(&self, enabled: bool) -> Result<()>;

@@ -373,6 +373,42 @@ impl PlayerEngine {
         self.command_async(&args)
     }
 
+    pub fn set_audio_delay(&self, delay_seconds: f64) -> Result<()> {
+        self.ensure_alive()?;
+        self.set_double_async("audio-delay", delay_seconds)
+    }
+
+    pub fn add_audio_delay(&self, delta_seconds: f64) -> Result<()> {
+        let next = self.snapshot().audio_delay + delta_seconds;
+        self.set_audio_delay(next)
+    }
+
+    pub fn set_aspect_override(&self, aspect: Option<&str>) -> Result<()> {
+        self.ensure_alive()?;
+        self.set_property_string_async("video-aspect-override", aspect.unwrap_or("no"))
+    }
+
+    pub fn screenshot_to_file(&self, path: &str) -> Result<()> {
+        self.ensure_alive()?;
+        self.command_sync(&["screenshot-to-file", path, "subtitles"])
+    }
+
+    pub fn get_property_string(&self, name: &str) -> Option<String> {
+        if self.ensure_alive().is_err() {
+            return None;
+        }
+        let c_name = CString::new(name).ok()?;
+        // SAFETY: `mpv_get_property_string` returns a heap string owned by the caller
+        // (freed with `mpv_free`) or NULL when the property is unavailable.
+        let raw = unsafe { ffi::mpv_get_property_string(self.handle.as_ptr(), c_name.as_ptr()) };
+        if raw.is_null() {
+            return None;
+        }
+        let value = cstr_to_string(raw);
+        unsafe { ffi::mpv_free(raw.cast::<c_void>()) };
+        Some(value)
+    }
+
     pub fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()> {
         self.ensure_alive()?;
         #[cfg(target_os = "windows")]
@@ -427,6 +463,22 @@ impl PlayerEngine {
         // SAFETY: `ptrs` is NUL-terminated and valid for the duration of `mpv_command_async`,
         // which copies all argument strings internally before returning.
         let rc = unsafe { ffi::mpv_command_async(self.handle.as_ptr(), 0, ptrs.as_ptr()) };
+        check_mpv(rc)
+    }
+
+    /// Blocking variant of [`Self::command_async`] for commands whose result the caller
+    /// must report (e.g. screenshots). Never call from the OS UI main thread.
+    fn command_sync(&self, args: &[&str]) -> Result<()> {
+        let c_strings: Vec<CString> = args
+            .iter()
+            .map(|s| CString::new(*s))
+            .collect::<std::result::Result<_, _>>()
+            .map_err(|_| PlayerError::InvalidArgument("NUL byte in mpv command".to_string()))?;
+        let mut ptrs: Vec<*const c_char> = c_strings.iter().map(|s| s.as_ptr()).collect();
+        ptrs.push(ptr::null());
+
+        // SAFETY: `ptrs` is NUL-terminated and outlives the blocking `mpv_command` call.
+        let rc = unsafe { ffi::mpv_command(self.handle.as_ptr(), ptrs.as_ptr()) };
         check_mpv(rc)
     }
 
@@ -586,6 +638,26 @@ impl PlayerController for PlayerEngine {
 
     fn cycle_audio_track(&self, forward: bool) -> Result<()> {
         PlayerEngine::cycle_audio_track(self, forward)
+    }
+
+    fn set_audio_delay(&self, delay_seconds: f64) -> Result<()> {
+        PlayerEngine::set_audio_delay(self, delay_seconds)
+    }
+
+    fn add_audio_delay(&self, delta_seconds: f64) -> Result<()> {
+        PlayerEngine::add_audio_delay(self, delta_seconds)
+    }
+
+    fn set_aspect_override(&self, aspect: Option<&str>) -> Result<()> {
+        PlayerEngine::set_aspect_override(self, aspect)
+    }
+
+    fn screenshot_to_file(&self, path: &str) -> Result<()> {
+        PlayerEngine::screenshot_to_file(self, path)
+    }
+
+    fn get_property_string(&self, name: &str) -> Option<String> {
+        PlayerEngine::get_property_string(self, name)
     }
 
     fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()> {
