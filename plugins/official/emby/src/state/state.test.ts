@@ -73,6 +73,10 @@ function createTestHost(
       },
     },
     onThemeChange: () => () => {},
+    hub: {
+      publishSummary: async () => {},
+      onOpen: () => () => {},
+    },
     dispose: () => {},
   };
 

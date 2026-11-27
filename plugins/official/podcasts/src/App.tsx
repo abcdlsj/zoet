@@ -1,9 +1,10 @@
-import { createZoetHost } from "@zoet/plugin-sdk";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { ChevronLeftIcon } from "./components/Icons.tsx";
+import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { ChevronLeftIcon, SidebarIcon } from "./components/Icons.tsx";
 import { NowPlayingBar } from "./components/NowPlayingBar.tsx";
 import { OpmlModal } from "./components/OpmlModal.tsx";
 import { type PodSection, Sidebar } from "./components/Sidebar.tsx";
+import { formatTimecode } from "./lib/format.ts";
 import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
 import { type NowPlayingState, PodcastPlaybackController } from "./state/playbackController.ts";
@@ -195,11 +196,75 @@ export function App() {
     showToast(next ? "Marked as played" : "Marked as unplayed");
   };
 
+  // Publish Up Next / Recent Episodes to Zoet's Hub so mobile Home surfaces podcast content.
+  createEffect(() => {
+    const s = snap();
+    const np = nowPlaying();
+    const q = queueItems();
+    const recent = allEpisodes().filter((entry) => !s.progress[`${entry.show.feedUrl}::${entry.episode.id}`]?.played);
+
+    const sourceList = q.length > 0 ? q.slice(0, 4) : recent.slice(0, 4);
+    const sectionTitle = q.length > 0 ? "Up Next" : "Recent Episodes";
+    const statusText = np
+      ? `Playing · ${np.show.title}`
+      : q.length > 0
+        ? `${q.length} in Up Next`
+        : s.shows.length > 0
+          ? `${s.shows.length} ${s.shows.length === 1 ? "show" : "shows"}`
+          : "Discover & subscribe";
+
+    const items: HubPreviewItem[] = sourceList.map(({ episode, show }) => {
+      const prog = store.getProgress(show.feedUrl, episode.id);
+      const dur = prog?.durationSeconds || episode.durationSeconds || 0;
+      const pos = prog?.positionSeconds || 0;
+      const progress = dur > 0 && pos > 0 ? Math.min(0.99, pos / dur) : undefined;
+      const badge =
+        dur > 0
+          ? pos > 0
+            ? `${formatTimecode(Math.max(0, dur - pos))} left`
+            : formatTimecode(dur)
+          : undefined;
+      return {
+        id: `${show.feedUrl}::${episode.id}`,
+        title: episode.title,
+        subtitle: show.title,
+        artworkUrl: episode.artworkUrl ?? show.artworkUrl,
+        aspect: "square",
+        progress,
+        badge,
+        actionKind: "play",
+      };
+    });
+
+    void host.hub
+      .publishSummary({
+        statusText,
+        sectionTitle,
+        items,
+        updatedAt: Date.now(),
+      })
+      .catch(() => {});
+  });
+
   onMount(() => {
     applyDerivedThemeState({});
     const unsubTheme = host.onThemeChange((vars) => applyDerivedThemeState(vars));
     const unsubStore = store.subscribeListener(() => setSnap(store.snapshot()));
     const unsubPlayer = player.onChange((st) => setNowPlaying(st));
+    const unsubHubOpen = host.hub.onOpen(({ itemId, actionKind }) => {
+      const sep = itemId.indexOf("::");
+      if (sep <= 0) return;
+      const feedUrl = itemId.slice(0, sep);
+      const episodeId = itemId.slice(sep + 2);
+      const ep = (snap().episodesByFeed[feedUrl] ?? []).find((e) => e.id === episodeId);
+      if (actionKind === "play" && ep) {
+        void handlePlayEpisode(ep, true);
+        return;
+      }
+      if (snap().shows.some((sh) => sh.feedUrl === feedUrl)) {
+        openShow(feedUrl);
+      }
+    });
     player.attach();
 
     // Advance smooth local playhead between 0.1 Hz host progress callbacks.
@@ -246,6 +311,7 @@ export function App() {
       unsubTheme();
       unsubStore();
       unsubPlayer();
+      unsubHubOpen();
       player.detach();
       if (toastTimer) clearTimeout(toastTimer);
       host.dispose();
@@ -254,7 +320,11 @@ export function App() {
 
   return (
     <div class="pod-root">
-      <div class="zs-layout" data-sidebar-mode={sidebar.mode()}>
+      <div
+        class="zs-layout"
+        data-sidebar-mode={sidebar.mode()}
+        data-compact={sidebar.compact() ? "true" : undefined}
+      >
         <Sidebar
           mode={sidebar.mode()}
           section={route().kind === "show" ? null : (route().kind as PodSection)}
@@ -277,21 +347,96 @@ export function App() {
         </Show>
 
         <div class="zs-main">
-          <Show when={route().kind === "show" ? (route() as Extract<PodRoute, { kind: "show" }>) : null}>
-            {(r) => (
-              <div class="zs-main-bar">
-                <button
-                  type="button"
-                  class="zs-back-btn"
-                  title="Back (Esc)"
-                  aria-label={`Back to ${SECTION_LABELS[r().returnTo]}`}
-                  onClick={goBack}
-                >
-                  <ChevronLeftIcon size={16} />
-                  <span class="zs-back-label">{SECTION_LABELS[r().returnTo]}</span>
-                </button>
-              </div>
-            )}
+          <Show
+            when={sidebar.compact()}
+            fallback={
+              <Show
+                when={
+                  route().kind === "show"
+                    ? (route() as Extract<PodRoute, { kind: "show" }>)
+                    : null
+                }
+              >
+                {(r) => (
+                  <div class="zs-main-bar">
+                    <button
+                      type="button"
+                      class="zs-back-btn"
+                      title="Back (Esc)"
+                      aria-label={`Back to ${SECTION_LABELS[r().returnTo]}`}
+                      onClick={goBack}
+                    >
+                      <ChevronLeftIcon size={16} />
+                      <span class="zs-back-label">{SECTION_LABELS[r().returnTo]}</span>
+                    </button>
+                  </div>
+                )}
+              </Show>
+            }
+          >
+            <div class="zs-main-bar pod-mobile-bar">
+              <Show
+                when={
+                  route().kind === "show"
+                    ? (route() as Extract<PodRoute, { kind: "show" }>)
+                    : null
+                }
+                fallback={
+                  <button
+                    type="button"
+                    class="zs-icon-btn"
+                    aria-label="Open Podcasts menu"
+                    onClick={sidebar.toggle}
+                  >
+                    <SidebarIcon size={18} />
+                  </button>
+                }
+              >
+                {(r) => (
+                  <button
+                    type="button"
+                    class="zs-back-btn"
+                    aria-label={`Back to ${SECTION_LABELS[r().returnTo]}`}
+                    onClick={goBack}
+                  >
+                    <ChevronLeftIcon size={18} />
+                    <span class="zs-back-label">{SECTION_LABELS[r().returnTo]}</span>
+                  </button>
+                )}
+              </Show>
+
+              <Show when={route().kind !== "show"}>
+                <div class="pod-mobile-seg" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="pod-mobile-seg-btn"
+                    classList={{ "is-selected": route().kind === "queue" }}
+                    onClick={() => selectSection("queue")}
+                  >
+                    Up Next
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="pod-mobile-seg-btn"
+                    classList={{ "is-selected": route().kind === "library" }}
+                    onClick={() => selectSection("library")}
+                  >
+                    Library
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="pod-mobile-seg-btn"
+                    classList={{ "is-selected": route().kind === "discover" }}
+                    onClick={() => selectSection("discover")}
+                  >
+                    Discover
+                  </button>
+                </div>
+              </Show>
+            </div>
           </Show>
 
           <main ref={scrollEl} class="pod-scroll" classList={{ "has-player": nowPlaying() !== null }}>

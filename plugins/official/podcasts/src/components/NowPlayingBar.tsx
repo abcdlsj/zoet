@@ -45,9 +45,11 @@ interface NowPlayingBarProps {
 
 export function NowPlayingBar(props: NowPlayingBarProps) {
   const [popover, setPopover] = createSignal<BarPopover>("none");
+  const [expanded, setExpanded] = createSignal(false);
   const [nowTick, setNowTick] = createSignal(Date.now());
   const [scrubPos, setScrubPos] = createSignal<number | null>(null);
   let seekEl: HTMLDivElement | undefined;
+  let sheetSeekEl: HTMLDivElement | undefined;
 
   onMount(() => {
     const id = setInterval(() => setNowTick(Date.now()), 1000);
@@ -83,33 +85,36 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
     return `${mins}m`;
   });
 
-  const ratioFromClientX = (clientX: number) => {
-    if (!seekEl) return 0;
-    const rect = seekEl.getBoundingClientRect();
+  const ratioFromEl = (el: HTMLDivElement | undefined, clientX: number) => {
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return 0;
     return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   };
 
   const handlePointerDown = (e: PointerEvent) => {
-    if (!seekEl || duration() <= 0) return;
-    seekEl.setPointerCapture(e.pointerId);
-    const target = ratioFromClientX(e.clientX) * duration();
+    const targetEl = (e.currentTarget as HTMLDivElement | null) ?? seekEl;
+    if (!targetEl || duration() <= 0) return;
+    targetEl.setPointerCapture(e.pointerId);
+    const target = ratioFromEl(targetEl, e.clientX) * duration();
     setScrubPos(target);
     props.onSeek(target);
   };
 
   const handlePointerMove = (e: PointerEvent) => {
     if (scrubPos() === null) return;
-    const target = ratioFromClientX(e.clientX) * duration();
+    const targetEl = (e.currentTarget as HTMLDivElement | null) ?? seekEl;
+    const target = ratioFromEl(targetEl, e.clientX) * duration();
     setScrubPos(target);
   };
 
   const handlePointerUp = (e: PointerEvent) => {
     if (scrubPos() === null) return;
-    if (seekEl?.hasPointerCapture(e.pointerId)) {
-      seekEl.releasePointerCapture(e.pointerId);
+    const targetEl = (e.currentTarget as HTMLDivElement | null) ?? seekEl;
+    if (targetEl?.hasPointerCapture(e.pointerId)) {
+      targetEl.releasePointerCapture(e.pointerId);
     }
-    const target = ratioFromClientX(e.clientX) * duration();
+    const target = ratioFromEl(targetEl, e.clientX) * duration();
     setScrubPos(null);
     props.onSeek(target);
   };
@@ -154,7 +159,13 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
         <button
           type="button"
           class="np-meta"
-          onClick={() => props.onOpenShow(props.state.show.feedUrl)}
+          onClick={() => {
+            if (window.matchMedia("(max-width: 600px)").matches) {
+              setExpanded(true);
+            } else {
+              props.onOpenShow(props.state.show.feedUrl);
+            }
+          }}
           title={`Open ${props.state.show.title}`}
         >
           <div class="np-art">
@@ -370,6 +381,132 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           </button>
         </div>
       </div>
+
+      {/* Mobile Full-Screen Expanded Podcast Player Sheet */}
+      <Show when={expanded()}>
+        <div class="np-sheet-backdrop" onClick={() => setExpanded(false)}>
+          <div class="np-sheet" onClick={(e) => e.stopPropagation()}>
+            <div class="np-sheet-head">
+              <button
+                type="button"
+                class="np-sheet-dismiss"
+                onClick={() => setExpanded(false)}
+              >
+                Done
+              </button>
+              <button
+                type="button"
+                class="np-sheet-show-link"
+                onClick={() => {
+                  setExpanded(false);
+                  props.onOpenShow(props.state.show.feedUrl);
+                }}
+              >
+                Open Show
+              </button>
+            </div>
+
+            <div class="np-sheet-art">
+              <Artwork
+                src={props.state.episode.artworkUrl ?? props.state.show.artworkUrl}
+                alt={props.state.show.title}
+                eager
+              />
+            </div>
+
+            <div class="np-sheet-copy">
+              <div class="np-sheet-title">{props.state.episode.title}</div>
+              <div class="np-sheet-sub">{props.state.show.title}</div>
+            </div>
+
+            <div class="np-sheet-scrub">
+              <div
+                ref={sheetSeekEl}
+                class="np-seek-hit is-sheet"
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+              >
+                <div class="np-seek-rail">
+                  <div class="np-seek-fill" style={{ width: `${progressPct()}%` }} />
+                  <div class="np-seek-thumb" style={{ left: `${progressPct()}%` }} />
+                </div>
+              </div>
+              <div class="np-sheet-times tabular-nums">
+                <span>{formatTimecode(displayPos())}</span>
+                <span>{duration() > 0 ? formatTimecode(duration()) : "--:--"}</span>
+              </div>
+            </div>
+
+            <div class="np-sheet-transport">
+              <button
+                type="button"
+                class="icon-btn np-skip-btn tabular-nums"
+                onClick={props.onSkipBack}
+              >
+                <SkipBackIcon size={22} />
+                <span class="np-skip-num">{props.skipBackSeconds}</span>
+              </button>
+              <button
+                type="button"
+                class="np-play-btn is-large"
+                onClick={props.onTogglePause}
+              >
+                {props.state.paused ? <PlayIcon size={26} /> : <PauseIcon size={26} />}
+              </button>
+              <button
+                type="button"
+                class="icon-btn np-skip-btn tabular-nums"
+                onClick={props.onSkipForward}
+              >
+                <SkipForwardIcon size={22} />
+                <span class="np-skip-num">{props.skipForwardSeconds}</span>
+              </button>
+            </div>
+
+            <div class="np-sheet-tools">
+              <button
+                type="button"
+                class="pill-btn tabular-nums"
+                onClick={() => {
+                  const idx = SPEED_OPTIONS.findIndex((s) => Math.abs(s - props.state.speed) < 0.01);
+                  const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+                  props.onSetSpeed(next);
+                }}
+              >
+                {formatSpeed(props.state.speed)}
+              </button>
+              <button
+                type="button"
+                class="pill-btn"
+                onClick={() =>
+                  props.onSetSleepTimer(props.state.sleepTimer.kind === "off" ? 30 : "off")
+                }
+              >
+                <MoonIcon size={14} />
+                <span>{sleepLabel() || "Sleep"}</span>
+              </button>
+              <Show when={props.hasNextInQueue}>
+                <button type="button" class="pill-btn" onClick={props.onPlayNext}>
+                  <NextTrackIcon size={14} />
+                  <span>Next</span>
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="pill-btn"
+                onClick={() => {
+                  setExpanded(false);
+                  props.onStop();
+                }}
+              >
+                <CloseIcon size={14} />
+                <span>Stop</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Show>
     </div>
   );
 }

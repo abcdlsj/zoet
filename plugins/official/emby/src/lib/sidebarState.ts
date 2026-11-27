@@ -4,6 +4,7 @@ import {
   isSidebarToggleShortcut,
   resolveSidebarMode,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
+  SIDEBAR_COMPACT_QUERY,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_NARROW_QUERY,
   SIDEBAR_WIDTH_STORAGE_KEY,
@@ -13,6 +14,8 @@ import { createMemo, createSignal, onCleanup } from "solid-js";
 
 export interface SidebarState {
   mode: () => SidebarMode;
+  /** True on phone-sized viewports where the rail hides and a mobile bar/drawer is used. */
+  compact: () => boolean;
   /** Expanded sidebar width in CSS pixels (preserved across collapse/expand and launches). */
   width: () => number;
   /** True while the user is actively dragging the sidebar resize handle. */
@@ -40,7 +43,12 @@ export function createSidebarState(host: HostBridge): SidebarState {
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia(SIDEBAR_NARROW_QUERY)
       : null;
+  const compactMedia =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(SIDEBAR_COMPACT_QUERY)
+      : null;
   const [narrow, setNarrow] = createSignal(media?.matches ?? false);
+  const [compact, setCompact] = createSignal(compactMedia?.matches ?? false);
   const [collapsed, setCollapsed] = createSignal(false);
   const [overlayOpen, setOverlayOpen] = createSignal(false);
   const [width, setWidthSignal] = createSignal(SIDEBAR_DEFAULT_WIDTH);
@@ -50,7 +58,12 @@ export function createSidebarState(host: HostBridge): SidebarState {
     setNarrow(e.matches);
     setOverlayOpen(false);
   };
+  const onCompactChange = (e: MediaQueryListEvent) => {
+    setCompact(e.matches);
+    setOverlayOpen(false);
+  };
   media?.addEventListener("change", onMediaChange);
+  compactMedia?.addEventListener("change", onCompactChange);
 
   void host.storage
     .get<boolean>(SIDEBAR_COLLAPSED_STORAGE_KEY)
@@ -69,7 +82,12 @@ export function createSidebarState(host: HostBridge): SidebarState {
     .catch(() => {});
 
   const mode = createMemo(() =>
-    resolveSidebarMode({ narrow: narrow(), collapsed: collapsed(), overlayOpen: overlayOpen() }),
+    resolveSidebarMode({
+      narrow: narrow(),
+      compact: compact(),
+      collapsed: collapsed(),
+      overlayOpen: overlayOpen(),
+    }),
   );
 
   const setPersistedCollapsed = (value: boolean) => {
@@ -90,12 +108,12 @@ export function createSidebarState(host: HostBridge): SidebarState {
   };
 
   const toggle = () => {
-    if (narrow()) setOverlayOpen((open) => !open);
+    if (narrow() || compact()) setOverlayOpen((open) => !open);
     else setPersistedCollapsed(!collapsed());
   };
 
   const reveal = () => {
-    if (narrow()) setOverlayOpen(true);
+    if (narrow() || compact()) setOverlayOpen(true);
     else if (collapsed()) setPersistedCollapsed(false);
   };
 
@@ -114,11 +132,13 @@ export function createSidebarState(host: HostBridge): SidebarState {
 
   onCleanup(() => {
     media?.removeEventListener("change", onMediaChange);
+    compactMedia?.removeEventListener("change", onCompactChange);
     window.removeEventListener("keydown", onKeyDown, true);
   });
 
   return {
     mode,
+    compact,
     width,
     resizing,
     toggle,

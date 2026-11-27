@@ -1,9 +1,10 @@
-import { createZoetHost } from "@zoet/plugin-sdk";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
 import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
-import { ChevronLeftIcon } from "./components/Icons.tsx";
+import { ChevronLeftIcon, SidebarIcon } from "./components/Icons.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
+import { formatEpisodeCode } from "./lib/format.ts";
 import { ProxiedImageCache, shouldProxyImages } from "./lib/imageLoader.ts";
 import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
@@ -302,7 +303,21 @@ export function App() {
           .catch(() => [item]);
       }
       const prefs = preferences();
-      const useTranscode = options?.transcode ?? prefs.playMethod === "transcode";
+      const isIosHost =
+        typeof document !== "undefined" &&
+        getComputedStyle(document.documentElement).getPropertyValue("--zoet-platform").trim() ===
+          "ios";
+      const chosenSource =
+        (options?.mediaSourceId
+          ? item.mediaSources.find((s) => s.id === options.mediaSourceId)
+          : undefined) ?? item.mediaSources[0];
+      const container = (chosenSource?.container ?? "").toLowerCase();
+      const iosNeedsHls =
+        isIosHost &&
+        container.length > 0 &&
+        !["mp4", "m4v", "mov", "hls", "m3u8"].includes(container);
+      const useTranscode =
+        options?.transcode ?? (prefs.playMethod === "transcode" || iosNeedsHls);
       await playback.playItem(item, effectivePlaylist ?? [item], {
         resume: options?.resume ?? item.resumeSeconds > 0,
         mediaSourceId: options?.mediaSourceId,
@@ -361,12 +376,96 @@ export function App() {
     setPreferences(next);
   };
 
+  // Publish surfaced home content (Continue Watching / Next Up / Latest) to Zoet's Hub.
+  createEffect(() => {
+    const active = session();
+    const data = homeData();
+    if (!active) {
+      void host.hub
+        .publishSummary({
+          statusText: "Sign in to connect",
+          items: [],
+          updatedAt: Date.now(),
+        })
+        .catch(() => {});
+      return;
+    }
+    if (!data) return;
+
+    const resumeAndNext = [...data.resume, ...data.nextUp].slice(0, 8);
+    const useResumeRow = resumeAndNext.length > 0;
+    const sourceItems = useResumeRow
+      ? resumeAndNext
+      : (data.latestRows[0]?.items ?? []).slice(0, 8);
+    const sectionTitle = useResumeRow
+      ? data.resume.length > 0
+        ? "Continue Watching"
+        : "Next Up"
+      : data.latestRows[0]?.library.name
+        ? `Latest in ${data.latestRows[0].library.name}`
+        : "Library";
+
+    const items: HubPreviewItem[] = sourceItems.map((item) => {
+      const progress =
+        item.durationSeconds > 0 && item.resumeSeconds > 0
+          ? Math.min(0.99, Math.max(0.01, item.resumeSeconds / item.durationSeconds))
+          : undefined;
+      const epCode = item.seriesName ? formatEpisodeCode(item, false) : undefined;
+      return {
+        id: item.id,
+        title: item.seriesName ?? item.name,
+        subtitle: item.seriesName
+          ? item.name
+          : item.productionYear
+            ? String(item.productionYear)
+            : undefined,
+        artworkUrl: useResumeRow
+          ? (item.landscape?.url ?? item.poster?.url)
+          : (item.poster?.url ?? item.landscape?.url),
+        aspect: useResumeRow ? "landscape" : "poster",
+        progress,
+        badge: epCode,
+        actionKind: useResumeRow ? "play" : "open",
+      };
+    });
+
+    void host.hub
+      .publishSummary({
+        statusText: active.profile.name,
+        sectionTitle,
+        items,
+        updatedAt: Date.now(),
+      })
+      .catch(() => {});
+  });
+
   onMount(() => {
     // Initialize derived theme state from initial media query until host pushes theme:update.
     applyDerivedThemeState({});
 
     const unsubTheme = host.onThemeChange((vars) => {
       applyDerivedThemeState(vars);
+    });
+
+    const unsubHubOpen = host.hub.onOpen(({ itemId, actionKind }) => {
+      const data = homeData();
+      const allKnown = data
+        ? [
+            ...data.resume,
+            ...data.nextUp,
+            ...data.latestRows.flatMap((row) => row.items),
+          ]
+        : [];
+      const found = allKnown.find((i) => i.id === itemId);
+      if (actionKind === "play" && found && (found.type === "Movie" || found.type === "Episode")) {
+        void handlePlayItem(found);
+        return;
+      }
+      if (found) {
+        handleOpenItem(found);
+      } else if (itemId) {
+        pushRoute({ kind: "detail", itemId });
+      }
     });
 
     playback.attach({
@@ -415,6 +514,7 @@ export function App() {
     onCleanup(() => {
       window.removeEventListener("keydown", onKeyDown);
       unsubTheme();
+      unsubHubOpen();
       playback.detach();
       imageCache.clear();
       if (toastTimer) clearTimeout(toastTimer);
@@ -452,6 +552,7 @@ export function App() {
             class="zs-layout"
             classList={{ "is-resizing": sidebar.resizing() }}
             data-sidebar-mode={sidebar.mode()}
+            data-compact={sidebar.compact() ? "true" : undefined}
             style={{ "--zs-sidebar-width": `${sidebar.width()}px` }}
           >
             <Sidebar
@@ -486,18 +587,83 @@ export function App() {
             </Show>
 
             <div class="zs-main">
-              <Show when={canGoBack()}>
-                <div class="zs-main-bar">
-                  <button
-                    type="button"
-                    class="zs-back-btn"
-                    title="Back (Esc)"
-                    aria-label={`Back to ${backLabel()}`}
-                    onClick={goBack}
+              <Show
+                when={sidebar.compact()}
+                fallback={
+                  <Show when={canGoBack()}>
+                    <div class="zs-main-bar">
+                      <button
+                        type="button"
+                        class="zs-back-btn"
+                        title="Back (Esc)"
+                        aria-label={`Back to ${backLabel()}`}
+                        onClick={goBack}
+                      >
+                        <ChevronLeftIcon size={16} />
+                        <span class="zs-back-label">{backLabel()}</span>
+                      </button>
+                    </div>
+                  </Show>
+                }
+              >
+                <div class="zs-main-bar emby-mobile-bar">
+                  <Show
+                    when={canGoBack()}
+                    fallback={
+                      <button
+                        type="button"
+                        class="zs-icon-btn"
+                        aria-label="Open Emby menu"
+                        onClick={sidebar.toggle}
+                      >
+                        <SidebarIcon size={18} />
+                      </button>
+                    }
                   >
-                    <ChevronLeftIcon size={16} />
-                    <span class="zs-back-label">{backLabel()}</span>
-                  </button>
+                    <button
+                      type="button"
+                      class="zs-back-btn"
+                      aria-label={`Back to ${backLabel()}`}
+                      onClick={goBack}
+                    >
+                      <ChevronLeftIcon size={18} />
+                      <span class="zs-back-label">{backLabel()}</span>
+                    </button>
+                  </Show>
+
+                  <Show when={!canGoBack()}>
+                    <div class="emby-mobile-seg" role="tablist">
+                      <button
+                        type="button"
+                        role="tab"
+                        class="emby-mobile-seg-btn"
+                        classList={{ "is-selected": section().kind === "home" }}
+                        onClick={resetToHome}
+                      >
+                        Home
+                      </button>
+                      <Show when={libraries().length > 0}>
+                        <button
+                          type="button"
+                          role="tab"
+                          class="emby-mobile-seg-btn"
+                          classList={{ "is-selected": section().kind === "library" }}
+                          onClick={selectMedia}
+                        >
+                          Media
+                        </button>
+                      </Show>
+                      <button
+                        type="button"
+                        role="tab"
+                        class="emby-mobile-seg-btn"
+                        classList={{ "is-selected": section().kind === "favorites" }}
+                        onClick={() => selectSection({ kind: "favorites" })}
+                      >
+                        Favorites
+                      </button>
+                    </div>
+                  </Show>
                 </div>
               </Show>
               <main ref={scrollEl} class="emby-scroll">

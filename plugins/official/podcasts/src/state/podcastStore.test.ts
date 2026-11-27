@@ -100,6 +100,10 @@ function createFakeHost(
       delete: async () => {},
     },
     onThemeChange: () => () => {},
+    hub: {
+      publishSummary: async () => {},
+      onOpen: () => () => {},
+    },
     dispose: () => {},
   };
 
