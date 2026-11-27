@@ -61,7 +61,7 @@ function buildShortcutGroups(isMac: boolean): ShortcutDocGroup[] {
         { action: "Open Local Video", keys: `${mod}O` },
         { action: "Open Stream URL", keys: `${mod}U` },
         { action: "Settings", keys: `${mod},` },
-        { action: "Always on Top", keys: `${mod}${shift}P` },
+        { action: "Float on Top", keys: `${mod}${shift}P` },
       ],
     },
     {
@@ -89,9 +89,9 @@ function buildShortcutGroups(isMac: boolean): ShortcutDocGroup[] {
         { action: "Subtitle Timing (±0.1s)", keys: "Z / X" },
         { action: "Window Size (50% / 100% / 200%)", keys: `${mod}1 / 2 / 3` },
         { action: "Fullscreen", keys: isMac ? "F" : "F / F11" },
-        { action: "Screenshot", keys: "S" },
+        { action: "Take Screenshot", keys: "S" },
         { action: "Stats for Nerds", keys: "I" },
-        { action: "Mini-Player / Close Overlay", keys: "Esc" },
+        { action: "Minimize to Mini-Player / Close Overlay", keys: "Esc" },
       ],
     },
   ];
@@ -105,10 +105,14 @@ export function SettingsWindow() {
   const [os, setOs] = createSignal("macos");
   const [tab, setTab] = createSignal<SettingsTab>("general");
   const [settings, setSettings] = createSignal<AppSettings>(loadAppSettings());
+  const [armedClearHistory, setArmedClearHistory] = createSignal(false);
   const [clearedNotice, setClearedNotice] = createSignal(false);
   const [armedReset, setArmedReset] = createSignal(false);
+  const [resetNotice, setResetNotice] = createSignal(false);
+  let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
+  let resetNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   createEffect(() => {
     applyWindowOpacity(settings().windowOpacity);
@@ -128,11 +132,18 @@ export function SettingsWindow() {
   }
 
   function handleClearHistory() {
-    clearRecentMedia();
-    void ipc.broadcastSettings({ ...settings() });
-    setClearedNotice(true);
-    if (clearedTimer) clearTimeout(clearedTimer);
-    clearedTimer = setTimeout(() => setClearedNotice(false), 1800);
+    if (clearArmTimer) clearTimeout(clearArmTimer);
+    if (armedClearHistory()) {
+      setArmedClearHistory(false);
+      clearRecentMedia();
+      void ipc.broadcastSettings({ ...settings() });
+      setClearedNotice(true);
+      if (clearedTimer) clearTimeout(clearedTimer);
+      clearedTimer = setTimeout(() => setClearedNotice(false), 1800);
+      return;
+    }
+    setArmedClearHistory(true);
+    clearArmTimer = setTimeout(() => setArmedClearHistory(false), 3000);
   }
 
   function handleResetDefaults() {
@@ -140,6 +151,9 @@ export function SettingsWindow() {
     if (armedReset()) {
       setArmedReset(false);
       applyUpdate(DEFAULT_APP_SETTINGS);
+      setResetNotice(true);
+      if (resetNoticeTimer) clearTimeout(resetNoticeTimer);
+      resetNoticeTimer = setTimeout(() => setResetNotice(false), 1800);
       return;
     }
     setArmedReset(true);
@@ -164,7 +178,18 @@ export function SettingsWindow() {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w")) {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key === "1") {
+        e.preventDefault();
+        setTab("general");
+        return;
+      }
+      if (mod && e.key === "2") {
+        e.preventDefault();
+        setTab("shortcuts");
+        return;
+      }
+      if (e.key === "Escape" || (mod && e.key.toLowerCase() === "w")) {
         e.preventDefault();
         void ipc.closeWindow();
       }
@@ -186,12 +211,15 @@ export function SettingsWindow() {
       unlisten?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
+      if (clearArmTimer) clearTimeout(clearArmTimer);
       if (clearedTimer) clearTimeout(clearedTimer);
       if (resetTimer) clearTimeout(resetTimer);
+      if (resetNoticeTimer) clearTimeout(resetNoticeTimer);
     });
   });
 
   const isMac = () => os() === "macos";
+  const modKey = () => (isMac() ? "⌘" : "Ctrl+");
   const opacityPct = () =>
     ((settings().windowOpacity - MIN_WINDOW_OPACITY) /
       (MAX_WINDOW_OPACITY - MIN_WINDOW_OPACITY)) *
@@ -215,6 +243,7 @@ export function SettingsWindow() {
             aria-selected={tab() === "general"}
             class="segmented-item"
             classList={{ "is-active": tab() === "general" }}
+            title={`General (${modKey()}1)`}
             onClick={() => setTab("general")}
           >
             General
@@ -225,6 +254,7 @@ export function SettingsWindow() {
             aria-selected={tab() === "shortcuts"}
             class="segmented-item"
             classList={{ "is-active": tab() === "shortcuts" }}
+            title={`Shortcuts (${modKey()}2)`}
             onClick={() => setTab("shortcuts")}
           >
             Shortcuts
@@ -265,6 +295,11 @@ export function SettingsWindow() {
                   </section>
                 )}
               </For>
+              <footer class="settings-footer">
+                <span class="settings-footer-note">
+                  Tip: Press {modKey()}K anywhere to search and run any command.
+                </span>
+              </footer>
             </div>
           }
         >
@@ -323,7 +358,9 @@ export function SettingsWindow() {
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">Auto-Hide Controls</span>
-                  <span class="settings-item-desc">Hide the player HUD and cursor while playback is idle.</span>
+                  <span class="settings-item-desc">
+                    Hide controls and cursor after inactivity during playback.
+                  </span>
                 </div>
                 <div class="segmented tabular-nums" role="radiogroup" aria-label="Auto-hide controls">
                   <For each={HUD_AUTO_HIDE_OPTIONS}>
@@ -351,7 +388,9 @@ export function SettingsWindow() {
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">Seek Step</span>
-                  <span class="settings-item-desc">Jump interval for Left/Right keys and skip buttons.</span>
+                  <span class="settings-item-desc">
+                    Skip duration for ← / → keys and seek buttons.
+                  </span>
                 </div>
                 <div class="segmented tabular-nums" role="radiogroup" aria-label="Seek step">
                   <For each={SEEK_STEP_OPTIONS}>
@@ -374,7 +413,9 @@ export function SettingsWindow() {
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">Default Speed</span>
-                  <span class="settings-item-desc">Starting playback rate when opening a local video.</span>
+                  <span class="settings-item-desc">
+                    Initial playback speed when opening a local video.
+                  </span>
                 </div>
                 <div class="segmented tabular-nums" role="radiogroup" aria-label="Default speed">
                   <For each={DEFAULT_SPEED_OPTIONS}>
@@ -397,7 +438,9 @@ export function SettingsWindow() {
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">Hold → Fast-Forward</span>
-                  <span class="settings-item-desc">Temporary speed while holding the Right Arrow key.</span>
+                  <span class="settings-item-desc">
+                    Temporary speed while holding → during playback.
+                  </span>
                 </div>
                 <div class="segmented tabular-nums" role="radiogroup" aria-label="Fast-forward hold speed">
                   <For each={TEMP_SPEED_OPTIONS}>
@@ -426,9 +469,14 @@ export function SettingsWindow() {
                   <button
                     type="button"
                     class="ghost-btn"
+                    classList={{ "is-danger": armedClearHistory() }}
                     onClick={handleClearHistory}
                   >
-                    {clearedNotice() ? "Cleared" : "Clear History"}
+                    {clearedNotice()
+                      ? "Cleared"
+                      : armedClearHistory()
+                        ? "Click again to clear"
+                        : "Clear History"}
                   </button>
                   <button
                     type="button"
@@ -452,7 +500,9 @@ export function SettingsWindow() {
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">Default Super-Resolution</span>
-                  <span class="settings-item-desc">Applied automatically when opening a video.</span>
+                  <span class="settings-item-desc">
+                    Shader preset applied automatically when playback starts.
+                  </span>
                 </div>
                 <div class="segmented" role="radiogroup" aria-label="Default super-resolution">
                   <For each={DEFAULT_UPSCALE_OPTIONS}>
@@ -493,14 +543,20 @@ export function SettingsWindow() {
           </section>
 
           <footer class="settings-footer">
-            <span class="settings-footer-note">Changes apply immediately across Zoet.</span>
+            <span class="settings-footer-note">
+              {resetNotice() ? "All settings restored to defaults." : "Changes apply immediately across Zoet."}
+            </span>
             <button
               type="button"
               class="ghost-btn"
               classList={{ "is-danger": armedReset() }}
               onClick={handleResetDefaults}
             >
-              {armedReset() ? "Click again to reset" : "Reset Defaults"}
+              {resetNotice()
+                ? "Defaults Restored"
+                : armedReset()
+                  ? "Click again to reset"
+                  : "Reset Defaults"}
             </button>
           </footer>
         </Show>

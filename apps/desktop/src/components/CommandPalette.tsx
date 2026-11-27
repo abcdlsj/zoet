@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { filterCommands, type CommandItem } from "../lib/commandPalette";
-import { CheckIcon, SearchIcon } from "./Icons";
+import { CheckIcon, CloseIcon, SearchIcon } from "./Icons";
 
 interface CommandPaletteProps {
   commands: CommandItem[];
@@ -112,14 +112,28 @@ export function CommandPalette(props: CommandPaletteProps) {
             value={query()}
             placeholder={
               props.inPlayMode
-                ? "Type a command, track, or shader (e.g. artcnn, delay, stats)…"
-                : "Jump to plugin, recent video, or command…"
+                ? "Search commands, tracks, or shaders…"
+                : "Search plugins, recent videos, or commands…"
             }
             aria-label="Search commands"
             spellcheck={false}
             autocomplete="off"
             onInput={(e) => setQuery(e.currentTarget.value)}
           />
+          <Show when={query().length > 0}>
+            <button
+              type="button"
+              class="command-palette-clear"
+              title="Clear search"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                inputEl?.focus();
+              }}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </Show>
           <kbd class="command-palette-esc">Esc</kbd>
         </div>
 

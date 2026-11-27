@@ -29,7 +29,7 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
     e.preventDefault();
     const normalized = normalizeStreamUrl(value());
     if (!normalized) {
-      setError("Enter a valid http://, https://, rtsp://, or rtmp:// stream URL.");
+      setError("Enter a valid http://, https://, rtsp://, or rtmp:// URL.");
       return;
     }
     props.onClose();
@@ -53,7 +53,7 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
         data-glass-id={props.inPlayMode ? "url-modal" : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Open stream URL"
+        aria-label="Open Stream URL"
         onMouseEnter={() => props.onHoverChange?.(true)}
         onMouseLeave={() => props.onHoverChange?.(false)}
         onSubmit={handleSubmit}
@@ -69,6 +69,9 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
           <LinkIcon size={15} />
           <span class="url-modal-title">Open Stream URL</span>
         </div>
+        <p class="url-modal-hint">
+          Paste a direct video link, HLS playlist (.m3u8), or RTSP stream.
+        </p>
         <input
           ref={inputEl}
           type="url"

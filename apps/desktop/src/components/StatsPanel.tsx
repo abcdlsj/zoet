@@ -143,19 +143,19 @@ export function StatsPanel(props: StatsPanelProps) {
   return (
     <section
       class="stats-panel tabular-nums"
-      aria-label="Stats for nerds"
+      aria-label="Stats for Nerds"
       onMouseEnter={() => props.onHoverChange(true)}
       onMouseLeave={() => props.onHoverChange(false)}
       onDblClick={(e) => e.stopPropagation()}
     >
       <header class="stats-header">
-        <span class="stats-title">Stats for nerds</span>
+        <span class="stats-title">Stats for Nerds</span>
         <div class="stats-actions">
           <button
             type="button"
             class="stats-btn"
-            title="Copy to clipboard"
-            aria-label="Copy stats to clipboard"
+            title={copied() ? "Copied to clipboard" : "Copy stats to clipboard"}
+            aria-label={copied() ? "Copied stats to clipboard" : "Copy stats to clipboard"}
             onClick={() => void copy()}
           >
             <Show when={copied()} fallback={<CopyIcon size={13} />}>
@@ -165,7 +165,7 @@ export function StatsPanel(props: StatsPanelProps) {
           <button
             type="button"
             class="stats-btn"
-            title="Close (I)"
+            title="Close Stats (I)"
             aria-label="Close stats"
             onClick={() => props.onClose()}
           >

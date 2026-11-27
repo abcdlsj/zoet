@@ -55,6 +55,7 @@ interface BrowseViewProps {
   miniActive: boolean;
   miniRect: ViewportRect;
   miniTitle: string;
+  toastMessage?: string | null;
   snapshot: PlaybackSnapshot;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
@@ -205,6 +206,10 @@ export function BrowseView(props: BrowseViewProps) {
       : props.plugins.find((p) => p.id === props.activeTab && p.enabled);
   const enabledPlugins = () => props.plugins.filter((p) => p.enabled);
   const modKey = () => (props.os === "macos" ? "⌘" : "Ctrl+");
+  const pluginsTooltip = () => {
+    const count = enabledPlugins().length;
+    return count > 0 ? `Plugins (${count} enabled)` : "Plugins";
+  };
 
   const miniProgressPct = () => {
     const dur = props.snapshot.duration;
@@ -244,7 +249,7 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="strip-back-btn"
-            title={openedPlugin() ? "Back to Plugins" : "Back to Zoet"}
+            title={openedPlugin() ? "Back to Plugins" : "Back to Home"}
             onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
           >
             <BackIcon size={15} />
@@ -266,8 +271,8 @@ export function BrowseView(props: BrowseViewProps) {
             <button
               type="button"
               class="icon-btn browse-settings-btn"
-              title="Plugins"
-              aria-label="Plugins"
+              title={pluginsTooltip()}
+              aria-label={pluginsTooltip()}
               onClick={() => props.onSelectTab(PLUGINS_TAB)}
             >
               <PluginsIcon size={16} />
@@ -328,9 +333,9 @@ export function BrowseView(props: BrowseViewProps) {
           >
             <section class="welcome-card">
               <div class="welcome-copy">
-                <h1 class="welcome-title">Drop a video to play</h1>
+                <h1 class="welcome-title">Open or drop a video</h1>
                 <p class="welcome-subtitle">
-                  Drag any local file into this window, or paste a direct stream link.
+                  Drop a local video anywhere in this window, or open a stream URL.
                 </p>
               </div>
               <div class="welcome-actions">
@@ -343,7 +348,12 @@ export function BrowseView(props: BrowseViewProps) {
                   <LinkIcon size={14} />
                   <span>Stream URL</span>
                 </button>
-                <button type="button" class="primary-btn" onClick={props.onOpenDialog}>
+                <button
+                  type="button"
+                  class="primary-btn"
+                  title={`Open Local Video (${modKey()}O)`}
+                  onClick={props.onOpenDialog}
+                >
                   <FolderOpenIcon size={16} />
                   <span>Open Video</span>
                   <kbd class="kbd-hint">{modKey()}O</kbd>
@@ -381,9 +391,14 @@ export function BrowseView(props: BrowseViewProps) {
                     type="button"
                     class="recent-clear-btn"
                     classList={{ "is-danger": armedClearRecent() }}
+                    title={
+                      armedClearRecent()
+                        ? "Click again to clear all recently played items"
+                        : "Clear all recently played items"
+                    }
                     onClick={handleClearAllRecent}
                   >
-                    {armedClearRecent() ? "Click again to clear" : "Clear all"}
+                    {armedClearRecent() ? "Click again to clear" : "Clear All"}
                   </button>
                 </div>
                 <div class="recent-grid">
@@ -596,7 +611,7 @@ export function BrowseView(props: BrowseViewProps) {
             width: `${props.miniRect.width}px`,
             height: `${props.miniRect.height}px`,
           }}
-          title="Drag to snap to any corner · Double-click to expand"
+          title="Drag to move · Double-click to expand"
           onPointerDown={handleMiniPointerDown}
           onDblClick={(e) => {
             if ((e.target as HTMLElement).closest("button")) return;
@@ -611,8 +626,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title="Mute / Unmute"
-                aria-label="Toggle mute"
+                title={props.snapshot.muted ? "Unmute" : "Mute"}
+                aria-label={props.snapshot.muted ? "Unmute" : "Mute"}
                 onClick={props.onToggleMiniMute}
               >
                 <VolumeIcon
@@ -624,8 +639,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title="Play / Pause"
-                aria-label="Toggle pause"
+                title={props.snapshot.paused ? "Play" : "Pause"}
+                aria-label={props.snapshot.paused ? "Play" : "Pause"}
                 onClick={props.onToggleMiniPause}
               >
                 {props.snapshot.paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
@@ -633,8 +648,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title="Return to Full Window"
-                aria-label="Expand mini-player"
+                title="Expand to Full Window"
+                aria-label="Expand to full window"
                 onClick={props.onExpandMini}
               >
                 <ExpandIcon size={15} />
@@ -643,7 +658,7 @@ export function BrowseView(props: BrowseViewProps) {
                 type="button"
                 class="icon-btn"
                 title="Stop & Close"
-                aria-label="Close mini-player"
+                aria-label="Stop and close mini-player"
                 onClick={props.onCloseMini}
               >
                 <CloseIcon size={15} />
@@ -653,6 +668,18 @@ export function BrowseView(props: BrowseViewProps) {
           <div class="mini-player-progress-rail" aria-hidden="true">
             <div class="mini-player-progress-fill" style={{ width: `${miniProgressPct()}%` }} />
           </div>
+        </div>
+      </Show>
+
+      <Show when={props.dragOver && !props.hidden}>
+        <div class="browse-drop-overlay" aria-hidden="true">
+          <div class="browse-drop-pill">Drop video to play</div>
+        </div>
+      </Show>
+
+      <Show when={props.toastMessage && !props.hidden}>
+        <div class="browse-toast" role="status" aria-live="polite">
+          {props.toastMessage}
         </div>
       </Show>
     </div>

@@ -179,6 +179,7 @@ export function App() {
   const [contextMenu, setContextMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = createSignal(false);
   const [urlModalOpen, setUrlModalOpen] = createSignal(false);
+  const [browseToast, setBrowseToast] = createSignal<string | null>(null);
   const [miniCorner, setMiniCorner] = createSignal<MiniPlayerCorner>(loadMiniPlayerCorner());
   const [miniDragRect, setMiniDragRect] = createSignal<ViewportRect | null>(null);
   const [aspectOverride, setAspectOverride] = createSignal<string | null>(null);
@@ -194,6 +195,7 @@ export function App() {
   // Subtitle files dropped alongside a video file, attached once `fileLoaded` arrives.
   let pendingDropSubtitles: string[] = [];
   let miniSyncRaf: number | undefined;
+  let browseToastTimer: ReturnType<typeof setTimeout> | undefined;
 
   // HUD & cursor auto-hide state machine.
   const [hudMachine, setHudMachine] = createSignal(createHudMachine(false));
@@ -383,6 +385,18 @@ export function App() {
     const { width, height } = windowSize();
     return computeMiniPlayerRectForCorner(width, height, snapshot().dimensions, miniCorner());
   });
+
+  const activePluginName = createMemo(() => {
+    const sess = activeSession();
+    if (!sess) return undefined;
+    return plugins().find((p) => p.id === sess.pluginId)?.name;
+  });
+
+  function showBrowseToast(message: string) {
+    if (browseToastTimer) clearTimeout(browseToastTimer);
+    setBrowseToast(message);
+    browseToastTimer = setTimeout(() => setBrowseToast(null), 2000);
+  }
 
   function showOsd(label: string, detail?: string, persistent = false, meter?: OsdMeter) {
     if (osdTimer) clearTimeout(osdTimer);
@@ -664,6 +678,7 @@ export function App() {
   function handleClearRecent() {
     clearRecentMedia();
     setRecentItems([]);
+    showBrowseToast("Cleared recent history");
   }
 
   function handleSelectTab(tabId: string) {
@@ -771,6 +786,7 @@ export function App() {
   async function handleClearPluginData(pluginId: string) {
     setBusyPluginId(pluginId);
     try {
+      const name = plugins().find((p) => p.id === pluginId)?.name ?? pluginId;
       await ipc.clearPluginData(pluginId);
       setHubSummaries((prev) => {
         const next = { ...prev };
@@ -778,8 +794,10 @@ export function App() {
         return next;
       });
       unmountPlugin(pluginId);
+      showBrowseToast(`Cleared ${name} data`);
     } catch (err) {
       console.error("Failed to clear plugin data", err);
+      showBrowseToast("Failed to clear plugin data");
     } finally {
       setBusyPluginId(null);
     }
@@ -1212,9 +1230,17 @@ export function App() {
   async function copyToClipboard(label: string, text: string) {
     try {
       await ipc.copyText(text);
-      showOsd(label, text.length > 48 ? `${text.slice(0, 45)}…` : text);
+      if (mode() === "play") {
+        showOsd(label, text.length > 48 ? `${text.slice(0, 45)}…` : text);
+      } else {
+        showBrowseToast(label);
+      }
     } catch (err) {
-      showOsd("Copy Failed", String(err));
+      if (mode() === "play") {
+        showOsd("Copy Failed", String(err));
+      } else {
+        showBrowseToast("Copy failed");
+      }
     }
   }
 
@@ -1261,7 +1287,9 @@ export function App() {
         },
         {
           id: "cmd:stop",
-          label: "Stop & Return to Library",
+          label: activePluginName()
+            ? `Stop & Return to ${activePluginName()}`
+            : "Stop & Return to Library",
           category: "Playback",
           keywords: ["close", "back", "library", "browse"],
           run: () => stopAndReturnToBrowse(),
@@ -1287,7 +1315,7 @@ export function App() {
         });
       }
 
-      for (const spd of [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]) {
+      for (const spd of [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]) {
         items.push({
           id: `cmd:speed:${spd}`,
           label: `Playback Speed · ${formatSpeed(spd)}`,
@@ -1430,11 +1458,11 @@ export function App() {
         },
         {
           id: "cmd:mini-player",
-          label: "Switch to Mini-Player",
+          label: "Minimize to Mini-Player",
           category: "Window",
           shortcut: "Esc",
           disabled: !hasMedia,
-          keywords: ["pip", "mini", "picture"],
+          keywords: ["pip", "mini", "picture", "minimize"],
           run: () => enterMiniPlayer(),
         },
         {
@@ -2232,6 +2260,7 @@ export function App() {
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
+      if (browseToastTimer) clearTimeout(browseToastTimer);
       if (introDismissTimer) clearTimeout(introDismissTimer);
       if (singleClickTimer) clearTimeout(singleClickTimer);
       if (glassSyncRaf !== undefined) cancelAnimationFrame(glassSyncRaf);
@@ -2274,6 +2303,7 @@ export function App() {
             miniActive={mode() === "miniPlayer"}
             miniRect={miniRect()}
             miniTitle={displayTitle()}
+            toastMessage={browseToast()}
             snapshot={snapshot()}
             onOpenSettings={() => void ipc.openSettingsWindow()}
             onOpenCommandPalette={openCommandPalette}
@@ -2286,7 +2316,7 @@ export function App() {
             onOpenRecent={(item, fromStart) =>
               void openPath(item.path, fromStart ? 0 : item.lastPosition)
             }
-            onCopyRecentPath={(path) => void copyToClipboard("Copied Path", path)}
+            onCopyRecentPath={(path) => void copyToClipboard("Copied file path", path)}
             onRemoveRecent={handleRemoveRecent}
             onClearRecent={handleClearRecent}
             onExpandMini={expandFromMiniPlayer}
@@ -2399,6 +2429,8 @@ export function App() {
             maximized={maximized()}
             title={displayPrimaryTitle()}
             subtitle={displaySubtitle()}
+            backLabel={activePluginName()}
+            loading={!streamReady()}
             visible={hudVisible()}
             pinned={pinned()}
             onBack={() => void stopAndReturnToBrowse()}
@@ -2446,7 +2478,7 @@ export function App() {
                 onMouseEnter={() => applyHudLockPatch({ hoveringChrome: true })}
                 onMouseLeave={() => applyHudLockPatch({ hoveringChrome: false })}
               >
-                <span>GPU overload ({alert().dropRatePercent.toFixed(1)}% drops)</span>
+                <span>High GPU load · {alert().dropRatePercent.toFixed(1)}% dropped</span>
                 <button
                   type="button"
                   class="popover-toggle-pill is-selected"
@@ -2489,6 +2521,7 @@ export function App() {
           </Show>
 
           <FloatingOsc
+            os={os()}
             snapshot={snapshot()}
             upscaleStatus={upscaleStatus()}
             markers={activeMarkers()}
@@ -2597,7 +2630,7 @@ export function App() {
           <Show when={dragOver()}>
             <div class="drop-scrim">
               <div class="drop-pill glass-surface" data-glass-id="drop-pill">
-                Drop video or subtitle
+                Drop video to play, or subtitle to load
               </div>
             </div>
           </Show>
