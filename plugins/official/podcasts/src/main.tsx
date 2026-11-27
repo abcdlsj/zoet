@@ -1,6 +1,7 @@
 import { render } from "solid-js/web";
-import { App } from "./App.tsx";
+import "@zoet/plugin-sdk/sidebar.css";
 import "./styles/podcasts.css";
+import { App } from "./App.tsx";
 
 const root = document.getElementById("app");
 if (root) {

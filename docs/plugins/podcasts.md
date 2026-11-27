@@ -19,12 +19,13 @@
 
 ## 2. 信息架构与核心视图
 
-延续官方 Emby 插件的无嵌套侧栏布局：顶部粘性导航栏 + 主内容滚动区 + 底部常驻 Now Playing 控制栏（有活跃播客会话时显示）。
+与官方 Emby 插件一致的「侧栏 + 主内容列」布局（共用 `@zoet/plugin-sdk/sidebar` 与 `sidebar.css`）：左侧固定侧栏，右侧主内容独立滚动，Now Playing 控制栏固定在主内容列底部（有活跃播客会话时显示）。侧栏可通过按钮或 `Cmd+\` / `Ctrl+\` 折叠为图标栏（状态保存在插件存储中），窗口宽度低于 720 px 时自动折叠，按钮改为以浮层展开；`↑` / `↓` 在条目间移动焦点。
 
 ```text
-TopNav: [ ← Back ]  [ New & Queue ] [ Library ] [ Discover ]    [ Refresh All ] [ OPML ]
+Sidebar: [ Up Next (队列数) ] [ Library ] [ Discover ] | Shows: 已订阅节目（小封面 + 未播数） | [ Refresh All ] [ Import / Export OPML ]
+Main bar (节目页): [ ‹ 返回来源页 ]
 ──────────────────────────────────────────────────────────────────────────────────────────
-  ├── New & Queue : Up Next 播放队列（排序/移除/总时长） + 全站最新单集流（Unplayed / In Progress / All）
+  ├── Up Next     : Up Next 播放队列（排序/移除/总时长） + 全站最新单集流（Unplayed / In Progress / All）
   ├── Library     : 已订阅节目 1:1 方形封面网格（未播计数角标、最后更新日期）
   │      └── Show Detail : 节目头图与简介、刷新/全部标已播/退订、单集筛选与排序、
   │                        展开式 Show Notes（已消毒 HTML）与章节列表（点击直跳时间戳）

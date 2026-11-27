@@ -120,73 +120,33 @@ body,
   background: var(--pod-scrollbar-hover);
 }
 
-/* ---------- Top Bar ---------- */
+/* ---------- Sidebar (layout shared via @zoet/plugin-sdk/sidebar.css) ---------- */
 
-.top-nav {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  height: 52px;
-  padding: 0 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--pod-nav-bg);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-bottom: 1px solid var(--zoet-border);
-  flex-shrink: 0;
+.zs-layout {
+  --zs-overlay-bg: var(--pod-elevated-bg);
+  --zs-shadow: var(--pod-shadow-popover);
 }
 
-.top-nav-left,
-.top-nav-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.pod-art.zs-item-art {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
 }
 
-.nav-pills {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.zs-item-art .pod-art-monogram {
+  font-size: 8px;
+  letter-spacing: 0;
 }
 
-.nav-pill {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--zoet-text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease;
+.zs-item-art .pod-art-fallback svg {
+  width: 12px;
+  height: 12px;
 }
 
-.nav-pill:hover {
-  background: var(--pod-chip-bg);
-  color: var(--zoet-text);
-}
-
-.nav-pill.is-active {
-  background: var(--zoet-accent);
-  color: var(--zoet-accent-fg);
-}
-
-.nav-badge {
-  font-size: 11px;
-  padding: 0 5px;
-  height: 16px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  background: rgba(128, 128, 128, 0.24);
+.zs-layout[data-sidebar-mode="rail"] .pod-art.zs-item-art {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
 }
 
 /* ---------- Buttons & Inputs ---------- */
@@ -959,7 +919,7 @@ body,
 /* ---------- Now Playing Bar ---------- */
 
 .now-playing-bar {
-  position: fixed;
+  position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
@@ -1469,7 +1429,7 @@ body,
 }
 
 .toast-pill {
-  position: fixed;
+  position: absolute;
   left: 50%;
   bottom: 84px;
   transform: translateX(-50%);
