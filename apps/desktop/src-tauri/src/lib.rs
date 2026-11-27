@@ -21,6 +21,8 @@ use crate::compositor::NativeCompositor;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+const PLUGIN_ASSET_CSP: &str = "default-src 'self' plugin: http://plugin.localhost https://plugin.localhost data: blob:; style-src 'self' 'unsafe-inline' plugin: http://plugin.localhost https://plugin.localhost; script-src 'self' 'unsafe-inline' plugin: http://plugin.localhost https://plugin.localhost; img-src 'self' plugin: http://plugin.localhost https://plugin.localhost data: blob: http: https:;";
+
 fn parse_cli_args() -> (Option<String>, Option<UpscalePreset>, bool) {
     let mut startup_file = None;
     let mut startup_upscale = None;
@@ -150,6 +152,57 @@ fn parse_plugin_uri(uri: &tauri::http::Uri) -> Option<(String, String)> {
     }
 }
 
+fn handle_plugin_protocol_request(
+    catalog: Option<&PluginCatalog>,
+    storage: Option<&PluginStorage>,
+    uri: &tauri::http::Uri,
+) -> Response<Vec<u8>> {
+    let Some(catalog) = catalog else {
+        return Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .body(Vec::new())
+            .unwrap();
+    };
+
+    let Some((plugin_id, rel_path)) = parse_plugin_uri(uri) else {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .body(b"Invalid plugin URI".to_vec())
+            .unwrap();
+    };
+
+    if let Some(storage) = storage {
+        if matches!(storage.is_plugin_enabled(&plugin_id), Ok(false)) {
+            warn!(plugin_id = %plugin_id, "plugin:// asset blocked for disabled plugin");
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .body(b"Plugin is disabled".to_vec())
+                .unwrap();
+        }
+    }
+
+    match catalog.read_asset(&plugin_id, &rel_path) {
+        Ok((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            // Sandboxed plugin iframes omit `allow-same-origin`, giving them an opaque "null"
+            // origin. ES module scripts and fonts fetch in CORS mode with `Origin: null`, so
+            // WKWebView/WebView2 reject them without ACAO on static plugin:// assets.
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header("X-Content-Type-Options", "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, PLUGIN_ASSET_CSP)
+            .body(bytes)
+            .unwrap(),
+        Err(err) => {
+            warn!(plugin_id = %plugin_id, path = %rel_path, error = %err, "plugin:// asset rejected");
+            Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(err.to_string().into_bytes())
+                .unwrap()
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -169,52 +222,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("plugin", move |_ctx, request| {
-            let guard = catalog_for_proto.lock().ok();
-            let Some(catalog) = guard.as_ref().and_then(|g| g.as_ref()) else {
-                return Response::builder()
-                    .status(StatusCode::SERVICE_UNAVAILABLE)
-                    .body(Vec::new())
-                    .unwrap();
-            };
-
-            let Some((plugin_id, rel_path)) = parse_plugin_uri(request.uri()) else {
-                return Response::builder()
-                    .status(StatusCode::BAD_REQUEST)
-                    .body(b"Invalid plugin URI".to_vec())
-                    .unwrap();
-            };
-
-            if let Ok(s_guard) = storage_for_proto.lock() {
-                if let Some(storage) = s_guard.as_ref() {
-                    if matches!(storage.is_plugin_enabled(&plugin_id), Ok(false)) {
-                        warn!(plugin_id = %plugin_id, "plugin:// asset blocked for disabled plugin");
-                        return Response::builder()
-                            .status(StatusCode::FORBIDDEN)
-                            .body(b"Plugin is disabled".to_vec())
-                            .unwrap();
-                    }
-                }
-            }
-
-            match catalog.read_asset(&plugin_id, &rel_path) {
-                Ok((bytes, mime)) => Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, mime)
-                    .header("X-Content-Type-Options", "nosniff")
-                    .header(
-                        header::CONTENT_SECURITY_POLICY,
-                        "default-src 'self' plugin: data: blob:; style-src 'self' 'unsafe-inline' plugin:; script-src 'self' 'unsafe-inline' plugin:; img-src 'self' plugin: data: blob: http: https:;",
-                    )
-                    .body(bytes)
-                    .unwrap(),
-                Err(err) => {
-                    warn!(plugin_id = %plugin_id, path = %rel_path, error = %err, "plugin:// asset rejected");
-                    Response::builder()
-                        .status(StatusCode::NOT_FOUND)
-                        .body(err.to_string().into_bytes())
-                        .unwrap()
-                }
-            }
+            let catalog_guard = catalog_for_proto.lock().ok();
+            let storage_guard = storage_for_proto.lock().ok();
+            handle_plugin_protocol_request(
+                catalog_guard.as_ref().and_then(|g| g.as_deref()),
+                storage_guard.as_ref().and_then(|g| g.as_deref()),
+                request.uri(),
+            )
         })
         .setup(move |app| {
             let window = app
@@ -347,4 +361,103 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zoet desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn make_test_catalog_and_storage(tag: &str) -> (PathBuf, PluginCatalog, PluginStorage) {
+        let tmp =
+            std::env::temp_dir().join(format!("zoet-proto-test-{}-{}", std::process::id(), tag));
+        let _ = fs::remove_dir_all(&tmp);
+        let plugin_dir = tmp.join("media.sample");
+        fs::create_dir_all(plugin_dir.join("dist")).unwrap();
+        fs::write(
+            plugin_dir.join("manifest.json"),
+            r#"{
+                "id": "media.sample",
+                "name": "Sample",
+                "version": "0.1.0",
+                "minHostVersion": "0.1.0",
+                "entry": "index.html",
+                "permissions": { "storage": true }
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            plugin_dir.join("index.html"),
+            r#"<!doctype html><script type="module" src="./dist/app.js"></script>"#,
+        )
+        .unwrap();
+        fs::write(plugin_dir.join("dist/app.js"), "export const ok = true;\n").unwrap();
+
+        let catalog = PluginCatalog::load_from_dirs(std::slice::from_ref(&tmp), "0.1.0");
+        let storage = PluginStorage::open(&tmp.join("plugins.db")).unwrap();
+        (tmp, catalog, storage)
+    }
+
+    #[test]
+    fn plugin_protocol_sets_cors_and_security_headers_for_module_assets() {
+        let (tmp, catalog, storage) = make_test_catalog_and_storage("headers");
+
+        for raw_uri in [
+            "plugin://media.sample/dist/app.js",
+            "http://plugin.localhost/media.sample/dist/app.js",
+        ] {
+            let uri: tauri::http::Uri = raw_uri.parse().unwrap();
+            let resp = handle_plugin_protocol_request(Some(&catalog), Some(&storage), &uri);
+            assert_eq!(resp.status(), StatusCode::OK, "uri={raw_uri}");
+            assert_eq!(
+                resp.headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .and_then(|v| v.to_str().ok()),
+                Some("*"),
+                "sandboxed opaque-origin iframes require ACAO to load ES modules"
+            );
+            assert_eq!(
+                resp.headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("application/javascript; charset=utf-8")
+            );
+            assert_eq!(
+                resp.headers()
+                    .get("X-Content-Type-Options")
+                    .and_then(|v| v.to_str().ok()),
+                Some("nosniff")
+            );
+            let csp = resp
+                .headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            assert!(csp.contains("plugin:"));
+            assert!(csp.contains("http://plugin.localhost"));
+            assert_eq!(resp.body(), b"export const ok = true;\n");
+        }
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn plugin_protocol_enforces_disabled_missing_and_uninitialized_states() {
+        let (tmp, catalog, storage) = make_test_catalog_and_storage("states");
+
+        let uri: tauri::http::Uri = "plugin://media.sample/index.html".parse().unwrap();
+        let uninit = handle_plugin_protocol_request(None, None, &uri);
+        assert_eq!(uninit.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        storage.set_plugin_enabled("media.sample", false).unwrap();
+        let blocked = handle_plugin_protocol_request(Some(&catalog), Some(&storage), &uri);
+        assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
+
+        storage.set_plugin_enabled("media.sample", true).unwrap();
+        let missing_uri: tauri::http::Uri = "plugin://media.sample/missing.js".parse().unwrap();
+        let missing = handle_plugin_protocol_request(Some(&catalog), Some(&storage), &missing_uri);
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
