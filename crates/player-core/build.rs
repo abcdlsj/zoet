@@ -7,6 +7,11 @@ fn main() {
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
+    // iOS uses a native AVPlayer backend rather than linking desktop libmpv.
+    if target_os == "ios" {
+        return;
+    }
+
     // Explicit override works on every platform (especially Windows CI/local builds).
     if let Ok(lib_dir) = env::var("MPV_LIB_DIR") {
         let dir = PathBuf::from(&lib_dir);

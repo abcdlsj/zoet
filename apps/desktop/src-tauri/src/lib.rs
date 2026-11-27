@@ -1,6 +1,7 @@
 mod clipboard;
 mod commands;
 mod compositor;
+mod ios_player;
 mod player_menu;
 mod window_geometry;
 
@@ -12,15 +13,17 @@ use tauri::http::{header, Response, StatusCode};
 use tauri::{Emitter, Manager, WindowEvent};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
-use zoet_player_core::{
-    PlayerConfig, PlayerController, PlayerEngine, ThumbnailCache, UpscaleManager, UpscalePreset,
-};
+#[cfg(not(target_os = "ios"))]
+use zoet_player_core::{PlayerConfig, PlayerEngine};
+use zoet_player_core::{PlayerController, ThumbnailCache, UpscaleManager, UpscalePreset};
 use zoet_plugin_runtime::{
     PluginCatalog, PluginHttpProxy, PluginSearchDir, PluginSource, PluginStorage,
 };
 
 use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
+#[cfg(target_os = "ios")]
+use crate::ios_player::IosPlayerEngine;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -75,13 +78,18 @@ fn resolve_plugin_dirs(app: &tauri::App) -> Vec<PluginSearchDir> {
     // Official plugins shipped with the bundle or in the workspace during development.
     let mut found_official = false;
     if let Ok(res_dir) = app.path().resource_dir() {
-        let bundled_official = res_dir.join("plugins").join("official");
-        if bundled_official.is_dir() {
-            dirs.push(PluginSearchDir {
-                path: bundled_official,
-                source: PluginSource::Official,
-            });
-            found_official = true;
+        for bundled_official in [
+            res_dir.join("plugins").join("official"),
+            res_dir.join("assets").join("plugins").join("official"),
+        ] {
+            if bundled_official.is_dir() {
+                dirs.push(PluginSearchDir {
+                    path: bundled_official,
+                    source: PluginSource::Official,
+                });
+                found_official = true;
+                break;
+            }
         }
     }
     if !found_official {
@@ -225,9 +233,12 @@ pub fn run() {
     let catalog_for_proto = Arc::clone(&shared_catalog);
     let storage_for_proto = Arc::clone(&shared_storage);
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .on_menu_event(|app, event| {
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+
+    #[cfg(desktop)]
+    {
+        builder = builder.on_menu_event(|app, event| {
             // Forward Play Mode context-menu selections to the web view, which runs them
             // through the same handlers as keyboard shortcuts.
             if let Some(action) = event
@@ -237,7 +248,10 @@ pub fn run() {
             {
                 let _ = app.emit_to("main", player_menu::MENU_ACTION_EVENT, action.to_string());
             }
-        })
+        });
+    }
+
+    builder
         .register_uri_scheme_protocol("plugin", move |_ctx, request| {
             let catalog_guard = catalog_for_proto.lock().ok();
             let storage_guard = storage_for_proto.lock().ok();
@@ -275,14 +289,33 @@ pub fn run() {
             );
 
             let compositor = Arc::new(NativeCompositor::attach(&window)?);
-            let config = PlayerConfig::new(compositor.wid());
-            let engine: Arc<dyn PlayerController> =
-                Arc::new(PlayerEngine::new(config).map_err(|e| e.to_string())?);
+
+            #[cfg(not(target_os = "ios"))]
+            let engine: Arc<dyn PlayerController> = {
+                let config = PlayerConfig::new(compositor.wid());
+                Arc::new(PlayerEngine::new(config).map_err(|e| e.to_string())?)
+            };
+
+            #[cfg(target_os = "ios")]
+            let engine: Arc<dyn PlayerController> = {
+                let ios_engine = IosPlayerEngine::new();
+                let ios_state = ios_engine.state();
+                let win_for_remote = window.clone();
+                ios_state.set_remote_command_sink(Arc::new(move |cmd| {
+                    let _ = win_for_remote.emit("zoet://ios-remote-command", cmd);
+                }));
+                let win_for_pip = window.clone();
+                ios_state.set_pip_state_sink(Arc::new(move |active| {
+                    let _ = win_for_pip.emit("zoet://ios-pip-changed", active);
+                }));
+                Arc::new(ios_engine)
+            };
+
             let upscale = Arc::new(Mutex::new(UpscaleManager::new(shader_dir)));
 
             info!(
                 wid = compositor.wid(),
-                "initialized Zoet desktop host and libmpv engine"
+                "initialized Zoet host and playback engine"
             );
 
             let core = CommandCore {
@@ -389,6 +422,16 @@ pub fn run() {
             commands::plugin_secret_set,
             commands::plugin_secret_delete,
             commands::plugin_play_media,
+            commands::plugin_hub_set_summary,
+            commands::list_plugin_hub_summaries,
+            commands::ios_start_pip,
+            commands::ios_show_airplay,
+            commands::ios_set_orientation,
+            commands::ios_set_brightness,
+            commands::ios_get_brightness,
+            commands::ios_set_video_gravity,
+            commands::ios_haptic,
+            commands::ios_set_now_playing_meta,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zoet desktop application");

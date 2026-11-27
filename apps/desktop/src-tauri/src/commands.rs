@@ -6,9 +6,9 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{
-    AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(desktop)]
+use tauri::{Theme, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 use zoet_player_core::{
     libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlaybackStats, PlayerController,
@@ -21,7 +21,9 @@ use zoet_plugin_runtime::{
 };
 
 use crate::compositor::{GlassMaterial, HudGlassSurface, NativeCompositor};
-use crate::player_menu::{self, PlayerMenuContext, PlayerMenuUiState};
+#[cfg(desktop)]
+use crate::player_menu;
+use crate::player_menu::{PlayerMenuContext, PlayerMenuUiState};
 use crate::window_geometry;
 
 /// Minimal host-window operations needed by IPC command handlers.
@@ -68,7 +70,14 @@ impl HostWindowBridge for TauriWindowBridge {
     }
 
     fn set_cursor_visible(&self, visible: bool) {
-        let _ = self.window.set_cursor_visible(visible);
+        #[cfg(desktop)]
+        {
+            let _ = self.window.set_cursor_visible(visible);
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = visible;
+        }
     }
 
     fn attach_mpv_window(&self, mpv_window_id: i64) {
@@ -108,6 +117,12 @@ pub struct PluginPlayRequest {
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub title: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub subtitle: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub poster_url: Option<String>,
     pub start_position: Option<f64>,
     #[serde(default)]
     pub speed: Option<f64>,
@@ -182,6 +197,12 @@ impl CommandCore {
         let _ = self.engine.set_tls_verify(!allow_self_signed);
 
         let headers: Vec<(String, String)> = req.headers.into_iter().collect();
+        #[cfg(target_os = "ios")]
+        let now_playing_meta = (
+            req.title.clone().unwrap_or_default(),
+            req.subtitle.clone(),
+            req.poster_url.clone(),
+        );
         if !req.audio_only {
             host.set_viewport(WindowMode::Play, None);
         }
@@ -199,6 +220,15 @@ impl CommandCore {
                 }),
             )
             .map_err(|e| e.to_string())?;
+
+        #[cfg(target_os = "ios")]
+        {
+            crate::ios_player::IosPlayerEngine::set_now_playing_meta(
+                &now_playing_meta.0,
+                now_playing_meta.1.as_deref(),
+                now_playing_meta.2.as_deref(),
+            );
+        }
 
         for sub in &req.external_subtitles {
             if let Ok(sub_url) = Url::parse(&sub.url) {
@@ -299,6 +329,7 @@ impl CommandCore {
             .unwrap_or_default()
     }
 
+    #[cfg_attr(not(desktop), allow(dead_code))]
     pub fn player_menu_context(&self, ui: PlayerMenuUiState) -> PlayerMenuContext {
         PlayerMenuContext {
             snapshot: self.engine.snapshot(),
@@ -776,45 +807,53 @@ pub async fn sync_hud_glass_surfaces(
     Ok(())
 }
 
-/// Opens (or focuses) the dedicated Settings window.
+/// Opens (or focuses) the dedicated Settings window on desktop platforms.
 #[tauri::command]
 pub async fn open_settings_window(app: AppHandle) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window("settings") {
-        let _ = existing.unminimize();
-        let _ = existing.show();
-        let _ = existing.set_focus();
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
         return Ok(());
     }
-
-    let mut builder = WebviewWindowBuilder::new(
-        &app,
-        "settings",
-        WebviewUrl::App("index.html?window=settings".into()),
-    )
-    .title("Settings")
-    .inner_size(580.0, 660.0)
-    .min_inner_size(500.0, 480.0)
-    .resizable(true)
-    .center()
-    .transparent(true);
-
-    #[cfg(target_os = "macos")]
+    #[cfg(desktop)]
     {
-        builder = builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true);
-    }
+        if let Some(existing) = app.get_webview_window("settings") {
+            let _ = existing.unminimize();
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            return Ok(());
+        }
 
-    #[cfg(target_os = "windows")]
-    {
-        // SettingsWindow renders its own frameless header; strip the Win32 bar to avoid double chrome.
-        builder = builder.decorations(false);
-    }
+        let mut builder = WebviewWindowBuilder::new(
+            &app,
+            "settings",
+            WebviewUrl::App("index.html?window=settings".into()),
+        )
+        .title("Settings")
+        .inner_size(580.0, 660.0)
+        .min_inner_size(500.0, 480.0)
+        .resizable(true)
+        .center()
+        .transparent(true);
 
-    let win = builder.build().map_err(|e| e.to_string())?;
-    crate::compositor::apply_native_window_chrome(&win);
-    let _ = win.set_focus();
-    Ok(())
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true);
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            // SettingsWindow renders its own frameless header; strip the Win32 bar to avoid double chrome.
+            builder = builder.decorations(false);
+        }
+
+        let win = builder.build().map_err(|e| e.to_string())?;
+        crate::compositor::apply_native_window_chrome(&win);
+        let _ = win.set_focus();
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -826,6 +865,7 @@ pub async fn set_auto_fit_window(state: State<'_, AppState>, enabled: bool) -> R
 /// Broadcasts updated app settings across every open window and synchronizes native themes.
 #[tauri::command]
 pub async fn broadcast_app_settings(app: AppHandle, settings: Value) -> Result<(), String> {
+    #[cfg(desktop)]
     if let Some(theme_str) = settings.get("theme").and_then(Value::as_str) {
         let native_theme = match theme_str {
             "light" => Some(Theme::Light),
@@ -908,10 +948,18 @@ pub async fn show_player_context_menu(
     state: State<'_, AppState>,
     ui: PlayerMenuUiState,
 ) -> Result<(), String> {
-    let nodes = player_menu::build_player_menu(&state.core.player_menu_context(ui));
-    let menu =
-        player_menu::to_tauri_menu(window.app_handle(), &nodes).map_err(|e| e.to_string())?;
-    window.popup_menu(&menu).map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    {
+        let nodes = player_menu::build_player_menu(&state.core.player_menu_context(ui));
+        let menu =
+            player_menu::to_tauri_menu(window.app_handle(), &nodes).map_err(|e| e.to_string())?;
+        window.popup_menu(&menu).map_err(|e| e.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (window, state, ui);
+        Ok(())
+    }
 }
 
 /// One-shot diagnostics for the stats overlay; polled (~1 Hz) only while it is open.
@@ -1186,6 +1234,125 @@ pub async fn plugin_play_media(
         &plugin_id,
         request,
     )
+}
+
+#[tauri::command]
+pub async fn plugin_hub_set_summary(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plugin_id: String,
+    summary: Value,
+) -> Result<(), String> {
+    if state.plugins.get(&plugin_id).is_none() {
+        return Err(format!("plugin '{plugin_id}' not found"));
+    }
+    ensure_plugin_enabled(&state.plugin_storage, &plugin_id)?;
+    state
+        .plugin_storage
+        .hub_summary_set(&plugin_id, &summary)
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit(
+        "zoet://hub-summary-updated",
+        serde_json::json!({ "pluginId": plugin_id, "summary": summary }),
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_plugin_hub_summaries(
+    state: State<'_, AppState>,
+) -> Result<HashMap<String, Value>, String> {
+    let disabled = state
+        .plugin_storage
+        .list_disabled_plugins()
+        .map_err(|e| e.to_string())?;
+    let mut all = state
+        .plugin_storage
+        .hub_summary_list_all()
+        .map_err(|e| e.to_string())?;
+    all.retain(|id, _| !disabled.contains(id) && state.plugins.get(id).is_some());
+    Ok(all)
+}
+
+// ---------- iOS Native Player & Device Controls ----------
+
+#[tauri::command]
+pub async fn ios_start_pip() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::start_pip();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_show_airplay() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::show_airplay();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_set_orientation(mode: String) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::set_orientation(&mode);
+    #[cfg(not(target_os = "ios"))]
+    let _ = mode;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_set_brightness(value: f64) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::set_brightness(value);
+    #[cfg(not(target_os = "ios"))]
+    let _ = value;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_get_brightness() -> Result<f64, String> {
+    #[cfg(target_os = "ios")]
+    {
+        Ok(crate::ios_player::IosPlayerEngine::get_brightness())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        Ok(0.5)
+    }
+}
+
+#[tauri::command]
+pub async fn ios_set_video_gravity(mode: String) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::set_video_gravity(&mode);
+    #[cfg(not(target_os = "ios"))]
+    let _ = mode;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_haptic(style: String) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::haptic(&style);
+    #[cfg(not(target_os = "ios"))]
+    let _ = style;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ios_set_now_playing_meta(
+    title: String,
+    subtitle: Option<String>,
+    artwork_url: Option<String>,
+) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    crate::ios_player::IosPlayerEngine::set_now_playing_meta(
+        &title,
+        subtitle.as_deref(),
+        artwork_url.as_deref(),
+    );
+    #[cfg(not(target_os = "ios"))]
+    let _ = (title, subtitle, artwork_url);
+    Ok(())
 }
 
 fn ensure_plugin_enabled(storage: &PluginStorage, plugin_id: &str) -> Result<(), String> {
@@ -1611,6 +1778,8 @@ mod tests {
                 url: "https://cdn.example.com/episode.mp3".into(),
                 headers: HashMap::new(),
                 title: Some("Episode 1".into()),
+                subtitle: None,
+                poster_url: None,
                 start_position: Some(120.0),
                 speed: Some(1.5),
                 audio_only: true,

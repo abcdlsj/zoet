@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -57,6 +57,11 @@ impl PluginStorage {
              CREATE TABLE IF NOT EXISTS plugin_settings (
                  plugin_id TEXT NOT NULL PRIMARY KEY,
                  enabled INTEGER NOT NULL DEFAULT 1,
+                 updated_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS plugin_hub_summaries (
+                 plugin_id TEXT NOT NULL PRIMARY KEY,
+                 summary_json TEXT NOT NULL,
                  updated_at INTEGER NOT NULL
              );",
         )
@@ -277,8 +282,73 @@ impl PluginStorage {
         Ok(disabled)
     }
 
-    /// Wipes all KV entries, secrets, and trusted origins belonging to `plugin_id`
-    /// while preserving the plugin's enabled/disabled preference.
+    /// Persists a plugin's cached Hub preview summary so mobile/home surfaces can
+    /// render surfaced content immediately on cold start before plugin iframes boot.
+    pub fn hub_summary_set(
+        &self,
+        plugin_id: &str,
+        summary: &Value,
+    ) -> Result<(), PluginRuntimeError> {
+        let serialized = serde_json::to_string(summary)
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO plugin_hub_summaries (plugin_id, summary_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(plugin_id) DO UPDATE SET
+               summary_json = excluded.summary_json,
+               updated_at = excluded.updated_at",
+            params![plugin_id, serialized, now],
+        )
+        .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn hub_summary_get(&self, plugin_id: &str) -> Result<Option<Value>, PluginRuntimeError> {
+        let conn = self.conn.lock().unwrap();
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT summary_json FROM plugin_hub_summaries WHERE plugin_id = ?1",
+                params![plugin_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        match raw {
+            Some(s) => serde_json::from_str(&s)
+                .map(Some)
+                .map_err(|e| PluginRuntimeError::StorageError(e.to_string())),
+            None => Ok(None),
+        }
+    }
+
+    pub fn hub_summary_list_all(&self) -> Result<HashMap<String, Value>, PluginRuntimeError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT plugin_id, summary_json FROM plugin_hub_summaries")
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (plugin_id, raw) =
+                row.map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+            if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
+                out.insert(plugin_id, parsed);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Wipes all KV entries, secrets, trusted origins, and cached hub summaries belonging
+    /// to `plugin_id` while preserving the plugin's enabled/disabled preference.
     pub fn clear_plugin(&self, plugin_id: &str) -> Result<(), PluginRuntimeError> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -293,6 +363,11 @@ impl PluginStorage {
         .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
         conn.execute(
             "DELETE FROM plugin_trusted_origins WHERE plugin_id = ?1",
+            params![plugin_id],
+        )
+        .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        conn.execute(
+            "DELETE FROM plugin_hub_summaries WHERE plugin_id = ?1",
             params![plugin_id],
         )
         .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
@@ -382,5 +457,26 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn persists_and_clears_plugin_hub_summaries() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let emby = json!({
+            "statusText": "Home NAS",
+            "sectionTitle": "Continue Watching",
+            "items": [{ "id": "ep-1", "title": "Episode 1" }],
+            "updatedAt": 1700000000
+        });
+        storage.hub_summary_set("media.emby", &emby).unwrap();
+        assert_eq!(
+            storage.hub_summary_get("media.emby").unwrap(),
+            Some(emby.clone())
+        );
+        assert_eq!(storage.hub_summary_list_all().unwrap().len(), 1);
+
+        storage.clear_plugin("media.emby").unwrap();
+        assert_eq!(storage.hub_summary_get("media.emby").unwrap(), None);
+        assert!(storage.hub_summary_list_all().unwrap().is_empty());
     }
 }

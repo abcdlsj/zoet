@@ -1,5 +1,12 @@
+#[cfg(not(desktop))]
+use tauri::WebviewWindow;
+#[cfg(desktop)]
 use tauri::{LogicalPosition, LogicalSize, Position, Size, WebviewWindow};
+#[cfg(desktop)]
 use tracing::debug;
+#[cfg(not(desktop))]
+use zoet_player_core::VideoDimensions;
+#[cfg(desktop)]
 use zoet_player_core::{
     compute_aspect_fit_frame, compute_scaled_frame, VideoDimensions, WindowFrame, WorkArea,
     DEFAULT_MAX_WORK_AREA_RATIO,
@@ -7,6 +14,7 @@ use zoet_player_core::{
 
 /// Resizes `window` around its current center to match `dimensions` without letterboxing,
 /// clamped to 85% of the active monitor's usable work area (DESIGN.md 3.3).
+#[cfg(desktop)]
 pub fn fit_window_to_video(window: &WebviewWindow, dimensions: VideoDimensions) {
     if !dimensions.is_valid() {
         return;
@@ -29,7 +37,11 @@ pub fn fit_window_to_video(window: &WebviewWindow, dimensions: VideoDimensions) 
     apply_frame(window, target);
 }
 
+#[cfg(not(desktop))]
+pub fn fit_window_to_video(_window: &WebviewWindow, _dimensions: VideoDimensions) {}
+
 /// Resizes `window` to `multiplier` (`0.5x`, `1.0x`, `2.0x`) of `dimensions` (DESIGN.md 6.4).
+#[cfg(desktop)]
 pub fn scale_window_to_video(window: &WebviewWindow, dimensions: VideoDimensions, multiplier: f64) {
     if !dimensions.is_valid() {
         return;
@@ -49,6 +61,15 @@ pub fn scale_window_to_video(window: &WebviewWindow, dimensions: VideoDimensions
     apply_frame(window, target);
 }
 
+#[cfg(not(desktop))]
+pub fn scale_window_to_video(
+    _window: &WebviewWindow,
+    _dimensions: VideoDimensions,
+    _multiplier: f64,
+) {
+}
+
+#[cfg(desktop)]
 fn read_window_metrics(window: &WebviewWindow) -> Option<(WindowFrame, WorkArea, f64)> {
     let monitor = window.current_monitor().ok()??;
     let scale_factor = monitor.scale_factor();
@@ -73,6 +94,7 @@ fn read_window_metrics(window: &WebviewWindow) -> Option<(WindowFrame, WorkArea,
     Some((current, work_area, scale_factor))
 }
 
+#[cfg(desktop)]
 fn apply_frame(window: &WebviewWindow, target: WindowFrame) {
     debug!(
         x = target.x,

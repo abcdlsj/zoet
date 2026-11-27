@@ -1,3 +1,5 @@
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -43,6 +45,8 @@ pub struct HudGlassSurface {
 pub struct NativeCompositor {
     mode: Mutex<WindowMode>,
     mini_rect: Mutex<Option<ViewportRect>>,
+    #[cfg(target_os = "ios")]
+    inner: ios::IosCompositor,
     #[cfg(target_os = "macos")]
     inner: macos::MacCompositor,
     #[cfg(target_os = "windows")]
@@ -54,6 +58,8 @@ pub struct NativeCompositor {
 impl NativeCompositor {
     /// Creates the underlying video surface and native glass views behind the WebView.
     pub fn attach(window: &WebviewWindow) -> Result<Self, String> {
+        #[cfg(target_os = "ios")]
+        let inner = ios::IosCompositor::attach(window)?;
         #[cfg(target_os = "macos")]
         let inner = macos::MacCompositor::attach(window)?;
         #[cfg(target_os = "windows")]
@@ -134,6 +140,7 @@ impl NativeCompositor {
 }
 
 /// Applies platform-native frame polish (e.g. Win11 rounded corners) to auxiliary windows.
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub fn apply_native_window_chrome(window: &WebviewWindow) {
     #[cfg(target_os = "windows")]
     windows::apply_win11_window_frame(window);

@@ -2,9 +2,11 @@
 //! aspect-ratio window geometry math, and cross-platform `wid` rendering options.
 
 pub mod controller;
+#[cfg(not(target_os = "ios"))]
 pub mod engine;
 pub mod error;
 pub mod events;
+#[cfg(not(target_os = "ios"))]
 pub mod ffi;
 pub mod geometry;
 pub mod stats;
@@ -15,7 +17,12 @@ pub mod types;
 pub mod upscale;
 
 pub use controller::{HudEventSink, PlayerController, PluginProgressSink};
+#[cfg(not(target_os = "ios"))]
 pub use engine::{libmpv_api_version, PlayerEngine};
+#[cfg(target_os = "ios")]
+pub fn libmpv_api_version() -> (u32, u32) {
+    (0, 0)
+}
 pub use error::{PlayerError, Result};
 pub use events::{DispatchBatch, EventProcessor, MpvCoreEvent, MpvPropertyUpdate};
 pub use geometry::{

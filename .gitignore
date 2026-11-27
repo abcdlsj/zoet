@@ -14,7 +14,13 @@ dist-ssr/
 
 # Tauri generated artifacts
 apps/desktop/src-tauri/target/
-apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/gen/schemas/
+apps/desktop/src-tauri/gen/apple/build/
+apps/desktop/src-tauri/gen/apple/Externals/
+apps/desktop/src-tauri/gen/apple/assets/
+apps/desktop/src-tauri/gen/apple/Pods/
+apps/desktop/src-tauri/gen/apple/xcuserdata/
+apps/desktop/src-tauri/gen/apple/*.xcodeproj/xcuserdata/
 # Windows libmpv runtime staged by scripts/fetch-libmpv-windows.ps1
 apps/desktop/src-tauri/libmpv/
 

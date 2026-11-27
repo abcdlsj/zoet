@@ -1,3 +1,5 @@
+#![cfg_attr(not(desktop), allow(dead_code))]
+
 //! Play Mode right-click context menu.
 //!
 //! The menu is a native `NSMenu` / Win32 / GTK popup built with `tauri::menu`, so it always
@@ -8,9 +10,11 @@
 //! shortcuts, so OSD feedback stays consistent.
 
 use serde::Deserialize;
+#[cfg(desktop)]
 use tauri::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
 };
+#[cfg(desktop)]
 use tauri::{AppHandle, Runtime};
 use zoet_player_core::{MediaTrack, PlaybackSnapshot, TrackType, UpscalePreset, UpscaleStatus};
 
@@ -417,12 +421,14 @@ fn disable_media_items(nodes: &mut [MenuNode]) {
 }
 
 /// Converts the pure model into a Tauri menu ready for `popup_menu`.
+#[cfg(desktop)]
 pub fn to_tauri_menu<R: Runtime>(app: &AppHandle<R>, nodes: &[MenuNode]) -> tauri::Result<Menu<R>> {
     let items = build_items(app, nodes)?;
     let refs: Vec<&dyn IsMenuItem<R>> = items.iter().map(|i| i as &dyn IsMenuItem<R>).collect();
     Menu::with_items(app, &refs)
 }
 
+#[cfg(desktop)]
 fn build_items<R: Runtime>(
     app: &AppHandle<R>,
     nodes: &[MenuNode],

@@ -1,0 +1,504 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1954A2F21981F51A6D87B7B3 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29461B013FD846E930548E7F /* WebKit.framework */; };
+		2FCA769F5D54141FCEB67F70 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 318C54F99F0DEAB77CFEB8D6 /* Assets.xcassets */; };
+		3123E63B3119F83FDC9F151B /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 29BE4FB40CCD141F37BA9B43 /* main.mm */; };
+		677AF0EFAF0805098B0F8FDE /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FE0E84C198C6D99476AE5CC /* MetalKit.framework */; };
+		686C72DD1DF03F86EC7025F8 /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 73703CD7E9E211FDD83C12F7 /* MediaPlayer.framework */; };
+		83ABECBB485178CB29E6E661 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1C5F65ADB54592563AA923DD /* Security.framework */; };
+		8FC4ADE374951505287D8410 /* ZoetIosPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 444725D5744FC316F1113135 /* ZoetIosPlayer.swift */; };
+		9C9DC9DCF66326EE498391DE /* assets in Resources */ = {isa = PBXBuildFile; fileRef = BAA224BCF8C368506DC55C31 /* assets */; };
+		A53316B93B7F8D962DA2A92B /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B7DCD24EA5FDB91688516F78 /* libapp.a */; };
+		A8945217CD256B48B9C90D47 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 327A9BA5904AADA5D73CA7DD /* LaunchScreen.storyboard */; };
+		BBAF221213A6633992C75ACC /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 80A6874A15451488D55505A7 /* QuartzCore.framework */; };
+		C10A82E1EF18B08912A4F769 /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 07ABBFB352937AD87E63653E /* AVKit.framework */; };
+		C8F945CE7017750EFD83E73F /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FFD17C6C032BCA05CC07BED2 /* Metal.framework */; };
+		CD8966E566F1F8353259F199 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A31C9041FD4331ADAE46E103 /* UIKit.framework */; };
+		DD66EBFBF3759BD26F6C79F7 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DA6CBB111EFE70965C3682A /* AVFoundation.framework */; };
+		E095F054B3EE0955F3FB9161 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 411352E980555D3DBE5B8676 /* CoreGraphics.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		07ABBFB352937AD87E63653E /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
+		190CFBC54854ECDEDA63095F /* clipboard.rs */ = {isa = PBXFileReference; path = clipboard.rs; sourceTree = "<group>"; };
+		1C5F65ADB54592563AA923DD /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		24D00EF35D86F29E8FB5AABB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		29461B013FD846E930548E7F /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		29BE4FB40CCD141F37BA9B43 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		2D5A17EA9CE069C9A85FC251 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		2DA6CBB111EFE70965C3682A /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		2FE0E84C198C6D99476AE5CC /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		318C54F99F0DEAB77CFEB8D6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		327A9BA5904AADA5D73CA7DD /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		3BDD308E71185D4D417B2954 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		411352E980555D3DBE5B8676 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		444725D5744FC316F1113135 /* ZoetIosPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoetIosPlayer.swift; sourceTree = "<group>"; };
+		49A5E98E73D07991FC4C3181 /* ios.rs */ = {isa = PBXFileReference; path = ios.rs; sourceTree = "<group>"; };
+		73703CD7E9E211FDD83C12F7 /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
+		7CA4FCEEEEBB726F2DC73E8E /* zoet-desktop_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "zoet-desktop_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		80A6874A15451488D55505A7 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		A31C9041FD4331ADAE46E103 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		B7DCD24EA5FDB91688516F78 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		BAA224BCF8C368506DC55C31 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		BBE22830FCA008A232D0F149 /* windows.rs */ = {isa = PBXFileReference; path = windows.rs; sourceTree = "<group>"; };
+		C4FDADE247544571BEC55313 /* linux.rs */ = {isa = PBXFileReference; path = linux.rs; sourceTree = "<group>"; };
+		C522AED2ED74CC5B3D092336 /* zoet-desktop_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "zoet-desktop_iOS.entitlements"; sourceTree = "<group>"; };
+		C572D74EC25D3E1B711F98AB /* player_menu.rs */ = {isa = PBXFileReference; path = player_menu.rs; sourceTree = "<group>"; };
+		D5A0DDE0D2E7AB768DEF26EE /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		E0907A552BDEED4525BD5B9B /* window_geometry.rs */ = {isa = PBXFileReference; path = window_geometry.rs; sourceTree = "<group>"; };
+		F15643D08F91E4BD8CC6204F /* macos.rs */ = {isa = PBXFileReference; path = macos.rs; sourceTree = "<group>"; };
+		F2F8F25682F1BA9B5EEFEA4F /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		FAC841C6096B45BF5AEE2512 /* ios_player.rs */ = {isa = PBXFileReference; path = ios_player.rs; sourceTree = "<group>"; };
+		FED021990EC37D916DB7919E /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		FFD17C6C032BCA05CC07BED2 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		FAAEB1C3F283B862673102E6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A53316B93B7F8D962DA2A92B /* libapp.a in Frameworks */,
+				DD66EBFBF3759BD26F6C79F7 /* AVFoundation.framework in Frameworks */,
+				C10A82E1EF18B08912A4F769 /* AVKit.framework in Frameworks */,
+				E095F054B3EE0955F3FB9161 /* CoreGraphics.framework in Frameworks */,
+				686C72DD1DF03F86EC7025F8 /* MediaPlayer.framework in Frameworks */,
+				C8F945CE7017750EFD83E73F /* Metal.framework in Frameworks */,
+				677AF0EFAF0805098B0F8FDE /* MetalKit.framework in Frameworks */,
+				BBAF221213A6633992C75ACC /* QuartzCore.framework in Frameworks */,
+				83ABECBB485178CB29E6E661 /* Security.framework in Frameworks */,
+				CD8966E566F1F8353259F199 /* UIKit.framework in Frameworks */,
+				1954A2F21981F51A6D87B7B3 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		177AADA7F3661D3C9EEC756C /* src */ = {
+			isa = PBXGroup;
+			children = (
+				190CFBC54854ECDEDA63095F /* clipboard.rs */,
+				D5A0DDE0D2E7AB768DEF26EE /* commands.rs */,
+				FAC841C6096B45BF5AEE2512 /* ios_player.rs */,
+				2D5A17EA9CE069C9A85FC251 /* lib.rs */,
+				FED021990EC37D916DB7919E /* main.rs */,
+				C572D74EC25D3E1B711F98AB /* player_menu.rs */,
+				E0907A552BDEED4525BD5B9B /* window_geometry.rs */,
+				FC2C6BA459F79820F3D0497C /* compositor */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		1CD7D3C6D5702E6D30723D8C /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		4067DA1168552AC651CB0BD1 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2DA6CBB111EFE70965C3682A /* AVFoundation.framework */,
+				07ABBFB352937AD87E63653E /* AVKit.framework */,
+				411352E980555D3DBE5B8676 /* CoreGraphics.framework */,
+				B7DCD24EA5FDB91688516F78 /* libapp.a */,
+				73703CD7E9E211FDD83C12F7 /* MediaPlayer.framework */,
+				FFD17C6C032BCA05CC07BED2 /* Metal.framework */,
+				2FE0E84C198C6D99476AE5CC /* MetalKit.framework */,
+				80A6874A15451488D55505A7 /* QuartzCore.framework */,
+				1C5F65ADB54592563AA923DD /* Security.framework */,
+				A31C9041FD4331ADAE46E103 /* UIKit.framework */,
+				29461B013FD846E930548E7F /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		6AED7829F029495AD7351B4F /* zoet-desktop */ = {
+			isa = PBXGroup;
+			children = (
+				29BE4FB40CCD141F37BA9B43 /* main.mm */,
+				444725D5744FC316F1113135 /* ZoetIosPlayer.swift */,
+				A8442F1249312553B2E11C42 /* bindings */,
+			);
+			path = "zoet-desktop";
+			sourceTree = "<group>";
+		};
+		A8442F1249312553B2E11C42 /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				3BDD308E71185D4D417B2954 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		D5D4D2F35B94AA480B96F89C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7CA4FCEEEEBB726F2DC73E8E /* zoet-desktop_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D6D7EF812D7251FD57DEEADF = {
+			isa = PBXGroup;
+			children = (
+				BAA224BCF8C368506DC55C31 /* assets */,
+				318C54F99F0DEAB77CFEB8D6 /* Assets.xcassets */,
+				327A9BA5904AADA5D73CA7DD /* LaunchScreen.storyboard */,
+				1CD7D3C6D5702E6D30723D8C /* Externals */,
+				E19563332EA053E719E04B4A /* Sources */,
+				177AADA7F3661D3C9EEC756C /* src */,
+				DC8C724418FDBC899B27E8E9 /* zoet-desktop_iOS */,
+				4067DA1168552AC651CB0BD1 /* Frameworks */,
+				D5D4D2F35B94AA480B96F89C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		DC8C724418FDBC899B27E8E9 /* zoet-desktop_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				24D00EF35D86F29E8FB5AABB /* Info.plist */,
+				C522AED2ED74CC5B3D092336 /* zoet-desktop_iOS.entitlements */,
+			);
+			path = "zoet-desktop_iOS";
+			sourceTree = "<group>";
+		};
+		E19563332EA053E719E04B4A /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				6AED7829F029495AD7351B4F /* zoet-desktop */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		FC2C6BA459F79820F3D0497C /* compositor */ = {
+			isa = PBXGroup;
+			children = (
+				49A5E98E73D07991FC4C3181 /* ios.rs */,
+				C4FDADE247544571BEC55313 /* linux.rs */,
+				F15643D08F91E4BD8CC6204F /* macos.rs */,
+				F2F8F25682F1BA9B5EEFEA4F /* mod.rs */,
+				BBE22830FCA008A232D0F149 /* windows.rs */,
+			);
+			path = compositor;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2A98B409DC55F139D7EFC54E /* zoet-desktop_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8E8CDE96F7F4595FEF98C26C /* Build configuration list for PBXNativeTarget "zoet-desktop_iOS" */;
+			buildPhases = (
+				6184E88069C39670353C3C9E /* Build Rust Code */,
+				CB831680ECFE0292151754F9 /* Sources */,
+				CBE689E9B8F3AEE76B28C03A /* Resources */,
+				FAAEB1C3F283B862673102E6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "zoet-desktop_iOS";
+			packageProductDependencies = (
+			);
+			productName = "zoet-desktop_iOS";
+			productReference = 7CA4FCEEEEBB726F2DC73E8E /* zoet-desktop_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EB3DAFD47503786E458F8710 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 52390C47963E68230D14CF0B /* Build configuration list for PBXProject "zoet-desktop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = D6D7EF812D7251FD57DEEADF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D5D4D2F35B94AA480B96F89C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2A98B409DC55F139D7EFC54E /* zoet-desktop_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CBE689E9B8F3AEE76B28C03A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2FCA769F5D54141FCEB67F70 /* Assets.xcassets in Resources */,
+				A8945217CD256B48B9C90D47 /* LaunchScreen.storyboard in Resources */,
+				9C9DC9DCF66326EE498391DE /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6184E88069C39670353C3C9E /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CB831680ECFE0292151754F9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8FC4ADE374951505287D8410 /* ZoetIosPlayer.swift in Sources */,
+				3123E63B3119F83FDC9F151B /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		13F0754EE9A43E3117203F8A /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "zoet-desktop_iOS/zoet-desktop_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "zoet-desktop_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.zoet.player;
+				PRODUCT_NAME = "Zoet";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		19DFC49BB4C63EDE5969F4D6 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "zoet-desktop_iOS/zoet-desktop_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "zoet-desktop_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = app.zoet.player;
+				PRODUCT_NAME = "Zoet";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		403EACF4CC8B3EB7662FD2C6 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		FED9C2B119639991FDEF504B /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		52390C47963E68230D14CF0B /* Build configuration list for PBXProject "zoet-desktop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FED9C2B119639991FDEF504B /* debug */,
+				403EACF4CC8B3EB7662FD2C6 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		8E8CDE96F7F4595FEF98C26C /* Build configuration list for PBXNativeTarget "zoet-desktop_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				19DFC49BB4C63EDE5969F4D6 /* debug */,
+				13F0754EE9A43E3117203F8A /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = EB3DAFD47503786E458F8710 /* Project object */;
+}

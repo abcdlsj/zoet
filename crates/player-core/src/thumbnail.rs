@@ -8,21 +8,28 @@
 //! - Atomic write-and-rename ensures no truncated JPEG is ever read from cache.
 
 use std::collections::HashMap;
+#[cfg(not(target_os = "ios"))]
 use std::ffi::{c_char, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "ios"))]
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
+#[cfg(not(target_os = "ios"))]
+use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "ios"))]
 use tracing::{debug, warn};
 
 use crate::error::{PlayerError, Result};
+#[cfg(not(target_os = "ios"))]
 use crate::ffi;
 
 const MAX_CONCURRENT_EXTRACTIONS: usize = 2;
 const MAX_CACHED_THUMBNAILS: usize = 200;
+#[cfg(not(target_os = "ios"))]
 const EXTRACTION_TIMEOUT: Duration = Duration::from_secs(8);
 
 static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -195,6 +202,18 @@ impl ThumbnailCache {
     }
 }
 
+#[cfg(target_os = "ios")]
+fn extract_frame_with_libmpv(
+    _media_path: &Path,
+    _base_tmp_dir: &Path,
+    _start_pos: &str,
+) -> Result<Vec<u8>> {
+    Err(PlayerError::InvalidArgument(
+        "headless libmpv thumbnails are unavailable on iOS".into(),
+    ))
+}
+
+#[cfg(not(target_os = "ios"))]
 fn extract_frame_with_libmpv(
     media_path: &Path,
     base_tmp_dir: &Path,
@@ -210,6 +229,7 @@ fn extract_frame_with_libmpv(
     result
 }
 
+#[cfg(not(target_os = "ios"))]
 fn run_headless_mpv_screenshot(
     media_path: &Path,
     out_dir: &Path,
