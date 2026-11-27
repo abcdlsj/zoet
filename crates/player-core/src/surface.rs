@@ -92,6 +92,20 @@ pub fn baseline_mpv_options(hwdec: &str, backend: RenderBackend) -> Vec<(&'stati
         ("terminal", "no".to_string()),
         // Ensure clean dark background inside the video surface before first frame.
         ("background-color", "#000000".to_string()),
+        // Generous demuxer buffer and reconnect for smooth high-bitrate network streaming
+        // (Emby/Jellyfin direct play & HLS) plus triple-buffered swapchain for steady pacing.
+        ("cache", "yes".to_string()),
+        ("demuxer-max-bytes", "256MiB".to_string()),
+        ("demuxer-max-back-bytes", "64MiB".to_string()),
+        ("demuxer-readahead-secs", "60".to_string()),
+        ("cache-pause", "yes".to_string()),
+        ("cache-pause-initial", "yes".to_string()),
+        ("cache-pause-wait", "2".to_string()),
+        (
+            "stream-lavf-o",
+            "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5".to_string(),
+        ),
+        ("swapchain-depth", "3".to_string()),
         // Default subtitle styling aligned with DESIGN.md 6.2 minimalist captions.
         ("sub-font", default_subtitle_font().to_string()),
         ("sub-color", "#FAFAFA".to_string()),
@@ -125,5 +139,17 @@ mod tests {
             .map(|(_, v)| v.as_str());
         assert_eq!(font, Some(default_subtitle_font()));
         assert!(!default_subtitle_font().is_empty());
+    }
+
+    #[test]
+    fn baseline_options_configure_streaming_cache_and_triple_buffered_swapchain() {
+        let opts = baseline_mpv_options("auto-safe", RenderBackend::Auto);
+        let get = |key: &str| opts.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("cache"), Some("yes"));
+        assert_eq!(get("demuxer-max-bytes"), Some("256MiB"));
+        assert_eq!(get("demuxer-max-back-bytes"), Some("64MiB"));
+        assert_eq!(get("demuxer-readahead-secs"), Some("60"));
+        assert_eq!(get("cache-pause-wait"), Some("2"));
+        assert_eq!(get("swapchain-depth"), Some("3"));
     }
 }

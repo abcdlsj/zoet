@@ -46,6 +46,7 @@ pub enum MpvPropertyUpdate {
     EstimatedFps(f64),
     VoConfigured(bool),
     PausedForCache(bool),
+    Path(Option<String>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -425,6 +426,14 @@ impl EventProcessor {
             MpvPropertyUpdate::PausedForCache(paused) => {
                 self.paused_for_cache = paused;
                 self.maybe_emit_playback_ready(snapshot, out);
+            }
+            MpvPropertyUpdate::Path(path) => {
+                if snapshot.path != path {
+                    snapshot.path = path;
+                    out.hud_events.push(HudEvent::StateChanged {
+                        snapshot: snapshot.clone(),
+                    });
+                }
             }
         }
     }
@@ -825,5 +834,42 @@ mod tests {
             .hud_events
             .iter()
             .any(|e| matches!(e, HudEvent::PlaybackReady)));
+    }
+
+    #[test]
+    fn observed_path_restores_snapshot_path_after_stop_on_replace_load() {
+        let mut proc = processor();
+        let mut snap = PlaybackSnapshot {
+            state: PlaybackState::Loading,
+            path: Some("https://emby.local/ep2.mkv".into()),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+
+        // Previous item's Stop arrives asynchronously after `load_file` queued the replacement.
+        proc.process(
+            MpvCoreEvent::EndFile {
+                reason: EndFileReason::Stop,
+                error: None,
+            },
+            &mut snap,
+            t0,
+        );
+        assert!(snap.path.is_none());
+
+        // New item starts and mpv reports its authoritative `path` property.
+        proc.process(MpvCoreEvent::StartFile, &mut snap, t0);
+        let path_batch = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::Path(Some(
+                "https://emby.local/ep2.mkv".into(),
+            ))),
+            &mut snap,
+            t0,
+        );
+        assert_eq!(snap.path.as_deref(), Some("https://emby.local/ep2.mkv"));
+        assert!(path_batch.hud_events.iter().any(|e| matches!(
+            e,
+            HudEvent::StateChanged { snapshot } if snapshot.path.as_deref() == Some("https://emby.local/ep2.mkv")
+        )));
     }
 }
