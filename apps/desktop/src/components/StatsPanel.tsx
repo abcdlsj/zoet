@@ -1,7 +1,17 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import * as ipc from "../lib/ipc";
-import { buildStatsRows, STATS_POLL_MS, statsToText } from "../lib/statsFormat";
-import type { PlaybackStatsReport } from "../lib/types";
+import {
+  buildStatsRows,
+  dropBarsGeometry,
+  emptyStatsHistory,
+  pushStatsSample,
+  sparklineGeometry,
+  STATS_GRAPH_KIND,
+  STATS_POLL_MS,
+  statsToText,
+  type StatsSeriesKey,
+} from "../lib/statsFormat";
+import type { PlaybackStats, PlaybackStatsReport } from "../lib/types";
 import { CheckIcon, CloseIcon, CopyIcon } from "./Icons";
 
 interface StatsPanelProps {
@@ -12,12 +22,66 @@ interface StatsPanelProps {
   onHoverChange: (hovering: boolean) => void;
 }
 
+const GRAPH_W = 84;
+const GRAPH_H = 14;
+
+function Sparkline(props: { values: number[]; kind: "line" | "bars"; series: StatsSeriesKey }) {
+  const geometry = createMemo(() =>
+    props.kind === "line" ? sparklineGeometry(props.values, GRAPH_W, GRAPH_H) : null,
+  );
+  const bars = createMemo(() =>
+    props.kind === "bars" ? dropBarsGeometry(props.values, GRAPH_W, GRAPH_H) : [],
+  );
+  return (
+    <svg
+      class={`stats-graph stats-series-${props.series}`}
+      classList={{ "is-bars": props.kind === "bars" }}
+      width={GRAPH_W}
+      height={GRAPH_H}
+      viewBox={`0 0 ${GRAPH_W} ${GRAPH_H}`}
+      aria-hidden="true"
+    >
+      <rect class="stats-graph-bg" x="0" y="0" width={GRAPH_W} height={GRAPH_H} rx="2" />
+      <Show when={geometry()}>
+        {(g) => (
+          <>
+            <Show when={props.values.length > 1}>
+              <path class="stats-graph-area" d={g().area} />
+              <polyline class="stats-graph-line" points={g().line} />
+            </Show>
+            <circle
+              class="stats-graph-dot"
+              cx={Math.min(GRAPH_W - 1.5, g().lastX).toFixed(1)}
+              cy={g().lastY.toFixed(1)}
+              r="1.4"
+            />
+          </>
+        )}
+      </Show>
+      <For each={bars()}>
+        {(b) => (
+          <rect
+            class="stats-graph-bar"
+            classList={{ "is-hot": b.hot }}
+            x={b.x.toFixed(1)}
+            y={b.y.toFixed(1)}
+            width={b.width.toFixed(1)}
+            height={b.height.toFixed(1)}
+          />
+        )}
+      </For>
+    </svg>
+  );
+}
+
 /**
- * "Stats for nerds" overlay. Polls engine diagnostics at ~1 Hz only while mounted, so
- * closing the panel stops all property reads.
+ * Compact "Stats for nerds" overlay modelled on YouTube's: core label/value rows with live
+ * sparklines for bitrate, buffer health, input speed and dropped frames. Polls engine
+ * diagnostics at ~1 Hz only while mounted; history is kept only while the panel is open.
  */
 export function StatsPanel(props: StatsPanelProps) {
   const [report, setReport] = createSignal<PlaybackStatsReport | null>(null);
+  const [history, setHistory] = createSignal(emptyStatsHistory());
   const [error, setError] = createSignal<string | null>(null);
   const [copied, setCopied] = createSignal(false);
   const rows = createMemo(() => {
@@ -28,16 +92,23 @@ export function StatsPanel(props: StatsPanelProps) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let inFlight = false;
+  let disposed = false;
+  let prevStats: PlaybackStats | null = null;
 
   async function refresh() {
-    if (inFlight) return;
+    if (inFlight || disposed) return;
     inFlight = true;
     try {
       const next = await (props.fetchStats ?? ipc.getPlaybackStats)();
-      if (next) setReport(next);
+      if (disposed) return;
+      if (next) {
+        setHistory((h) => pushStatsSample(h, prevStats, next.stats));
+        prevStats = next.stats;
+        setReport(next);
+      }
       setError(null);
     } catch (err) {
-      setError(String(err));
+      if (!disposed) setError(String(err));
     } finally {
       inFlight = false;
     }
@@ -46,11 +117,12 @@ export function StatsPanel(props: StatsPanelProps) {
   async function copy() {
     try {
       await ipc.copyText(statsToText(rows(), props.title || undefined));
+      if (disposed) return;
       setCopied(true);
       if (copiedTimer) clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => setCopied(false), 1500);
     } catch (err) {
-      setError(`Copy failed: ${String(err)}`);
+      if (!disposed) setError(`Copy failed: ${String(err)}`);
     }
   }
 
@@ -59,9 +131,14 @@ export function StatsPanel(props: StatsPanelProps) {
     timer = setInterval(() => void refresh(), STATS_POLL_MS);
   });
   onCleanup(() => {
+    disposed = true;
     if (timer) clearInterval(timer);
     if (copiedTimer) clearTimeout(copiedTimer);
+    // Closing the panel while hovered bypasses mouseleave; release the HUD lock explicitly.
+    props.onHoverChange(false);
   });
+
+  const series = (key: StatsSeriesKey) => history()[key];
 
   return (
     <section
@@ -69,6 +146,7 @@ export function StatsPanel(props: StatsPanelProps) {
       aria-label="Stats for nerds"
       onMouseEnter={() => props.onHoverChange(true)}
       onMouseLeave={() => props.onHoverChange(false)}
+      onDblClick={(e) => e.stopPropagation()}
     >
       <header class="stats-header">
         <span class="stats-title">Stats for nerds</span>
@@ -80,8 +158,8 @@ export function StatsPanel(props: StatsPanelProps) {
             aria-label="Copy stats to clipboard"
             onClick={() => void copy()}
           >
-            <Show when={copied()} fallback={<CopyIcon size={14} />}>
-              <CheckIcon size={14} />
+            <Show when={copied()} fallback={<CopyIcon size={13} />}>
+              <CheckIcon size={13} />
             </Show>
           </button>
           <button
@@ -91,17 +169,31 @@ export function StatsPanel(props: StatsPanelProps) {
             aria-label="Close stats"
             onClick={() => props.onClose()}
           >
-            <CloseIcon size={14} />
+            <CloseIcon size={13} />
           </button>
         </div>
       </header>
-      <Show when={rows().length > 0} fallback={<div class="stats-empty">{error() ?? "Waiting for playback…"}</div>}>
+      <Show
+        when={rows().length > 0}
+        fallback={<div class="stats-empty">{error() ?? "Waiting for playback…"}</div>}
+      >
         <dl class="stats-grid">
           <For each={rows()}>
             {(row) => (
               <>
                 <dt>{row.label}</dt>
-                <dd>{row.value}</dd>
+                <dd classList={{ "has-graph": Boolean(row.graph) }}>
+                  <Show when={row.graph}>
+                    {(key) => (
+                      <Sparkline
+                        values={series(key())}
+                        kind={STATS_GRAPH_KIND[key()]}
+                        series={key()}
+                      />
+                    )}
+                  </Show>
+                  <span class="stats-value">{row.value}</span>
+                </dd>
               </>
             )}
           </For>

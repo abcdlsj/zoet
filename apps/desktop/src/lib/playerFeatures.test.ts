@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { parsePlayerMenuAction } from "./playerMenu";
 import { resolveShortcut } from "./shortcuts";
-import { buildStatsRows, formatBitrate, formatBytes, statsToText } from "./statsFormat";
+import {
+  buildStatsRows,
+  dropBarsGeometry,
+  emptyStatsHistory,
+  formatBitrate,
+  formatSpeed,
+  pushStatsSample,
+  sparklineGeometry,
+  statsToText,
+} from "./statsFormat";
 import { INITIAL_UPSCALE_STATUS, type PlaybackStats, type UpscaleStatus } from "./types";
 import { upscaleBadge } from "./upscaleBadge";
 
@@ -15,16 +24,24 @@ const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({
 });
 
 const EMPTY_STATS: PlaybackStats = {
-  fileFormat: null, fileSize: null, videoOut: null, videoCodec: null, videoCodecDesc: null,
-  videoProfile: null, sourceWidth: null, sourceHeight: null, displayWidth: null,
-  displayHeight: null, containerFps: null, estimatedFps: null, displayFps: null,
-  videoBitrate: null, hwdec: null, pixelFormat: null, hwPixelFormat: null, colorMatrix: null,
-  colorLevels: null, primaries: null, transfer: null, sigPeak: null, hdr: false,
-  audioCodec: null, audioCodecDesc: null, audioProfile: null, audioChannels: null,
-  audioChannelCount: null, audioSampleRate: null, audioFormat: null, audioBitrate: null,
-  cacheDuration: null, cacheForwardBytes: null, cacheTotalBytes: null, cacheSpeed: null,
-  rawInputRate: null, viaNetwork: false, droppedFrames: null, decoderDroppedFrames: null,
-  delayedFrames: null, mistimedFrames: null, avsync: null, shaders: [],
+  videoCodec: null,
+  videoProfile: null,
+  sourceWidth: null,
+  sourceHeight: null,
+  displayWidth: null,
+  displayHeight: null,
+  containerFps: null,
+  estimatedFps: null,
+  videoBitrate: null,
+  audioBitrate: null,
+  hwdec: null,
+  hdrTransfer: null,
+  cacheDuration: null,
+  inputSpeed: null,
+  viaNetwork: false,
+  droppedFrames: null,
+  decoderDroppedFrames: null,
+  delayedFrames: null,
 };
 
 describe("player context menu actions", () => {
@@ -106,15 +123,15 @@ describe("upscale badge", () => {
 });
 
 describe("stats formatting", () => {
-  it("formats bitrates and byte sizes", () => {
+  it("formats bitrates and input speeds", () => {
     expect(formatBitrate(2_753_604)).toBe("2.75 Mbps");
     expect(formatBitrate(128_453)).toBe("128 kbps");
     expect(formatBitrate(null)).toBeNull();
-    expect(formatBytes(429_952)).toBe("420 KiB");
-    expect(formatBytes(512)).toBe("512 B");
+    expect(formatSpeed(1_250_000)).toBe("10.00 Mbps");
+    expect(formatSpeed(0)).toBe("0 kbps");
   });
 
-  it("builds rows for video, audio, cache, frames, and upscale state and omits empty data", () => {
+  it("keeps only the core rows and omits empty data", () => {
     const rows = buildStatsRows({
       stats: {
         ...EMPTY_STATS,
@@ -125,26 +142,15 @@ describe("stats formatting", () => {
         displayWidth: 2560,
         displayHeight: 1440,
         containerFps: 23.976,
-        estimatedFps: 23.976,
         videoBitrate: 18_000_000,
+        audioBitrate: 640_000,
         hwdec: "videotoolbox",
-        hwPixelFormat: "p010",
-        pixelFormat: "p010",
-        transfer: "pq",
-        primaries: "bt.2020",
-        hdr: true,
-        sigPeak: 10,
-        audioCodec: "eac3",
-        audioChannels: "5.1",
-        audioSampleRate: 48_000,
+        hdrTransfer: "pq",
         cacheDuration: 12.25,
-        cacheForwardBytes: 30 * 1024 * 1024,
-        cacheSpeed: 2 * 1024 * 1024,
+        inputSpeed: 2_500_000,
         viaNetwork: true,
         droppedFrames: 2,
         delayedFrames: 5,
-        avsync: -0.0004,
-        shaders: ["Anime4K_Restore_CNN_M.glsl", "Anime4K_Upscale_Denoise_CNN_x2_M.glsl"],
       },
       upscale: {
         ...INITIAL_UPSCALE_STATUS,
@@ -153,24 +159,96 @@ describe("stats formatting", () => {
         bypassReason: "Bypassed for native 2160p source",
       },
     });
+    expect(rows.map((r) => r.label)).toEqual([
+      "Video",
+      "Resolution",
+      "HDR",
+      "Video bitrate",
+      "Audio bitrate",
+      "Decoder",
+      "Buffer health",
+      "Network",
+      "Dropped",
+      "Upscale",
+    ]);
     const byLabel = Object.fromEntries(rows.map((r) => [r.label, r.value]));
-    expect(byLabel.Video).toBe("hevc (Main 10)");
+    expect(byLabel.Video).toBe("hevc Main 10 · 23.976 fps");
     expect(byLabel.Resolution).toBe("3840×2160 → 2560×1440");
-    expect(byLabel["Frame rate"]).toBe("23.976 container · 23.976 est.");
+    expect(byLabel.HDR).toBe("PQ");
     expect(byLabel["Video bitrate"]).toBe("18.00 Mbps");
-    expect(byLabel.Decoder).toBe("hw: videotoolbox · p010");
-    expect(byLabel.HDR).toBe("PQ · peak 10.00");
-    expect(byLabel.Audio).toBe("eac3 · 5.1 · 48.0 kHz");
-    expect(byLabel.Buffer).toBe("12.3 s · 30.0 MiB");
-    expect(byLabel.Network).toBe("2.0 MiB/s");
-    expect(byLabel.Frames).toBe("2 dropped · 5 delayed");
-    expect(byLabel["A/V sync"]).toBe("-0.4 ms");
-    expect(byLabel.Upscale).toBe("Anime4K · Denoise · Bypassed for native 2160p source");
-    expect(byLabel.Shaders).toBe("Anime4K_Restore_CNN_M → Anime4K_Upscale_Denoise_CNN_x2_M");
-    expect(byLabel["Audio bitrate"]).toBeUndefined();
+    expect(byLabel["Audio bitrate"]).toBe("640 kbps");
+    expect(byLabel.Decoder).toBe("hw (videotoolbox)");
+    expect(byLabel["Buffer health"]).toBe("12.3 s");
+    expect(byLabel.Network).toBe("20.00 Mbps");
+    expect(byLabel.Dropped).toBe("2 frames · 5 late");
+    expect(byLabel.Upscale).toBe("Anime4K · Denoise · Bypassed");
+    expect(rows.filter((r) => r.graph).map((r) => r.graph)).toEqual([
+      "bitrate",
+      "buffer",
+      "speed",
+      "drops",
+    ]);
+
+    const sdr = buildStatsRows({
+      stats: { ...EMPTY_STATS, videoCodec: "h264", containerFps: 24, inputSpeed: 1000 },
+      upscale: INITIAL_UPSCALE_STATUS,
+    });
+    const sdrLabels = sdr.map((r) => r.label);
+    expect(sdrLabels).not.toContain("HDR");
+    expect(sdrLabels).not.toContain("Video bitrate");
+    expect(sdrLabels).not.toContain("Audio bitrate");
+    expect(sdrLabels).toContain("Read speed");
+    expect(Object.fromEntries(sdr.map((r) => [r.label, r.value])).Decoder).toBe("sw");
+    expect(Object.fromEntries(sdr.map((r) => [r.label, r.value])).Video).toBe("h264 · 24 fps");
 
     const text = statsToText(rows, "clip.mkv");
     expect(text.split("\n")[0]).toBe("clip.mkv");
     expect(text).toContain("Resolution     3840×2160 → 2560×1440");
+  });
+
+  it("keeps a bounded rolling history with per-sample drop deltas", () => {
+    let history = emptyStatsHistory();
+    let prev: PlaybackStats | null = null;
+    for (let i = 0; i < 70; i++) {
+      const next = {
+        ...EMPTY_STATS,
+        cacheDuration: i,
+        inputSpeed: 1000,
+        videoBitrate: null,
+        droppedFrames: i < 65 ? i * 2 : 0,
+      };
+      history = pushStatsSample(history, prev, next, 60);
+      prev = next;
+    }
+    expect(history.buffer).toHaveLength(60);
+    expect(history.buffer.at(-1)).toBe(69);
+    expect(history.bitrate.every((v) => v === 0)).toBe(true);
+    expect(history.drops.at(-6)).toBe(2);
+    expect(history.drops.at(-5)).toBe(0); // counter reset on a new file is not a drop burst
+  });
+
+  it("right-aligns sparklines and drop bars and handles edge cases", () => {
+    expect(sparklineGeometry([], 84, 14)).toBeNull();
+    const single = sparklineGeometry([5], 84, 14, 60)!;
+    expect(single.lastX).toBe(84);
+    expect(single.lastY).toBeGreaterThan(0);
+    expect(single.lastY).toBeLessThan(4);
+
+    const g = sparklineGeometry([0, 10], 84, 14, 3)!;
+    const points = g.line.split(" ").map((p) => p.split(",").map(Number));
+    expect(points[1][0]).toBe(84);
+    expect(points[0][0]).toBe(42);
+    expect(points[0][1]).toBeCloseTo(13);
+    expect(points[1][1]).toBeGreaterThan(0);
+    expect(points[1][1]).toBeLessThan(4);
+    expect(g.area.startsWith("M42.0,14")).toBe(true);
+
+    expect(dropBarsGeometry([], 84, 14)).toEqual([]);
+    const bars = dropBarsGeometry([0, 4], 84, 14, 4);
+    expect(bars).toHaveLength(2);
+    expect(bars[0].hot).toBe(false);
+    expect(bars[1].hot).toBe(true);
+    expect(bars[1].height).toBeGreaterThan(bars[0].height);
+    expect(bars[1].x).toBeCloseTo(63);
   });
 });

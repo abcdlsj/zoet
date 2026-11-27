@@ -217,11 +217,7 @@ export const INITIAL_SNAPSHOT: PlaybackSnapshot = {
 
 /** Engine diagnostics for the stats overlay (`zoet_player_core::PlaybackStats`). */
 export interface PlaybackStats {
-  fileFormat: string | null;
-  fileSize: number | null;
-  videoOut: string | null;
   videoCodec: string | null;
-  videoCodecDesc: string | null;
   videoProfile: string | null;
   sourceWidth: number | null;
   sourceHeight: number | null;
@@ -229,37 +225,19 @@ export interface PlaybackStats {
   displayHeight: number | null;
   containerFps: number | null;
   estimatedFps: number | null;
-  displayFps: number | null;
   videoBitrate: number | null;
-  hwdec: string | null;
-  pixelFormat: string | null;
-  hwPixelFormat: string | null;
-  colorMatrix: string | null;
-  colorLevels: string | null;
-  primaries: string | null;
-  transfer: string | null;
-  sigPeak: number | null;
-  hdr: boolean;
-  audioCodec: string | null;
-  audioCodecDesc: string | null;
-  audioProfile: string | null;
-  audioChannels: string | null;
-  audioChannelCount: number | null;
-  audioSampleRate: number | null;
-  audioFormat: string | null;
   audioBitrate: number | null;
+  /** Active hardware decoder; `null` means software decoding. */
+  hwdec: string | null;
+  /** `pq` / `hlg` when the source is HDR, otherwise `null`. */
+  hdrTransfer: string | null;
   cacheDuration: number | null;
-  cacheForwardBytes: number | null;
-  cacheTotalBytes: number | null;
-  cacheSpeed: number | null;
-  rawInputRate: number | null;
+  /** Demuxer input speed (bytes/s): network speed for streams, read speed for files. */
+  inputSpeed: number | null;
   viaNetwork: boolean;
   droppedFrames: number | null;
   decoderDroppedFrames: number | null;
   delayedFrames: number | null;
-  mistimedFrames: number | null;
-  avsync: number | null;
-  shaders: string[];
 }
 
 export interface PlaybackStatsReport {
