@@ -456,12 +456,13 @@ fn create_hud_pill_glass_view(
     material: GlassMaterial,
 ) -> Retained<NSView> {
     if material == GlassMaterial::LiquidGlass {
-        // Dark neutral tint aligned with DESIGN.md §6.2 Dark Vibrancy Glass (`rgba(20, 20, 22, ...)`).
+        // Dark neutral tint aligned with DESIGN.md §6.2 Dark Vibrancy Glass (`rgba(20, 20, 22, ...)`),
+        // strong enough to preserve contrast over bright white or high-saturation video frames.
         let tint = NSColor::colorWithSRGBRed_green_blue_alpha(
+            18.0 / 255.0,
+            18.0 / 255.0,
             20.0 / 255.0,
-            20.0 / 255.0,
-            22.0 / 255.0,
-            0.46,
+            0.56,
         );
         if let Some(glass) = alloc_ns_glass_effect_view(frame, corner_radius, Some(&tint)) {
             return glass;
