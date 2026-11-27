@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import type { OpmlImportSummary } from "../state/podcastStore.ts";
 import { CloseIcon } from "./Icons.tsx";
 
@@ -12,6 +12,8 @@ interface OpmlModalProps {
 
 export function OpmlModal(props: OpmlModalProps) {
   const [xmlInput, setXmlInput] = createSignal("");
+  let textareaEl: HTMLTextAreaElement | undefined;
+  onMount(() => textareaEl?.focus({ preventScroll: true }));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [summary, setSummary] = createSignal<OpmlImportSummary | null>(null);
@@ -125,6 +127,7 @@ export function OpmlModal(props: OpmlModalProps) {
             <input type="file" accept=".opml,.xml,text/xml" onChange={(e) => void handleFileChange(e)} />
           </label>
           <textarea
+            ref={textareaEl}
             class="opml-textarea"
             rows={6}
             placeholder='<opml version="2.0"><body><outline type="rss" text="Show" xmlUrl="https://..." /></body></opml>'

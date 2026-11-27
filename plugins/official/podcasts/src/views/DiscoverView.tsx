@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import type { PodcastFeedClient } from "../api/feedClient.ts";
 import { Artwork } from "../components/Artwork.tsx";
 import { CheckIcon, PlusIcon, RssIcon, SearchIcon } from "../components/Icons.tsx";
@@ -25,6 +25,10 @@ export function DiscoverView(props: DiscoverViewProps) {
   const [busyFeeds, setBusyFeeds] = createSignal<Set<string>>(new Set());
 
   let searchSeq = 0;
+  let searchInputEl: HTMLInputElement | undefined;
+
+  // Discover is a search-first screen: put the caret in the search box on entry.
+  onMount(() => searchInputEl?.focus({ preventScroll: true }));
 
   createEffect(() => {
     const q = query().trim();
@@ -126,6 +130,7 @@ export function DiscoverView(props: DiscoverViewProps) {
           <div class="search-field discover-search-field">
             <SearchIcon size={15} class="search-field-icon" />
             <input
+              ref={searchInputEl}
               type="text"
               class="search-input"
               placeholder="Search shows, hosts, or topics…"

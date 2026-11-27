@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import type { ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
 import type { SignInParams } from "../state/sessionStore.ts";
@@ -21,6 +21,15 @@ export function LoginView(props: LoginViewProps) {
   const [username, setUsername] = createSignal(props.initialUsername ?? "");
   const [password, setPassword] = createSignal("");
   const [customName, setCustomName] = createSignal("");
+  let serverUrlEl: HTMLInputElement | undefined;
+  let usernameEl: HTMLInputElement | undefined;
+  let passwordEl: HTMLInputElement | undefined;
+
+  // Start typing in the first field that still needs a value.
+  onMount(() => {
+    const target = !serverUrl() ? serverUrlEl : !username() ? usernameEl : passwordEl;
+    target?.focus({ preventScroll: true });
+  });
   const [trustSelfSigned, setTrustSelfSigned] = createSignal(
     props.initialTrustSelfSigned ?? false,
   );
@@ -73,6 +82,7 @@ export function LoginView(props: LoginViewProps) {
           <label class="field">
             <span class="field-label">Server URL</span>
             <input
+              ref={serverUrlEl}
               type="text"
               class="input"
               placeholder="http://192.168.1.10:8096 or https://media.example.com"
@@ -87,6 +97,7 @@ export function LoginView(props: LoginViewProps) {
             <label class="field">
               <span class="field-label">Username</span>
               <input
+                ref={usernameEl}
                 type="text"
                 class="input"
                 placeholder="Username"
@@ -100,6 +111,7 @@ export function LoginView(props: LoginViewProps) {
             <label class="field">
               <span class="field-label">Password</span>
               <input
+                ref={passwordEl}
                 type="password"
                 class="input"
                 placeholder="Optional if blank"
