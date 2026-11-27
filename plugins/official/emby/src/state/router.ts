@@ -3,6 +3,7 @@ import type { LibraryCollectionType } from "../api/types.ts";
 export type Route =
   | { kind: "home" }
   | { kind: "library"; libraryId: string; title: string; collectionType: LibraryCollectionType }
+  | { kind: "favorites" }
   | { kind: "detail"; itemId: string; titleHint?: string }
   | { kind: "search"; query: string };
 
@@ -24,6 +25,23 @@ export class NavigationStack {
 
   depth(): number {
     return this.entries.length;
+  }
+
+  /** The entry below the top one, i.e. where Back goes. */
+  previous(): HistoryEntry | null {
+    return this.entries.length > 1 ? this.entries[this.entries.length - 2] : null;
+  }
+
+  /**
+   * The sidebar section the current page belongs to: the nearest non-detail
+   * route from the top of the stack (detail pages highlight their parent).
+   */
+  section(): Route {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const route = this.entries[i].route;
+      if (route.kind !== "detail") return route;
+    }
+    return { kind: "home" };
   }
 
   setCurrentScrollTop(scrollTop: number): void {
@@ -59,6 +77,7 @@ export function routesEqual(a: Route, b: Route): boolean {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "home":
+    case "favorites":
       return true;
     case "library":
       return b.kind === "library" && a.libraryId === b.libraryId;

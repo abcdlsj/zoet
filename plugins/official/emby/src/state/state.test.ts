@@ -322,4 +322,21 @@ describe("NavigationStack", () => {
     expect(afterSecondBack.route.kind).toBe("home");
     expect(afterSecondBack.scrollTop).toBe(340);
   });
+
+  it("reports the sidebar section and the previous entry for detail pages", () => {
+    const nav = new NavigationStack();
+    nav.reset({ kind: "library", libraryId: "lib-2", title: "TV Shows", collectionType: "tvshows" });
+    expect(nav.section()).toMatchObject({ kind: "library", libraryId: "lib-2" });
+    expect(nav.previous()).toBeNull();
+
+    nav.push({ kind: "detail", itemId: "s-1", titleHint: "Andor" });
+    nav.push({ kind: "detail", itemId: "e-1" });
+    expect(nav.section()).toMatchObject({ kind: "library", libraryId: "lib-2" });
+    expect(nav.previous()?.route).toEqual({ kind: "detail", itemId: "s-1", titleHint: "Andor" });
+
+    nav.reset({ kind: "favorites" });
+    nav.push({ kind: "favorites" });
+    expect(nav.depth()).toBe(1);
+    expect(nav.section()).toEqual({ kind: "favorites" });
+  });
 });

@@ -1,4 +1,5 @@
 import { render } from "solid-js/web";
+import "@zoet/plugin-sdk/sidebar.css";
 import "./styles/emby.css";
 import { App } from "./App.tsx";
 

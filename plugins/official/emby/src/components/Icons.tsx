@@ -190,3 +190,67 @@ export function FilmIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function HomeIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5H15v-6h-6v6H5.5A1.5 1.5 0 014 19z" />
+    </svg>
+  );
+}
+
+export function TvIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <rect x="3" y="5" width="18" height="12.5" rx="2" />
+      <path d="M8.5 21h7" />
+      <path d="M12 17.5V21" />
+    </svg>
+  );
+}
+
+export function CollectionIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <rect x="3" y="8" width="18" height="12" rx="2" />
+      <path d="M5.5 5h13" />
+      <path d="M8 2.5h8" />
+    </svg>
+  );
+}
+
+export function VideoIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <rect x="3" y="6" width="13" height="12" rx="2" />
+      <path d="M16 10.5l5-3v9l-5-3z" />
+    </svg>
+  );
+}
+
+export function MusicIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <path d="M9 18V5.5l11-2V16" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="17.5" cy="16" r="2.5" />
+    </svg>
+  );
+}
+
+export function FolderIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <path d="M3 7.5A2.5 2.5 0 015.5 5H9l2 2.5h7.5A2.5 2.5 0 0121 10v7.5a2.5 2.5 0 01-2.5 2.5h-13A2.5 2.5 0 013 17.5z" />
+    </svg>
+  );
+}
+
+export function SidebarIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+    </svg>
+  );
+}

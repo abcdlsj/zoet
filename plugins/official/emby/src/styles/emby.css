@@ -327,116 +327,15 @@ body,
   color: var(--zoet-accent-fg);
 }
 
-/* ---------- Top Navigation Bar ---------- */
+/* ---------- Sidebar (layout shared via @zoet/plugin-sdk/sidebar.css) ---------- */
 
-.top-nav {
-  height: 52px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: 0 var(--space-6);
-  background: var(--emby-nav-bg);
-  border-bottom: 1px solid var(--zoet-border);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  position: relative;
-  z-index: 20;
-}
-
-.top-nav-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  flex: 1;
-}
-
-.nav-pills {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.nav-pills::-webkit-scrollbar {
-  display: none;
-}
-
-.nav-pill {
-  border: none;
-  background: transparent;
-  color: var(--zoet-text-secondary);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 6px 11px;
-  border-radius: var(--zoet-radius-btn);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 120ms ease-out, color 120ms ease-out;
-}
-
-.nav-pill:hover {
-  background: var(--zoet-surface-hover);
-  color: var(--zoet-text);
-}
-
-.nav-pill.is-active {
-  background: var(--zoet-surface);
-  color: var(--zoet-text);
-  box-shadow: inset 0 0 0 1px var(--zoet-border);
-}
-
-.top-nav-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-}
-
-.search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-  width: 210px;
-}
-
-.search-field-icon {
-  position: absolute;
-  left: 10px;
-  color: var(--zoet-text-secondary);
-  pointer-events: none;
-}
-
-.search-input {
-  width: 100%;
-  height: 32px;
-  padding: 0 28px 0 30px;
-  background: var(--emby-input-bg);
-  border: 1px solid var(--zoet-border);
-  border-radius: var(--zoet-radius-btn);
-  color: var(--zoet-text);
-  font-size: 12.5px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 120ms ease-out, background 120ms ease-out;
-}
-
-.search-input::placeholder {
-  color: var(--zoet-text-secondary);
-}
-
-.search-input:focus {
-  border-color: var(--zoet-text-secondary);
-  background: var(--zoet-surface);
+.zs-layout {
+  --zs-overlay-bg: var(--emby-elevated-bg);
+  --zs-shadow: var(--emby-shadow-popover);
 }
 
 .search-kbd {
-  position: absolute;
-  right: 8px;
+  margin-right: 3px;
   font-family: inherit;
   font-size: 10.5px;
   color: var(--zoet-text-secondary);
@@ -447,8 +346,6 @@ body,
 }
 
 .search-clear-btn {
-  position: absolute;
-  right: 6px;
   width: 20px;
   height: 20px;
   border: none;
@@ -471,44 +368,102 @@ body,
 
 .server-menu-wrap {
   position: relative;
+  flex: 1;
+  min-width: 0;
 }
 
-.server-pill {
-  height: 32px;
-  display: inline-flex;
+.zs-layout[data-sidebar-mode="rail"] .server-menu-wrap {
+  flex: 0 0 auto;
+}
+
+.zs-layout[data-sidebar-mode="rail"] .server-switch {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+
+.server-switch {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border-radius: var(--zoet-radius-btn);
-  border: 1px solid var(--zoet-border);
-  background: var(--zoet-surface);
+  gap: 9px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--zs-item-radius, 7px);
+  background: transparent;
   color: var(--zoet-text);
   font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  max-width: 176px;
-  transition: background 120ms ease-out;
+  outline: none;
+  transition: background 100ms ease-out;
 }
 
-.server-pill:hover,
-.server-pill.is-active {
-  background: var(--zoet-surface-hover);
+.server-switch:hover,
+.server-switch.is-active {
+  background: var(--zs-hover);
 }
 
-.server-dot {
-  width: 6px;
-  height: 6px;
+.server-switch:focus-visible {
+  outline: 2px solid var(--zs-focus);
+  outline-offset: -2px;
+}
+
+.server-avatar {
+  position: relative;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--zoet-accent);
+  color: var(--zoet-accent-fg);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.server-avatar .server-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: currentColor;
-  opacity: 0.72;
-  flex-shrink: 0;
+  background: #34c759;
+  box-shadow: 0 0 0 2px var(--zoet-bg);
 }
 
-.server-pill-name {
+.server-switch-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.server-switch-name {
+  font-size: 13px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.server-switch-sub {
+  font-size: 11px;
+  color: var(--zoet-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-switch-chevron {
+  flex: 0 0 auto;
+  color: var(--zoet-text-secondary);
 }
 
 .menu-scrim {
@@ -520,7 +475,7 @@ body,
 .server-popover {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  left: 0;
   z-index: 41;
   width: 264px;
   padding: 6px;
@@ -1776,14 +1731,8 @@ body,
 /* ---------- Responsive Tweaks ---------- */
 
 @media (max-width: 720px) {
-  .top-nav {
-    padding: 0 var(--space-4);
-  }
   .view-stage {
     padding: var(--space-4) var(--space-4) 48px;
-  }
-  .search-field {
-    width: 150px;
   }
   .detail-poster {
     display: none;
@@ -1817,15 +1766,6 @@ body,
 .server-dot.is-offline {
   background: var(--emby-danger);
   box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25);
-}
-
-.offline-chip {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(248, 113, 113, 0.18);
-  color: var(--emby-danger);
 }
 
 .popover-bitrate-row {

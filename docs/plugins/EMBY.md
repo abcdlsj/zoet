@@ -34,15 +34,15 @@ The plugin operates strictly within Zoet's sandboxed plugin architecture (`docs/
 
 ## 2. Information Architecture & Screens
 
-Zoet's desktop shell already owns the 56 px left navigation rail (`BrowseView`). To avoid nested sidebars and preserve generous horizontal space for artwork, the Emby plugin uses a **single sticky top navigation bar** above a full-bleed scrollable stage.
+The plugin uses a **sidebar + main column** layout (like Apple Music or Infuse on macOS). The sidebar and its CSS are shared with the Podcasts plugin through `@zoet/plugin-sdk/sidebar` and `@zoet/plugin-sdk/sidebar.css`. It sits next to Zoet's own 56 px app rail (`BrowseView`).
 
-### Top Bar Layout
-- **Left cluster**:
-  - Contextual **Back** button (`←`) whenever a detail view or sub-view is pushed onto the in-plugin navigation stack (also triggered by `Alt+Left` or `Backspace`/`Escape` outside text inputs).
-  - Primary navigation pills: **Home**, followed by the user's video libraries (e.g. **Movies**, **TV Shows**, **Collections**). On narrow windows the library strip scrolls horizontally cleanly without wrapping.
-- **Right cluster**:
-  - Compact **Search** field (focusable with `/`; typing navigates into Search or filters live, with a clear `×` button).
-  - **Server Switcher** pill showing the active server name (and a subtle connection indicator). Clicking opens a lightweight popover listing saved servers (one-click switch), **Add Server**, **Refresh**, and **Sign Out**.
+### Sidebar
+- **Server switcher** (top): server initial, server name, signed-in user (or "Offline"). Clicking opens the popover with saved servers (one-click switch), **Add Server**, **Refresh Library**, playback preferences, and **Sign Out**.
+- **Search** field (focus with `/`; typing opens Search, `Esc` clears).
+- **Home** (Continue Watching, Next Up, Latest) and **Favorites** (items marked as favorite across all libraries, via `Filters=IsFavorite`).
+- **Libraries** section: one entry per video library with an icon for its collection type (movies, TV shows, collections, home videos, music videos, other).
+- Sidebar entries are top-level: selecting one replaces the navigation history. Detail pages keep their parent entry highlighted and show a **Back** button (labelled with the previous page) at the top of the main column (`Esc` / `Alt+Left` also go back).
+- `Up` / `Down` / `Home` / `End` move focus between entries. The toggle button or `Cmd+\` / `Ctrl+\` collapses the sidebar to an icon rail (persisted in plugin storage). Below 720 px it collapses automatically and the toggle opens it as an overlay.
 
 ### Screen Map
 
@@ -50,7 +50,7 @@ Zoet's desktop shell already owns the 56 px left navigation rail (`BrowseView`).
 [ Sign-In / Add Server ]  <--- (no active server, or "Add Server" / 401 re-auth)
           │
           ▼
-     [ Home ]  ─── (click library tab / "View All") ───► [ Library Grid ]
+     [ Home ]  ─── (click sidebar library / "View All") ───► [ Library Grid ]
        │  │                                                     │
        │  └─── (quick resume / play on card) ──► [ Zoet Play Mode ]
        │                                                        │
@@ -229,7 +229,7 @@ plugins/official/emby/
     │   ├── ArtworkImage.tsx  # Lazy image with BlurHash / shimmer placeholder + proxy fallback
     │   ├── MediaCard.tsx     # 16:9 landscape card & 2:3 poster card variants
     │   ├── MediaRow.tsx      # Horizontal scrollable row with smooth chevron buttons
-    │   ├── TopNav.tsx        # Sticky top navigation bar, search box, server switcher popover
+    │   ├── Sidebar.tsx       # Sidebar: server switcher popover, search, Home / Favorites / libraries
     │   └── EpisodeRow.tsx    # Episode item row with thumbnail, progress, played toggle, actions
     ├── views/
     │   ├── LoginView.tsx     # Server setup & sign-in form (+ saved servers list when adding)

@@ -2,8 +2,10 @@ import { createZoetHost } from "@zoet/plugin-sdk";
 import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
 import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
-import { TopNav } from "./components/TopNav.tsx";
+import { ChevronLeftIcon } from "./components/Icons.tsx";
+import { Sidebar } from "./components/Sidebar.tsx";
 import { ProxiedImageCache, shouldProxyImages } from "./lib/imageLoader.ts";
+import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
 import { EmbyPlaybackController } from "./state/playbackController.ts";
 import { NavigationStack, type Route } from "./state/router.ts";
@@ -40,6 +42,8 @@ export function App() {
 
   const [route, setRoute] = createSignal<Route>(nav.current().route);
   const [canGoBack, setCanGoBack] = createSignal(false);
+  const [section, setSection] = createSignal<Route>(nav.section());
+  const [backRoute, setBackRoute] = createSignal<Route | null>(null);
   const [searchQuery, setSearchQuery] = createSignal("");
   const [libraries, setLibraries] = createSignal<MediaLibrary[]>([]);
   const [homeData, setHomeData] = createSignal<HomeData | null>(null);
@@ -73,6 +77,7 @@ export function App() {
   const proxyHeaders = createMemo(() => apiClient()?.authHeaders());
 
   const playback = new EmbyPlaybackController(host, () => apiClient());
+  const sidebar = createSidebarState(host);
 
   const showToast = (msg: string) => {
     if (toastTimer) clearTimeout(toastTimer);
@@ -83,6 +88,8 @@ export function App() {
   const syncRouteState = (scrollTop?: number) => {
     setRoute(nav.current().route);
     setCanGoBack(nav.canGoBack());
+    setSection(nav.section());
+    setBackRoute(nav.previous()?.route ?? null);
     requestAnimationFrame(() => {
       if (scrollEl) scrollEl.scrollTop = scrollTop ?? nav.current().scrollTop;
     });
@@ -165,10 +172,48 @@ export function App() {
     }
   };
 
-  const resetToHome = () => {
+  /** Sidebar entries are top-level: selecting one replaces the whole history. */
+  const selectSection = (next: Route) => {
     setSearchQuery("");
-    nav.reset({ kind: "home" });
+    sidebar.dismissOverlay();
+    nav.reset(next);
     syncRouteState(0);
+  };
+
+  const resetToHome = () => selectSection({ kind: "home" });
+
+  const selectLibrary = (lib: MediaLibrary) =>
+    selectSection({
+      kind: "library",
+      libraryId: lib.id,
+      title: lib.name,
+      collectionType: lib.collectionType,
+    });
+
+  const backLabel = createMemo(() => {
+    const prev = backRoute();
+    switch (prev?.kind) {
+      case "home":
+        return "Home";
+      case "favorites":
+        return "Favorites";
+      case "library":
+        return prev.title;
+      case "search":
+        return prev.query.trim() ? `Results for “${prev.query.trim()}”` : "Search";
+      case "detail":
+        return prev.titleHint || "Back";
+      default:
+        return "Back";
+    }
+  });
+
+  const focusSearch = () => {
+    sidebar.reveal();
+    requestAnimationFrame(() => {
+      searchInputEl?.focus();
+      searchInputEl?.select();
+    });
   };
 
   const handleSignIn = async (params: SignInParams) => {
@@ -282,6 +327,7 @@ export function App() {
       if (nav.current().route.kind === "search") {
         nav.replaceTop({ kind: "search", query: value });
         setRoute(nav.current().route);
+        setSection(nav.section());
       } else {
         pushRoute({ kind: "search", query: value });
       }
@@ -356,8 +402,7 @@ export function App() {
 
       if (e.key === "/" && !inInput && session() && !addingServer()) {
         e.preventDefault();
-        searchInputEl?.focus();
-        searchInputEl?.select();
+        focusSearch();
         return;
       }
       if (((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !inInput)) && canGoBack()) {
@@ -418,82 +463,107 @@ export function App() {
             />
           }
         >
-          <TopNav
-            route={route()}
-            canGoBack={canGoBack()}
-            libraries={libraries()}
-            activeServer={session()!.profile}
-            servers={servers()}
-            connectionStatus={connectionStatus()}
-            preferences={preferences()}
-            searchQuery={searchQuery()}
-            searchInputRef={(el) => {
-              searchInputEl = el;
-            }}
-            onBack={goBack}
-            onSelectHome={resetToHome}
-            onSelectLibrary={(lib) => {
-              setSearchQuery("");
-              pushRoute({
-                kind: "library",
-                libraryId: lib.id,
-                title: lib.name,
-                collectionType: lib.collectionType,
-              });
-            }}
-            onSearchChange={handleSearchChange}
-            onClearSearch={handleClearSearch}
-            onSwitchServer={(id) => void handleSwitchServer(id)}
-            onAddServer={() => {
-              setLoginPrefill({});
-              setAddingServer(true);
-            }}
-            onRefresh={handleRefresh}
-            onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
-            onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
-            onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
-            onSignOut={() => void handleSignOut()}
-          />
+          <div class="zs-layout" data-sidebar-mode={sidebar.mode()}>
+            <Sidebar
+              mode={sidebar.mode()}
+              section={section()}
+              libraries={libraries()}
+              activeServer={session()!.profile}
+              servers={servers()}
+              connectionStatus={connectionStatus()}
+              preferences={preferences()}
+              searchQuery={searchQuery()}
+              searchInputRef={(el) => {
+                searchInputEl = el;
+              }}
+              onToggleSidebar={sidebar.toggle}
+              onRevealSearch={focusSearch}
+              onSelectHome={resetToHome}
+              onSelectFavorites={() => selectSection({ kind: "favorites" })}
+              onSelectLibrary={selectLibrary}
+              onSearchChange={handleSearchChange}
+              onClearSearch={handleClearSearch}
+              onSwitchServer={(id) => void handleSwitchServer(id)}
+              onAddServer={() => {
+                setLoginPrefill({});
+                setAddingServer(true);
+              }}
+              onRefresh={handleRefresh}
+              onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+              onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
+              onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
+              onSignOut={() => void handleSignOut()}
+            />
+            <Show when={sidebar.mode() === "overlay"}>
+              <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+            </Show>
 
-          <main ref={scrollEl} class="emby-scroll">
-            <Switch>
-              <Match when={route().kind === "home"}>
-                <HomeView
-                  data={homeData()}
-                  loading={homeLoading()}
-                  error={homeError()}
-                  offline={connectionStatus() === "offline"}
-                  onOpenItem={handleOpenItem}
-                  onQuickPlay={(item) => void handlePlayItem(item)}
-                  onMarkPlayed={(item) => void handleMarkPlayedFromHome(item)}
-                  onOpenLibrary={(lib) =>
-                    pushRoute({
-                      kind: "library",
-                      libraryId: lib.id,
-                      title: lib.name,
-                      collectionType: lib.collectionType,
-                    })
-                  }
-                  onRefresh={handleRefresh}
-                  onSwitchServerAction={() => {
-                    setLoginPrefill({});
-                    setAddingServer(true);
-                  }}
-                  proxyCache={imageCache}
-                  proxyHeaders={proxyHeaders()}
-                  useProxy={useProxy()}
-                />
-              </Match>
+            <div class="zs-main">
+              <Show when={canGoBack()}>
+                <div class="zs-main-bar">
+                  <button
+                    type="button"
+                    class="zs-back-btn"
+                    title="Back (Esc)"
+                    aria-label={`Back to ${backLabel()}`}
+                    onClick={goBack}
+                  >
+                    <ChevronLeftIcon size={16} />
+                    <span class="zs-back-label">{backLabel()}</span>
+                  </button>
+                </div>
+              </Show>
+              <main ref={scrollEl} class="emby-scroll">
+                <Switch>
+                  <Match when={route().kind === "home"}>
+                    <HomeView
+                      data={homeData()}
+                      loading={homeLoading()}
+                      error={homeError()}
+                      offline={connectionStatus() === "offline"}
+                      onOpenItem={handleOpenItem}
+                      onQuickPlay={(item) => void handlePlayItem(item)}
+                      onMarkPlayed={(item) => void handleMarkPlayedFromHome(item)}
+                      onOpenLibrary={selectLibrary}
+                      onRefresh={handleRefresh}
+                      onSwitchServerAction={() => {
+                        setLoginPrefill({});
+                        setAddingServer(true);
+                      }}
+                      proxyCache={imageCache}
+                      proxyHeaders={proxyHeaders()}
+                      useProxy={useProxy()}
+                    />
+                  </Match>
 
-              <Match when={route().kind === "library" && apiClient()}>
-                {(_) => {
-                  const r = () => route() as Extract<Route, { kind: "library" }>;
-                  return (
+                  <Match when={route().kind === "library" && apiClient()}>
+                    {(_) => {
+                      const r = () => route() as Extract<Route, { kind: "library" }>;
+                      return (
+                        <LibraryView
+                          api={apiClient()!}
+                          libraryId={r().libraryId}
+                          title={r().title}
+                          collectionType={r().collectionType}
+                          refreshToken={refreshToken()}
+                          onOpenItem={handleOpenItem}
+                          onQuickPlay={(item) => void handlePlayItem(item)}
+                          onUnauthorized={handleUnauthorized}
+                          proxyCache={imageCache}
+                          proxyHeaders={proxyHeaders()}
+                          useProxy={useProxy()}
+                        />
+                      );
+                    }}
+                  </Match>
+
+                  <Match when={route().kind === "favorites" && apiClient()}>
                     <LibraryView
                       api={apiClient()!}
-                      libraryId={r().libraryId}
-                      title={r().title}
-                      collectionType={r().collectionType}
+                      libraryId=""
+                      title="Favorites"
+                      collectionType="mixed"
+                      favoritesOnly
                       refreshToken={refreshToken()}
                       onOpenItem={handleOpenItem}
                       onQuickPlay={(item) => void handlePlayItem(item)}
@@ -502,57 +572,57 @@ export function App() {
                       proxyHeaders={proxyHeaders()}
                       useProxy={useProxy()}
                     />
-                  );
-                }}
-              </Match>
+                  </Match>
 
-              <Match when={route().kind === "detail" && apiClient()}>
-                {(_) => {
-                  const r = () => route() as Extract<Route, { kind: "detail" }>;
-                  return (
-                    <DetailView
-                      api={apiClient()!}
-                      itemId={r().itemId}
-                      refreshToken={refreshToken()}
-                      defaultPlayMethod={preferences().playMethod}
-                      onPlayItem={(item, playlist, opts) =>
-                        void handlePlayItem(item, playlist, opts)
-                      }
-                      onOpenItem={handleOpenItem}
-                      onNotify={showToast}
-                      onMutated={() => void loadWorkspaceData(true)}
-                      onUnauthorized={handleUnauthorized}
-                      proxyCache={imageCache}
-                      proxyHeaders={proxyHeaders()}
-                      useProxy={useProxy()}
-                    />
-                  );
-                }}
-              </Match>
+                  <Match when={route().kind === "detail" && apiClient()}>
+                    {(_) => {
+                      const r = () => route() as Extract<Route, { kind: "detail" }>;
+                      return (
+                        <DetailView
+                          api={apiClient()!}
+                          itemId={r().itemId}
+                          refreshToken={refreshToken()}
+                          defaultPlayMethod={preferences().playMethod}
+                          onPlayItem={(item, playlist, opts) =>
+                            void handlePlayItem(item, playlist, opts)
+                          }
+                          onOpenItem={handleOpenItem}
+                          onNotify={showToast}
+                          onMutated={() => void loadWorkspaceData(true)}
+                          onUnauthorized={handleUnauthorized}
+                          proxyCache={imageCache}
+                          proxyHeaders={proxyHeaders()}
+                          useProxy={useProxy()}
+                        />
+                      );
+                    }}
+                  </Match>
 
-              <Match when={route().kind === "search" && apiClient()}>
-                {(_) => {
-                  const r = () => route() as Extract<Route, { kind: "search" }>;
-                  return (
-                    <SearchView
-                      api={apiClient()!}
-                      query={r().query}
-                      recentSearches={recentSearches()}
-                      onSelectRecentSearch={(term) => handleSearchChange(term)}
-                      onClearRecentSearches={handleClearRecentSearches}
-                      onRecordSearch={handleRecordSearch}
-                      onOpenItem={handleOpenItem}
-                      onQuickPlay={(item) => void handlePlayItem(item)}
-                      onUnauthorized={handleUnauthorized}
-                      proxyCache={imageCache}
-                      proxyHeaders={proxyHeaders()}
-                      useProxy={useProxy()}
-                    />
-                  );
-                }}
-              </Match>
-            </Switch>
-          </main>
+                  <Match when={route().kind === "search" && apiClient()}>
+                    {(_) => {
+                      const r = () => route() as Extract<Route, { kind: "search" }>;
+                      return (
+                        <SearchView
+                          api={apiClient()!}
+                          query={r().query}
+                          recentSearches={recentSearches()}
+                          onSelectRecentSearch={(term) => handleSearchChange(term)}
+                          onClearRecentSearches={handleClearRecentSearches}
+                          onRecordSearch={handleRecordSearch}
+                          onOpenItem={handleOpenItem}
+                          onQuickPlay={(item) => void handlePlayItem(item)}
+                          onUnauthorized={handleUnauthorized}
+                          proxyCache={imageCache}
+                          proxyHeaders={proxyHeaders()}
+                          useProxy={useProxy()}
+                        />
+                      );
+                    }}
+                  </Match>
+                </Switch>
+              </main>
+            </div>
+          </div>
         </Show>
       </Show>
 

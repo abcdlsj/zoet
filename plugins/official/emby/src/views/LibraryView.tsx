@@ -35,6 +35,8 @@ interface LibraryViewProps {
   libraryId: string;
   title: string;
   collectionType: LibraryCollectionType;
+  /** Lists favorites across all libraries (no parent, filter fixed to favorites). */
+  favoritesOnly?: boolean;
   refreshToken: number;
   onOpenItem: (item: MediaItem) => void;
   onQuickPlay: (item: MediaItem) => void;
@@ -47,7 +49,9 @@ interface LibraryViewProps {
 export function LibraryView(props: LibraryViewProps) {
   const [sortBy, setSortBy] = createSignal<LibrarySortField>("SortName");
   const [sortOrder, setSortOrder] = createSignal<SortOrder>("Ascending");
-  const [filter, setFilter] = createSignal<LibraryFilterMode>("all");
+  const [filter, setFilter] = createSignal<LibraryFilterMode>(
+    props.favoritesOnly ? "favorites" : "all",
+  );
   const [genre, setGenre] = createSignal("");
   const [genres, setGenres] = createSignal<GenreInfo[]>([]);
   const [items, setItems] = createSignal<MediaItem[]>([]);
@@ -64,7 +68,7 @@ export function LibraryView(props: LibraryViewProps) {
   createEffect(() => {
     const libId = props.libraryId;
     setGenre("");
-    void props.api.getGenres(libId).then((list) => {
+    void props.api.getGenres(libId || undefined).then((list) => {
       if (props.libraryId === libId) {
         setGenres(list);
       }
@@ -79,7 +83,7 @@ export function LibraryView(props: LibraryViewProps) {
 
     try {
       const res = await props.api.getLibraryItems({
-        parentId: props.libraryId,
+        parentId: props.libraryId || undefined,
         collectionType: props.collectionType,
         sortBy: sortBy(),
         sortOrder: sortOrder(),
@@ -154,22 +158,24 @@ export function LibraryView(props: LibraryViewProps) {
         </div>
 
         <div class="library-toolbar">
-          <div class="segmented" role="tablist" aria-label="Filter items">
-            <For each={FILTER_OPTIONS}>
-              {(opt) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={filter() === opt.value}
-                  class="segmented-item"
-                  classList={{ "is-active": filter() === opt.value }}
-                  onClick={() => setFilter(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Show when={!props.favoritesOnly}>
+            <div class="segmented" role="tablist" aria-label="Filter items">
+              <For each={FILTER_OPTIONS}>
+                {(opt) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={filter() === opt.value}
+                    class="segmented-item"
+                    classList={{ "is-active": filter() === opt.value }}
+                    onClick={() => setFilter(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
 
           <Show when={genres().length > 0}>
             <select
@@ -235,14 +241,20 @@ export function LibraryView(props: LibraryViewProps) {
           when={items().length > 0}
           fallback={
             <div class="empty-state">
-              <h2 class="empty-title">No matching items</h2>
-              <p class="empty-copy">Try clearing your active filter or genre selection.</p>
-              <Show when={filter() !== "all" || genre() !== ""}>
+              <h2 class="empty-title">
+                {props.favoritesOnly && genre() === "" ? "No favorites yet" : "No matching items"}
+              </h2>
+              <p class="empty-copy">
+                {props.favoritesOnly && genre() === ""
+                  ? "Mark movies, shows or collections as favorites to see them here."
+                  : "Try clearing your active filter or genre selection."}
+              </p>
+              <Show when={(!props.favoritesOnly && filter() !== "all") || genre() !== ""}>
                 <button
                   type="button"
                   class="btn"
                   onClick={() => {
-                    setFilter("all");
+                    setFilter(props.favoritesOnly ? "favorites" : "all");
                     setGenre("");
                   }}
                 >
