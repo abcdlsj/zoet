@@ -106,6 +106,31 @@ export interface HostHttpResponse {
   body: string;
 }
 
+export interface HubPreviewItem {
+  /** Plugin-scoped opaque id passed back to `hub:open` when the user taps the item. */
+  id: string;
+  title: string;
+  subtitle?: string;
+  artworkUrl?: string;
+  aspect?: "landscape" | "poster" | "square";
+  /** Optional 0..1 playback progress indicator. */
+  progress?: number;
+  badge?: string;
+  actionKind?: "open" | "play";
+}
+
+export interface PluginHubSummary {
+  statusText?: string;
+  sectionTitle?: string;
+  items: HubPreviewItem[];
+  updatedAt: number;
+}
+
+export interface HubOpenEvent {
+  itemId: string;
+  actionKind?: "open" | "play";
+}
+
 export interface HostRpcRequestMessage {
   ns: typeof ZOET_RPC_NAMESPACE;
   kind: "request";
@@ -126,7 +151,8 @@ export interface HostRpcRequestMessage {
     | "storage.delete"
     | "secrets.get"
     | "secrets.set"
-    | "secrets.delete";
+    | "secrets.delete"
+    | "hub.publishSummary";
   params?: unknown;
 }
 
@@ -142,7 +168,7 @@ export interface HostRpcResponseMessage {
 export interface HostRpcEventMessage {
   ns: typeof ZOET_RPC_NAMESPACE;
   kind: "event";
-  event: keyof PlaybackEventMap | "theme:update";
+  event: keyof PlaybackEventMap | "theme:update" | "hub:open";
   payload: unknown;
 }
 
@@ -181,6 +207,10 @@ export interface HostBridge {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
     delete(key: string): Promise<void>;
+  };
+  hub: {
+    publishSummary(summary: PluginHubSummary): Promise<void>;
+    onOpen(handler: (event: HubOpenEvent) => void): () => void;
   };
   onThemeChange(handler: (vars: Record<string, string>) => void): () => void;
   dispose(): void;
@@ -388,6 +418,10 @@ export function createZoetHost(options?: {
       get: (key) => call<string | null>("secrets.get", { key }),
       set: (key, value) => call<void>("secrets.set", { key, value }),
       delete: (key) => call<void>("secrets.delete", { key }),
+    },
+    hub: {
+      publishSummary: (summary) => call<void>("hub.publishSummary", summary),
+      onOpen: (handler) => subscribe("hub:open", handler as (payload: unknown) => void),
     },
     onThemeChange: (handler) =>
       subscribe("theme:update", handler as (payload: unknown) => void),

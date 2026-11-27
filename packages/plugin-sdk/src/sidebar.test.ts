@@ -37,6 +37,14 @@ describe("sidebar helpers", () => {
     assert.equal(resolveSidebarMode({ narrow: false, collapsed: true, overlayOpen: true }), "rail");
     assert.equal(resolveSidebarMode({ narrow: true, collapsed: false, overlayOpen: false }), "rail");
     assert.equal(resolveSidebarMode({ narrow: true, collapsed: true, overlayOpen: true }), "overlay");
+    assert.equal(
+      resolveSidebarMode({ narrow: true, compact: true, collapsed: false, overlayOpen: false }),
+      "hidden",
+    );
+    assert.equal(
+      resolveSidebarMode({ narrow: true, compact: true, collapsed: true, overlayOpen: true }),
+      "overlay",
+    );
   });
 
   it("computes the next focus index and clamps at the ends", () => {

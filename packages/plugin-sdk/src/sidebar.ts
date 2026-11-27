@@ -11,6 +11,12 @@ export const SIDEBAR_NARROW_MAX_WIDTH = 720;
 /** Media query matching {@link SIDEBAR_NARROW_MAX_WIDTH}. */
 export const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`;
 
+/** Below this width (e.g. phones) the persistent rail hides completely to reclaim full width. */
+export const SIDEBAR_COMPACT_MAX_WIDTH = 600;
+
+/** Media query matching {@link SIDEBAR_COMPACT_MAX_WIDTH}. */
+export const SIDEBAR_COMPACT_QUERY = `(max-width: ${SIDEBAR_COMPACT_MAX_WIDTH}px)`;
+
 /** Plugin storage key for the persisted collapsed state. */
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "ui.sidebarCollapsed.v1";
 
@@ -33,18 +39,20 @@ export function clampSidebarWidth(width: unknown): number {
 /** Attribute that marks focusable sidebar entries for keyboard navigation. */
 export const SIDEBAR_ITEM_ATTR = "data-sidebar-item";
 
-export type SidebarMode = "full" | "rail" | "overlay";
+export type SidebarMode = "full" | "rail" | "overlay" | "hidden";
 
 /**
  * Resolves how the sidebar is shown. Wide windows honor the user's collapsed
- * preference. Narrow windows always show the rail, and the toggle opens the
- * full sidebar as a temporary overlay instead.
+ * preference. Narrow windows show the rail (or temporary overlay). Compact
+ * mobile widths hide the rail entirely and slide the sidebar in as a drawer.
  */
 export function resolveSidebarMode(state: {
   narrow: boolean;
+  compact?: boolean;
   collapsed: boolean;
   overlayOpen: boolean;
 }): SidebarMode {
+  if (state.compact) return state.overlayOpen ? "overlay" : "hidden";
   if (state.narrow) return state.overlayOpen ? "overlay" : "rail";
   return state.collapsed ? "rail" : "full";
 }

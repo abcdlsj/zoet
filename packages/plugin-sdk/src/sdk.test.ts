@@ -211,6 +211,45 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     await Promise.all([p1, p2, p3, p4, p5]);
     host.dispose();
   });
+
+  it("publishes hub summaries and routes hub:open events", async () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+      timeoutMs: 1000,
+    });
+
+    const summary = {
+      statusText: "Home NAS",
+      sectionTitle: "Continue Watching",
+      items: [{ id: "item-1", title: "Spirited Away", progress: 0.4 }],
+      updatedAt: 1700000000000,
+    };
+    const publishPromise = host.hub.publishSummary(summary);
+    assert.equal(ch.sentToParent[0].method, "hub.publishSummary");
+    assert.deepEqual(ch.sentToParent[0].params, summary);
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "response",
+      id: ch.sentToParent[0].id,
+      ok: true,
+      result: null,
+    });
+    await publishPromise;
+
+    const opened: Array<{ itemId: string; actionKind?: string }> = [];
+    const unsub = host.hub.onOpen((ev) => opened.push(ev));
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "hub:open",
+      payload: { itemId: "item-1", actionKind: "play" },
+    });
+    assert.deepEqual(opened, [{ itemId: "item-1", actionKind: "play" }]);
+    unsub();
+    host.dispose();
+  });
 });
 
 describe("handleContextMenu", () => {
