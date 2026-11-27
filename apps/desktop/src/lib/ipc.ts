@@ -462,6 +462,11 @@ export async function setWindowFullscreen(fullscreen: boolean): Promise<void> {
   await getCurrentWebviewWindow().setFullscreen(fullscreen);
 }
 
+export async function isWindowFullscreen(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return getCurrentWebviewWindow().isFullscreen();
+}
+
 export async function setWindowAlwaysOnTop(pinned: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWebviewWindow().setAlwaysOnTop(pinned);

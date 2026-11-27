@@ -302,15 +302,16 @@ pub fn run() {
             window.on_window_event(move |event| match event {
                 WindowEvent::Resized(size) => {
                     comp_for_events.sync_bounds(&win_for_events);
-                    if let Ok(mut mgr) = upscale_for_events.lock() {
+                    let changed = upscale_for_events.lock().ok().and_then(|mut mgr| {
                         let prev = mgr.status().effective_preset;
                         let (status, shaders, deband) =
                             mgr.update_geometry(None, Some(size.height));
-                        if status.effective_preset != prev {
-                            let _ = engine_for_events.set_glsl_shaders(&shaders);
-                            let _ = engine_for_events.set_deband(deband);
-                            let _ = win_for_events.emit("zoet://upscale-status", status);
-                        }
+                        (status.effective_preset != prev).then_some((status, shaders, deband))
+                    });
+                    if let Some((status, shaders, deband)) = changed {
+                        let _ = engine_for_events.set_glsl_shaders(&shaders);
+                        let _ = engine_for_events.set_deband(deband);
+                        let _ = win_for_events.emit("zoet://upscale-status", status);
                     }
                 }
                 WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {

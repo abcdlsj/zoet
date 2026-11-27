@@ -1,4 +1,9 @@
-import { handleSidebarKeyDown, type SidebarMode } from "@zoet/plugin-sdk/sidebar";
+import {
+  handleSidebarKeyDown,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  type SidebarMode,
+} from "@zoet/plugin-sdk/sidebar";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import type { LibraryCollectionType, PluginPreferences, ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
@@ -24,6 +29,7 @@ import {
 
 interface SidebarProps {
   mode: SidebarMode;
+  width: number;
   /** The sidebar section of the current page (detail pages pass their parent). */
   section: Route;
   hasLibraries: boolean;
@@ -32,6 +38,9 @@ interface SidebarProps {
   connectionStatus: "online" | "offline";
   preferences: PluginPreferences;
   onToggleSidebar: () => void;
+  onResizeWidth: (width: number, persist?: boolean) => void;
+  onResizeStateChange: (active: boolean) => void;
+  onResetWidth: () => void;
   onSelectHome: () => void;
   onSelectFavorites: () => void;
   onSelectMedia: () => void;
@@ -96,6 +105,48 @@ export function Sidebar(props: SidebarProps) {
   const rail = () => props.mode === "rail";
   const offline = () => props.connectionStatus === "offline";
   const initial = () => (props.activeServer.name.trim()[0] ?? "E").toUpperCase();
+
+  let dragStartX = 0;
+  let dragStartWidth = props.width;
+  let activePointerId: number | null = null;
+
+  const handleResizePointerDown = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (e.button !== 0 || rail()) return;
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    dragStartX = e.clientX;
+    dragStartWidth = props.width;
+    props.onResizeStateChange(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleResizePointerMove = (e: PointerEvent) => {
+    if (activePointerId !== e.pointerId) return;
+    props.onResizeWidth(dragStartWidth + (e.clientX - dragStartX), false);
+  };
+
+  const finishResize = (e: PointerEvent & { currentTarget: HTMLDivElement }) => {
+    if (activePointerId !== e.pointerId) return;
+    activePointerId = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    props.onResizeWidth(dragStartWidth + (e.clientX - dragStartX), true);
+    props.onResizeStateChange(false);
+  };
+
+  const handleResizeKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      props.onResizeWidth(props.width - 12, true);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      props.onResizeWidth(props.width + 12, true);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      props.onResetWidth();
+    }
+  };
 
   return (
     <aside class="zs-sidebar emby-sidebar" aria-label="Emby navigation">
@@ -325,6 +376,26 @@ export function Sidebar(props: SidebarProps) {
           </Show>
         </nav>
       </div>
+
+      <Show when={!rail()}>
+        <div
+          class="zs-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          aria-valuemin={SIDEBAR_MIN_WIDTH}
+          aria-valuemax={SIDEBAR_MAX_WIDTH}
+          aria-valuenow={props.width}
+          tabIndex={0}
+          title="Drag to resize sidebar (double-click to reset)"
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={finishResize}
+          onPointerCancel={finishResize}
+          onDblClick={props.onResetWidth}
+          onKeyDown={handleResizeKeyDown}
+        />
+      </Show>
     </aside>
   );
 }

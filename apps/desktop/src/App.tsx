@@ -47,7 +47,13 @@ import {
 } from "./lib/playerContextMenuModel";
 import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
-import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
+import {
+  clearRecentMedia,
+  isLocalMediaPath,
+  loadRecentMedia,
+  removeRecentMedia,
+  upsertRecentMedia,
+} from "./lib/recentStore";
 import {
   applyWindowOpacity,
   loadAppSettings,
@@ -524,6 +530,15 @@ export function App() {
         updatedAt: Date.now(),
       }),
     );
+  }
+
+  function handleRemoveRecent(path: string) {
+    setRecentItems((prev) => removeRecentMedia(prev, path));
+  }
+
+  function handleClearRecent() {
+    clearRecentMedia();
+    setRecentItems([]);
   }
 
   function handleSelectTab(tabId: string) {
@@ -1259,6 +1274,7 @@ export function App() {
   onMount(() => {
     const onResize = () => {
       setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+      void ipc.isWindowFullscreen().then((fs) => setFullscreen(fs));
       if (os() !== "macos") {
         void ipc.isWindowMaximized().then((m) => setMaximized(m));
       }
@@ -1437,6 +1453,8 @@ export function App() {
       classList={{
         "mode-play": mode() === "play",
         "mode-browse": mode() !== "play",
+        "is-fullscreen": fullscreen(),
+        "is-maximized": maximized(),
         "cursor-hidden": mode() === "play" && !hudVisible(),
       }}
     >
@@ -1462,6 +1480,8 @@ export function App() {
         onClearPluginData={(id) => void handleClearPluginData(id)}
         onOpenDialog={handleOpenDialog}
         onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+        onRemoveRecent={handleRemoveRecent}
+        onClearRecent={handleClearRecent}
         onExpandMini={expandFromMiniPlayer}
         onToggleMiniPause={() => void ipc.togglePause()}
         onCloseMini={stopAndReturnToBrowse}

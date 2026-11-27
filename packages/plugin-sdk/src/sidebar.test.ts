@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  clampSidebarWidth,
   handleSidebarKeyDown,
   isSidebarToggleShortcut,
   nextSidebarIndex,
   resolveSidebarMode,
+  SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_ITEM_ATTR,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
 } from "./sidebar.ts";
 
 const key = (overrides: Partial<Parameters<typeof isSidebarToggleShortcut>[0]>) => ({
@@ -76,5 +80,14 @@ describe("sidebar helpers", () => {
     assert.deepEqual(focused, [1], "no move past the first item");
     assert.equal(handleSidebarKeyDown(ev("a", items[0]), container), false);
     assert.equal(prevented, 2);
+  });
+
+  it("clamps and rounds persisted sidebar widths within bounds", () => {
+    assert.equal(clampSidebarWidth(undefined), SIDEBAR_DEFAULT_WIDTH);
+    assert.equal(clampSidebarWidth("wide"), SIDEBAR_DEFAULT_WIDTH);
+    assert.equal(clampSidebarWidth(Number.NaN), SIDEBAR_DEFAULT_WIDTH);
+    assert.equal(clampSidebarWidth(80), SIDEBAR_MIN_WIDTH);
+    assert.equal(clampSidebarWidth(900), SIDEBAR_MAX_WIDTH);
+    assert.equal(clampSidebarWidth(264.6), 265);
   });
 });

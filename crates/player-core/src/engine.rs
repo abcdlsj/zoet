@@ -104,9 +104,10 @@ impl PlayerEngine {
             return Err(err);
         }
 
-        let warn_level = CString::new("warn").expect("static string has no NUL");
+        let log_level = std::env::var("ZOET_MPV_LOG").unwrap_or_else(|_| "warn".to_string());
+        let c_log_level = CString::new(log_level).unwrap_or_else(|_| CString::new("warn").unwrap());
         unsafe {
-            ffi::mpv_request_log_messages(handle.as_ptr(), warn_level.as_ptr());
+            ffi::mpv_request_log_messages(handle.as_ptr(), c_log_level.as_ptr());
         }
 
         if let Err(err) = register_observers(&handle) {

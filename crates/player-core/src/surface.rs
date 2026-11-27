@@ -144,7 +144,11 @@ mod tests {
     #[test]
     fn baseline_options_configure_streaming_cache_and_triple_buffered_swapchain() {
         let opts = baseline_mpv_options("auto-safe", RenderBackend::Auto);
-        let get = |key: &str| opts.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
+        let get = |key: &str| {
+            opts.iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.as_str())
+        };
         assert_eq!(get("cache"), Some("yes"));
         assert_eq!(get("demuxer-max-bytes"), Some("256MiB"));
         assert_eq!(get("demuxer-max-back-bytes"), Some("64MiB"));

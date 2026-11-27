@@ -52,6 +52,26 @@ export function upsertRecentMedia(
   return next;
 }
 
+export function removeRecentMedia(
+  items: RecentMediaItem[],
+  path: string,
+): RecentMediaItem[] {
+  const next = items.filter((item) => item.path !== path);
+  if (next.length === items.length) {
+    return items;
+  }
+  try {
+    if (next.length === 0) {
+      localStorage.removeItem(STORAGE_KEY);
+    } else {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+  return next;
+}
+
 export function clearRecentMedia(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);

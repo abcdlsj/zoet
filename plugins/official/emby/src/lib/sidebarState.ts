@@ -1,25 +1,38 @@
 import type { HostBridge } from "@zoet/plugin-sdk";
 import {
+  clampSidebarWidth,
   isSidebarToggleShortcut,
   resolveSidebarMode,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
+  SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_NARROW_QUERY,
+  SIDEBAR_WIDTH_STORAGE_KEY,
   type SidebarMode,
 } from "@zoet/plugin-sdk/sidebar";
 import { createMemo, createSignal, onCleanup } from "solid-js";
 
 export interface SidebarState {
   mode: () => SidebarMode;
+  /** Expanded sidebar width in CSS pixels (preserved across collapse/expand and launches). */
+  width: () => number;
+  /** True while the user is actively dragging the sidebar resize handle. */
+  resizing: () => boolean;
   /** Collapses or expands the sidebar (opens the overlay in narrow windows). */
   toggle: () => void;
   /** Shows the full sidebar (expands, or opens the overlay when narrow). */
   reveal: () => void;
   /** Closes the narrow-window overlay after a selection. */
   dismissOverlay: () => void;
+  /** Updates the expanded sidebar width; persists to isolated plugin storage when `persist` is true. */
+  setWidth: (width: number, persist?: boolean) => void;
+  /** Marks active pointer drag state to disable width transition and text selection. */
+  setResizing: (active: boolean) => void;
+  /** Restores the default expanded sidebar width and persists it. */
+  resetWidth: () => void;
 }
 
 /**
- * Sidebar collapse state: persisted user preference, narrow-window auto rail,
+ * Sidebar collapse & drag-resize state: persisted user preference, narrow-window auto rail,
  * and the Cmd/Ctrl+\ shortcut. Must be called inside a component.
  */
 export function createSidebarState(host: HostBridge): SidebarState {
@@ -30,6 +43,8 @@ export function createSidebarState(host: HostBridge): SidebarState {
   const [narrow, setNarrow] = createSignal(media?.matches ?? false);
   const [collapsed, setCollapsed] = createSignal(false);
   const [overlayOpen, setOverlayOpen] = createSignal(false);
+  const [width, setWidthSignal] = createSignal(SIDEBAR_DEFAULT_WIDTH);
+  const [resizing, setResizing] = createSignal(false);
 
   const onMediaChange = (e: MediaQueryListEvent) => {
     setNarrow(e.matches);
@@ -44,23 +59,44 @@ export function createSidebarState(host: HostBridge): SidebarState {
     })
     .catch(() => {});
 
+  void host.storage
+    .get<number>(SIDEBAR_WIDTH_STORAGE_KEY)
+    .then((value) => {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        setWidthSignal(clampSidebarWidth(value));
+      }
+    })
+    .catch(() => {});
+
   const mode = createMemo(() =>
     resolveSidebarMode({ narrow: narrow(), collapsed: collapsed(), overlayOpen: overlayOpen() }),
   );
 
-  const setPersisted = (value: boolean) => {
+  const setPersistedCollapsed = (value: boolean) => {
     setCollapsed(value);
     void host.storage.set(SIDEBAR_COLLAPSED_STORAGE_KEY, value).catch(() => {});
   };
 
+  const setWidth = (nextWidth: number, persist = false) => {
+    const clamped = clampSidebarWidth(nextWidth);
+    setWidthSignal(clamped);
+    if (persist) {
+      void host.storage.set(SIDEBAR_WIDTH_STORAGE_KEY, clamped).catch(() => {});
+    }
+  };
+
+  const resetWidth = () => {
+    setWidth(SIDEBAR_DEFAULT_WIDTH, true);
+  };
+
   const toggle = () => {
     if (narrow()) setOverlayOpen((open) => !open);
-    else setPersisted(!collapsed());
+    else setPersistedCollapsed(!collapsed());
   };
 
   const reveal = () => {
     if (narrow()) setOverlayOpen(true);
-    else if (collapsed()) setPersisted(false);
+    else if (collapsed()) setPersistedCollapsed(false);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -81,5 +117,15 @@ export function createSidebarState(host: HostBridge): SidebarState {
     window.removeEventListener("keydown", onKeyDown, true);
   });
 
-  return { mode, toggle, reveal, dismissOverlay: () => setOverlayOpen(false) };
+  return {
+    mode,
+    width,
+    resizing,
+    toggle,
+    reveal,
+    dismissOverlay: () => setOverlayOpen(false),
+    setWidth,
+    setResizing,
+    resetWidth,
+  };
 }

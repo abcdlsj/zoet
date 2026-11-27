@@ -1,5 +1,6 @@
-import { For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
+import { clampMenuPosition } from "../lib/playerContextMenuModel";
 import type {
   PlaybackSnapshot,
   PluginDescriptor,
@@ -52,6 +53,8 @@ interface BrowseViewProps {
   onClearPluginData: (pluginId: string) => void;
   onOpenDialog: () => void;
   onOpenRecent: (item: RecentMediaItem) => void;
+  onRemoveRecent: (path: string) => void;
+  onClearRecent: () => void;
   onExpandMini: () => void;
   onToggleMiniPause: () => void;
   onCloseMini: () => void;
@@ -69,6 +72,62 @@ interface BrowseViewProps {
  *   returning restores scroll position with zero network reload.
  */
 export function BrowseView(props: BrowseViewProps) {
+  const [armedClearRecent, setArmedClearRecent] = createSignal(false);
+  const [recentMenu, setRecentMenu] = createSignal<{
+    item: RecentMediaItem;
+    x: number;
+    y: number;
+  } | null>(null);
+  let clearRecentTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(clearRecentTimer));
+
+  createEffect(() => {
+    if (!recentMenu()) return;
+    const dismiss = () => setRecentMenu(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement | null)?.closest(".recent-context-menu")) return;
+      dismiss();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dismiss();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("resize", dismiss);
+    onCleanup(() => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("resize", dismiss);
+    });
+  });
+
+  function openRecentContextMenu(e: MouseEvent, item: RecentMediaItem) {
+    e.preventDefault();
+    e.stopPropagation();
+    const pos = clampMenuPosition(
+      e.clientX,
+      e.clientY,
+      196,
+      118,
+      window.innerWidth,
+      window.innerHeight,
+    );
+    setRecentMenu({ item, x: pos.x, y: pos.y });
+  }
+
+  function handleClearAllRecent() {
+    clearTimeout(clearRecentTimer);
+    if (armedClearRecent()) {
+      setArmedClearRecent(false);
+      props.onClearRecent();
+      return;
+    }
+    setArmedClearRecent(true);
+    clearRecentTimer = setTimeout(() => setArmedClearRecent(false), 3000);
+  }
+
   const isHome = () => props.activeTab === HOME_TAB;
   const isPluginsList = () => props.activeTab === PLUGINS_TAB;
   const openedPlugin = () =>
@@ -198,7 +257,17 @@ export function BrowseView(props: BrowseViewProps) {
 
             <Show when={props.recentItems.length > 0}>
               <section class="recent-section">
-                <h2 class="section-heading">Recently Played</h2>
+                <div class="recent-section-header">
+                  <h2 class="section-heading">Recently Played</h2>
+                  <button
+                    type="button"
+                    class="recent-clear-btn"
+                    classList={{ "is-danger": armedClearRecent() }}
+                    onClick={handleClearAllRecent}
+                  >
+                    {armedClearRecent() ? "Click again to clear" : "Clear all"}
+                  </button>
+                </div>
                 <div class="recent-grid">
                   <For each={props.recentItems}>
                     {(item) => {
@@ -208,45 +277,62 @@ export function BrowseView(props: BrowseViewProps) {
                           : 0;
                       const thumb = () => props.thumbnails[item.path];
                       return (
-                        <button
-                          type="button"
-                          class="recent-card"
-                          onClick={() => props.onOpenRecent(item)}
-                          title={item.path}
+                        <div
+                          class="recent-card-wrap"
+                          onContextMenu={(e) => openRecentContextMenu(e, item)}
                         >
-                          <div
-                            class="recent-thumb"
-                            classList={{ "is-loading": !thumb() || thumb()?.status === "loading" }}
+                          <button
+                            type="button"
+                            class="recent-card"
+                            onClick={() => props.onOpenRecent(item)}
+                            title={item.path}
                           >
-                            <Show when={thumb()?.status === "ready" && thumb()?.url}>
-                              {(src) => (
-                                <img
-                                  class="recent-thumb-img"
-                                  src={src()}
-                                  alt={item.title}
-                                  decoding="async"
-                                />
-                              )}
-                            </Show>
                             <div
-                              class="recent-play-badge"
-                              classList={{ "has-preview": thumb()?.status === "ready" }}
+                              class="recent-thumb"
+                              classList={{ "is-loading": !thumb() || thumb()?.status === "loading" }}
                             >
-                              <PlayIcon size={20} class="recent-play-glyph" />
+                              <Show when={thumb()?.status === "ready" && thumb()?.url}>
+                                {(src) => (
+                                  <img
+                                    class="recent-thumb-img"
+                                    src={src()}
+                                    alt={item.title}
+                                    decoding="async"
+                                  />
+                                )}
+                              </Show>
+                              <div
+                                class="recent-play-badge"
+                                classList={{ "has-preview": thumb()?.status === "ready" }}
+                              >
+                                <PlayIcon size={20} class="recent-play-glyph" />
+                              </div>
+                              <div class="recent-progress-rail">
+                                <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
+                              </div>
                             </div>
-                            <div class="recent-progress-rail">
-                              <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
+                            <div class="recent-meta">
+                              <span class="recent-title">{item.title}</span>
+                              <span class="recent-time tabular-nums">
+                                {item.duration > 0
+                                  ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
+                                  : "Local file"}
+                              </span>
                             </div>
-                          </div>
-                          <div class="recent-meta">
-                            <span class="recent-title">{item.title}</span>
-                            <span class="recent-time tabular-nums">
-                              {item.duration > 0
-                                ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                                : "Local file"}
-                            </span>
-                          </div>
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            class="recent-remove-btn"
+                            title={`Remove “${item.title}” from recent`}
+                            aria-label={`Remove ${item.title} from recently played`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              props.onRemoveRecent(item.path);
+                            }}
+                          >
+                            <CloseIcon size={12} />
+                          </button>
+                        </div>
                       );
                     }}
                   </For>
@@ -283,6 +369,55 @@ export function BrowseView(props: BrowseViewProps) {
           </For>
         </div>
       </div>
+
+      <Show when={recentMenu()}>
+        {(menu) => (
+          <div
+            class="recent-context-menu"
+            role="menu"
+            aria-label="Recent item actions"
+            style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <button
+              type="button"
+              class="recent-ctx-item"
+              role="menuitem"
+              onClick={() => {
+                const target = menu().item;
+                setRecentMenu(null);
+                props.onOpenRecent(target);
+              }}
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              class="recent-ctx-item is-danger"
+              role="menuitem"
+              onClick={() => {
+                const targetPath = menu().item.path;
+                setRecentMenu(null);
+                props.onRemoveRecent(targetPath);
+              }}
+            >
+              Remove from Recent
+            </button>
+            <div class="recent-ctx-sep" role="separator" />
+            <button
+              type="button"
+              class="recent-ctx-item"
+              role="menuitem"
+              onClick={() => {
+                setRecentMenu(null);
+                props.onClearRecent();
+              }}
+            >
+              Clear All History
+            </button>
+          </div>
+        )}
+      </Show>
 
       {/* Transparent cutout frame aligned with the native Mini-Player viewport rect */}
       <Show when={props.miniActive && !props.hidden}>

@@ -282,7 +282,10 @@ impl EventProcessor {
             MpvPropertyUpdate::Pause(paused) => {
                 snapshot.paused = paused;
                 if snapshot.path.is_some()
-                    && !matches!(snapshot.state, PlaybackState::Loading | PlaybackState::Ended)
+                    && !matches!(
+                        snapshot.state,
+                        PlaybackState::Loading | PlaybackState::Ended
+                    )
                 {
                     snapshot.state = if paused {
                         PlaybackState::Paused
@@ -441,11 +444,7 @@ impl EventProcessor {
     /// Emits `HudEvent::PlaybackReady` once per loaded item after headers are parsed,
     /// initial seek/buffering finishes (`PlaybackRestart` and not `paused-for-cache`),
     /// and the video output is configured when a video track is present.
-    fn maybe_emit_playback_ready(
-        &mut self,
-        snapshot: &PlaybackSnapshot,
-        out: &mut DispatchBatch,
-    ) {
+    fn maybe_emit_playback_ready(&mut self, snapshot: &PlaybackSnapshot, out: &mut DispatchBatch) {
         if self.ready_emitted
             || !self.file_loaded
             || !self.playback_restarted

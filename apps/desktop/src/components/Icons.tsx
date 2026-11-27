@@ -190,12 +190,27 @@ export function CheckIcon(props: IconProps): JSX.Element {
   );
 }
 
-export function UpscaleIcon(props: IconProps): JSX.Element {
+export function UpscaleIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return (
     <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
-      <path d="m9 15 6-6" />
-      <path d="M11 9h4v4" />
+      <path
+        d="M10 6.2Q10.6 11.9 16.3 12.5Q10.6 13.1 10 18.8Q9.4 13.1 3.7 12.5Q9.4 11.9 10 6.2Z"
+        fill={props.active ? "currentColor" : "none"}
+        stroke-width={props.active ? 1.35 : 1.6}
+      />
+      <path
+        d="M18.2 4.4Q18.5 6.9 21 7.2Q18.5 7.5 18.2 10Q17.9 7.5 15.4 7.2Q17.9 6.9 18.2 4.4Z"
+        fill={props.active ? "currentColor" : "none"}
+        stroke-width={props.active ? 1.15 : 1.45}
+      />
+      <circle
+        cx="18.2"
+        cy="17.6"
+        r={props.active ? 1.15 : 0.95}
+        fill="currentColor"
+        stroke="none"
+        opacity={props.active ? 0.95 : 0.72}
+      />
     </svg>
   );
 }

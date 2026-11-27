@@ -188,7 +188,8 @@ export function FloatingOsc(props: FloatingOscProps) {
   }
 
   const isNonDefaultSpeed = () => Math.abs(props.snapshot.speed - 1.0) > 0.01;
-  const isUpscaleActive = () => props.upscaleStatus.selectedPreset !== "off";
+  const isUpscaleSelected = () => props.upscaleStatus.selectedPreset !== "off";
+  const isUpscaleLit = () => props.upscaleStatus.effectivePreset !== "off";
 
   return (
     <div
@@ -545,15 +546,17 @@ export function FloatingOsc(props: FloatingOscProps) {
 
             <button
               type="button"
-              class="icon-btn"
+              class="icon-btn upscale-btn"
               classList={{
-                "is-active": isUpscaleActive() || props.activePopover === "upscale",
+                "is-active": props.activePopover === "upscale",
+                "is-lit": isUpscaleLit(),
+                "is-bypassed": isUpscaleSelected() && !isUpscaleLit(),
               }}
               title="4K GPU Super-Resolution"
               aria-label="GPU super-resolution presets"
               onClick={() => togglePopover("upscale")}
             >
-              <UpscaleIcon size={17} />
+              <UpscaleIcon size={17} active={isUpscaleLit()} />
             </button>
 
             <button

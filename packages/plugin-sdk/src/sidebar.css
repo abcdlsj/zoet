@@ -51,8 +51,58 @@
   transition: width 160ms ease-out;
 }
 
+.zs-layout.is-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: col-resize;
+}
+
+.zs-layout.is-resizing .zs-sidebar {
+  transition: none;
+}
+
+.zs-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  z-index: 30;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.zs-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 120ms ease-out;
+}
+
+.zs-resize-handle:hover::after,
+.zs-resize-handle:focus-visible::after {
+  background: color-mix(in srgb, var(--zoet-text) 24%, transparent);
+}
+
+.zs-layout.is-resizing .zs-resize-handle::after {
+  background: color-mix(in srgb, var(--zoet-text) 42%, transparent);
+}
+
+.zs-resize-handle:focus-visible {
+  outline: none;
+}
+
 .zs-layout[data-sidebar-mode="rail"] .zs-sidebar {
   width: var(--zs-rail-width);
+}
+
+.zs-layout[data-sidebar-mode="rail"] .zs-resize-handle {
+  display: none;
 }
 
 /* Narrow windows: the rail keeps its place and the full sidebar floats above content. */

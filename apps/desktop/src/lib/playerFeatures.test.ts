@@ -6,7 +6,12 @@ import {
   contextMenuNodesEqual,
 } from "./playerContextMenuModel";
 import { parsePlayerMenuAction } from "./playerMenu";
-import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./recentStore";
+import {
+  isLocalMediaPath,
+  loadRecentMedia,
+  removeRecentMedia,
+  upsertRecentMedia,
+} from "./recentStore";
 import {
   DEFAULT_APP_SETTINGS,
   MAX_WINDOW_OPACITY,
@@ -560,6 +565,10 @@ describe("recent local media isolation", () => {
       expect(loaded).toHaveLength(1);
       expect(loaded[0].path).toBe("/Users/test/Movies/film.mkv");
       expect(JSON.parse(store.get("zoet.recentMedia.v1")!)).toHaveLength(1);
+
+      const remaining = removeRecentMedia(loaded, "/Users/test/Movies/film.mkv");
+      expect(remaining).toHaveLength(0);
+      expect(store.has("zoet.recentMedia.v1")).toBe(false);
     } finally {
       Object.defineProperty(globalThis, "localStorage", {
         configurable: true,

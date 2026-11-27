@@ -25,7 +25,7 @@ export function UpscaleBadge(props: UpscaleBadgeProps) {
           title={badge().detail ?? undefined}
           role="status"
         >
-          <UpscaleIcon size={13} />
+          <UpscaleIcon size={13} active={props.status.effectivePreset !== "off"} />
           <span>{badge().text}</span>
         </div>
       )}

@@ -14,6 +14,22 @@ export const SIDEBAR_NARROW_QUERY = `(max-width: ${SIDEBAR_NARROW_MAX_WIDTH}px)`
 /** Plugin storage key for the persisted collapsed state. */
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = "ui.sidebarCollapsed.v1";
 
+/** Plugin storage key for the persisted expanded sidebar width (in CSS pixels). */
+export const SIDEBAR_WIDTH_STORAGE_KEY = "ui.sidebarWidth.v1";
+
+/** Default, minimum, and maximum expanded sidebar widths (in CSS pixels). */
+export const SIDEBAR_DEFAULT_WIDTH = 232;
+export const SIDEBAR_MIN_WIDTH = 176;
+export const SIDEBAR_MAX_WIDTH = 380;
+
+/** Clamps and rounds an untrusted sidebar width into the supported pixel range. */
+export function clampSidebarWidth(width: unknown): number {
+  if (typeof width !== "number" || !Number.isFinite(width)) {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+}
+
 /** Attribute that marks focusable sidebar entries for keyboard navigation. */
 export const SIDEBAR_ITEM_ATTR = "data-sidebar-item";
 

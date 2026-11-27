@@ -448,9 +448,15 @@ export function App() {
             />
           }
         >
-          <div class="zs-layout" data-sidebar-mode={sidebar.mode()}>
+          <div
+            class="zs-layout"
+            classList={{ "is-resizing": sidebar.resizing() }}
+            data-sidebar-mode={sidebar.mode()}
+            style={{ "--zs-sidebar-width": `${sidebar.width()}px` }}
+          >
             <Sidebar
               mode={sidebar.mode()}
+              width={sidebar.width()}
               section={section()}
               hasLibraries={libraries().length > 0}
               activeServer={session()!.profile}
@@ -458,6 +464,9 @@ export function App() {
               connectionStatus={connectionStatus()}
               preferences={preferences()}
               onToggleSidebar={sidebar.toggle}
+              onResizeWidth={sidebar.setWidth}
+              onResizeStateChange={sidebar.setResizing}
+              onResetWidth={sidebar.resetWidth}
               onSelectHome={resetToHome}
               onSelectFavorites={() => selectSection({ kind: "favorites" })}
               onSelectMedia={selectMedia}

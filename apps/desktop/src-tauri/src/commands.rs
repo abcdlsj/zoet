@@ -369,9 +369,14 @@ impl CommandCore {
                     host.fit_window_to_video(dims);
                 }
                 let mut out = vec![event];
-                if let Ok(mut mgr) = upscale.lock() {
-                    let vp_h = host.viewport_physical_height();
-                    let (status, shaders, deband) = mgr.update_geometry(Some(dims.height), vp_h);
+                // Query window height BEFORE locking `upscale` to avoid AB-BA deadlock with
+                // `WindowEvent::Resized` on the UI thread (which locks `upscale` on resize).
+                let vp_h = host.viewport_physical_height();
+                let upscale_update = upscale
+                    .lock()
+                    .ok()
+                    .map(|mut mgr| mgr.update_geometry(Some(dims.height), vp_h));
+                if let Some((status, shaders, deband)) = upscale_update {
                     let _ = engine.set_glsl_shaders(&shaders);
                     let _ = engine.set_deband(deband);
                     out.push(HudEvent::UpscaleStatusChanged { status });
@@ -404,6 +409,9 @@ impl CommandCore {
                     has_error = error.is_some(),
                     "libmpv reported end-file"
                 );
+            }
+            HudEvent::PlaybackReady => {
+                tracing::info!("libmpv reported playback-ready (vo-configured)");
             }
             _ => {}
         }
