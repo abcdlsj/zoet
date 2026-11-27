@@ -25,6 +25,7 @@ interface FloatingOscProps {
   capabilities: PlaybackCapabilities;
   visible: boolean;
   fullscreen: boolean;
+  seekStepSeconds?: number;
   activePopover: ActivePopover;
   onPopoverChange: (popover: ActivePopover) => void;
   onTogglePause: () => void;
@@ -488,11 +489,11 @@ export function FloatingOsc(props: FloatingOscProps) {
             <button
               type="button"
               class="icon-btn"
-              title="Seek Backward 5s (Left)"
-              aria-label="Seek backward 5 seconds"
-              onClick={() => props.onSeekRelative(-5)}
+              title={`Seek Backward ${props.seekStepSeconds ?? 5}s (Left)`}
+              aria-label={`Seek backward ${props.seekStepSeconds ?? 5} seconds`}
+              onClick={() => props.onSeekRelative(-(props.seekStepSeconds ?? 5))}
             >
-              <RewindIcon size={17} />
+              <RewindIcon size={16} />
             </button>
             <button
               type="button"
@@ -502,19 +503,19 @@ export function FloatingOsc(props: FloatingOscProps) {
               onClick={props.onTogglePause}
             >
               {props.snapshot.paused || props.snapshot.eofReached ? (
-                <PlayIcon size={20} />
+                <PlayIcon size={18} />
               ) : (
-                <PauseIcon size={20} />
+                <PauseIcon size={18} />
               )}
             </button>
             <button
               type="button"
               class="icon-btn"
-              title="Seek Forward 5s (Right)"
-              aria-label="Seek forward 5 seconds"
-              onClick={() => props.onSeekRelative(5)}
+              title={`Seek Forward ${props.seekStepSeconds ?? 5}s (Right)`}
+              aria-label={`Seek forward ${props.seekStepSeconds ?? 5} seconds`}
+              onClick={() => props.onSeekRelative(props.seekStepSeconds ?? 5)}
             >
-              <ForwardIcon size={17} />
+              <ForwardIcon size={16} />
             </button>
             <Show when={props.capabilities.canNext}>
               <button

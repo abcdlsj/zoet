@@ -36,26 +36,34 @@
   --space-6: 24px;
 
   /* Browse Mode Surface (dark default; adapts to system light preference below) */
-  --browse-bg: #111114;
-  --browse-surface: #18181c;
-  --browse-surface-hover: #212127;
-  --browse-border: rgba(255, 255, 255, 0.08);
+  --browse-bg: rgba(17, 17, 20, 0.94);
+  --browse-surface: #18181d;
+  --browse-surface-hover: #222229;
+  --browse-border: rgba(255, 255, 255, 0.09);
   --browse-text: #f5f5f7;
   --browse-text-secondary: #a1a1aa;
   --browse-accent: #f5f5f7;
   --browse-accent-fg: #111114;
+  --window-border: rgba(255, 255, 255, 0.14);
+  --focus-ring: rgba(140, 196, 255, 0.65);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --browse-bg: #f5f5f7;
+    --browse-bg: rgba(245, 245, 247, 0.94);
     --browse-surface: #ffffff;
     --browse-surface-hover: #ececf0;
-    --browse-border: rgba(0, 0, 0, 0.08);
+    --browse-border: rgba(0, 0, 0, 0.09);
     --browse-text: #141416;
     --browse-text-secondary: #63636c;
     --browse-accent: #141416;
     --browse-accent-fg: #f5f5f7;
+    --window-border: rgba(0, 0, 0, 0.14);
+    --focus-ring: rgba(37, 99, 235, 0.55);
+    --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+    --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
   }
 }
 

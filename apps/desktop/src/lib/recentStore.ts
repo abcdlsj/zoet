@@ -31,3 +31,11 @@ export function upsertRecentMedia(
   }
   return next;
 }
+
+export function clearRecentMedia(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}

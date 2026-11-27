@@ -22,6 +22,7 @@ export type ShortcutAction =
   | { type: "toggleFullscreen" }
   | { type: "scaleWindow"; multiplier: number }
   | { type: "openFile" }
+  | { type: "openSettings" }
   | { type: "toggleAlwaysOnTop" }
   | { type: "skipIntro" }
   | { type: "toggleStats" }
@@ -60,6 +61,7 @@ export function resolveShortcut(
 
   if (mod && !event.altKey) {
     if (lower === "o") return { type: "openFile" };
+    if (key === ",") return { type: "openSettings" };
     if (lower === "p" && event.shiftKey) return { type: "toggleAlwaysOnTop" };
     if (inPlayMode) {
       if (key === "1") return { type: "scaleWindow", multiplier: 0.5 };

@@ -11,6 +11,7 @@ import {
 import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
 import { OsdPill, type OsdState } from "./components/OsdPill";
+import { PlayerContextMenu } from "./components/PlayerContextMenu";
 import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
 import { UpscaleBadge } from "./components/UpscaleBadge";
@@ -34,26 +35,27 @@ import {
 } from "./lib/format";
 import {
   createHudMachine,
-  HUD_IDLE_HIDE_MS,
   onHudIdleTimeout,
   onHudPointerMove,
   updateHudLocks,
 } from "./lib/hudStateMachine";
 import * as ipc from "./lib/ipc";
+import { buildPlayerContextMenu } from "./lib/playerContextMenuModel";
 import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
 import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
+import {
+  loadAppSettings,
+  normalizeAppSettings,
+  SETTINGS_STORAGE_KEY,
+  type AppSettings,
+} from "./lib/settingsStore";
 import {
   LongPressSpeedController,
   resolveShortcut,
   shouldIgnoreKeyTarget,
   type ShortcutAction,
 } from "./lib/shortcuts";
-import {
-  loadThemePreference,
-  saveThemePreference,
-  type ThemePreference,
-} from "./lib/themePreference";
 import { upscaleBadge } from "./lib/upscaleBadge";
 import {
   INITIAL_SNAPSHOT,
@@ -85,10 +87,9 @@ const PRESET_LABELS: Record<UpscalePreset, string> = {
 export function App() {
   const [os, setOs] = createSignal("macos");
   const [glassMaterial, setGlassMaterial] = createSignal<GlassMaterial>("css");
-  const [themePreference, setThemePreference] = createSignal<ThemePreference>(
-    loadThemePreference(),
-  );
+  const [appSettings, setAppSettings] = createSignal<AppSettings>(loadAppSettings());
   const [mode, setMode] = createSignal<WindowMode>("browse");
+  const [streamReady, setStreamReady] = createSignal(false);
   const [oscLayoutTick, setOscLayoutTick] = createSignal(0);
   let playCanvasEl: HTMLDivElement | undefined;
   let glassSyncRaf: number | undefined;
@@ -106,6 +107,8 @@ export function App() {
   const [fullscreen, setFullscreen] = createSignal(false);
   const [pinned, setPinned] = createSignal(false);
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
+  const [contextMenu, setContextMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [aspectOverride, setAspectOverride] = createSignal<string | null>(null);
   const [statsOpen, setStatsOpen] = createSignal(false);
   const [dismissedIntroKey, setDismissedIntroKey] = createSignal<string | null>(null);
   const [windowSize, setWindowSize] = createSignal({
@@ -141,7 +144,8 @@ export function App() {
       void ipc.setSpeed(restoredSpeed);
       hidePersistentOsd();
     },
-    onShortTapSeek: (delta) => {
+    onShortTapSeek: () => {
+      const delta = appSettings().seekStepSeconds;
       void ipc.seekRelative(delta);
       showOsd(formatSignedSeconds(delta), formatTimecode(snapshot().position + delta));
     },
@@ -296,9 +300,11 @@ export function App() {
   function scheduleHideTimer() {
     cancelHideTimer();
     if (mode() !== "play") return;
+    const delayMs = appSettings().hudAutoHideMs;
+    if (delayMs <= 0) return;
     hideTimer = setTimeout(() => {
       setHudMachine((prev) => onHudIdleTimeout(prev));
-    }, HUD_IDLE_HIDE_MS);
+    }, delayMs);
   }
 
   function applyHudLockPatch(patch: Parameters<typeof updateHudLocks>[1]) {
@@ -362,6 +368,8 @@ export function App() {
           visible = hudVisible();
         } else if (id === "osd") {
           visible = osd().visible;
+        } else if (id === "context-menu") {
+          visible = contextMenu() !== null;
         }
         if (!visible) continue;
         const rect = el.getBoundingClientRect();
@@ -388,6 +396,7 @@ export function App() {
     void hudVisible();
     void osd();
     void activePopover();
+    void contextMenu();
     void activeSkipMarker();
     void upscaleStatus();
     void dragOver();
@@ -444,7 +453,7 @@ export function App() {
   });
 
   function persistRecent(snap: PlaybackSnapshot) {
-    if (!snap.path || activeSession()) return;
+    if (!appSettings().rememberRecent || !snap.path || activeSession()) return;
     setRecentItems((prev) =>
       upsertRecentMedia(prev, {
         path: snap.path!,
@@ -514,6 +523,12 @@ export function App() {
         break;
       case "stateChanged":
         setSnapshot(event.snapshot);
+        if (
+          event.snapshot.path &&
+          (event.snapshot.state === "playing" || event.snapshot.state === "paused")
+        ) {
+          setStreamReady(true);
+        }
         if (event.snapshot.path && event.snapshot.duration > 0) {
           persistRecent(event.snapshot);
         }
@@ -531,6 +546,7 @@ export function App() {
         }
         break;
       case "fileLoaded":
+        setStreamReady(true);
         if (!sess || sess.payload.presentation !== "background") {
           setMode("play");
           showOsd(displayTitle() || event.title || deriveFilename(event.path));
@@ -568,6 +584,7 @@ export function App() {
         }
         break;
       case "videoDimensionsChanged":
+        setStreamReady(true);
         setSnapshot((prev) => ({ ...prev, dimensions: event.dimensions }));
         break;
       case "seekCompleted":
@@ -597,20 +614,29 @@ export function App() {
     setActiveSession(null);
     setDismissedIntroKey(null);
     setActivePopover("none");
+    setContextMenu(null);
+    setAspectOverride(null);
+    setStreamReady(false);
     setMode("play");
     setHudMachine(createHudMachine(false));
     scheduleHideTimer();
     try {
       await ipc.openMedia(path, { startPosition, title });
-      setRecentItems((prev) =>
-        upsertRecentMedia(prev, {
-          path,
-          title,
-          lastPosition: startPosition ?? 0,
-          duration: 0,
-          updatedAt: Date.now(),
-        }),
-      );
+      const defaultSpeed = appSettings().defaultSpeed;
+      if (Math.abs(defaultSpeed - 1) > 0.01) {
+        await ipc.setSpeed(defaultSpeed);
+      }
+      if (appSettings().rememberRecent) {
+        setRecentItems((prev) =>
+          upsertRecentMedia(prev, {
+            path,
+            title,
+            lastPosition: startPosition ?? 0,
+            duration: 0,
+            updatedAt: Date.now(),
+          }),
+        );
+      }
     } catch (err) {
       showOsd("Failed to Open", String(err));
       setMode("browse");
@@ -631,7 +657,10 @@ export function App() {
     setActiveSession({ pluginId, payload });
     setDismissedIntroKey(null);
     setActivePopover("none");
+    setContextMenu(null);
+    setAspectOverride(null);
     if (!isBackground) {
+      setStreamReady(false);
       setMode("play");
       setHudMachine(createHudMachine(false));
       scheduleHideTimer();
@@ -655,10 +684,28 @@ export function App() {
     });
   }
 
-  function changeThemePreference(pref: ThemePreference) {
-    setThemePreference(pref);
-    saveThemePreference(pref);
-    void ipc.setWindowTheme(pref);
+  function applyExternalSettings(incoming: AppSettings) {
+    const prev = appSettings();
+    const next = normalizeAppSettings(incoming);
+    setAppSettings(next);
+    setRecentItems(loadRecentMedia());
+    if (next.theme !== prev.theme) {
+      void ipc.setWindowTheme(next.theme);
+      pluginBridge.pushTheme();
+    }
+    if (next.autoFitWindow !== prev.autoFitWindow) {
+      void ipc.setAutoFitWindow(next.autoFitWindow);
+    }
+    if (next.defaultUpscale !== prev.defaultUpscale && mode() !== "play") {
+      void ipc.setUpscalePreset(next.defaultUpscale).then(setUpscaleStatus);
+    }
+    if (next.hudAutoHideMs !== prev.hudAutoHideMs && mode() === "play") {
+      if (next.hudAutoHideMs <= 0) {
+        cancelHideTimer();
+      } else {
+        scheduleHideTimer();
+      }
+    }
   }
 
   async function handleOpenDialog() {
@@ -704,11 +751,13 @@ export function App() {
       persistRecent(snapshot());
     }
     setActivePopover("none");
+    setContextMenu(null);
     cancelHideTimer();
     if (fullscreen()) {
       await ipc.setWindowFullscreen(false);
       setFullscreen(false);
     }
+    setStreamReady(false);
     setMode("browse");
     await ipc.setWindowMode("browse");
     await ipc.stopPlayback();
@@ -884,6 +933,7 @@ export function App() {
         await ipc.setSubDelay(0);
         return showOsd("Subtitle Delay", formatSignedSeconds(0));
       case "aspect":
+        setAspectOverride(action.aspect);
         await ipc.setAspectOverride(action.aspect);
         return showOsd("Aspect Ratio", action.aspect ?? "Default");
       case "scale":
@@ -910,27 +960,21 @@ export function App() {
     }
   }
 
-  async function handleCanvasContextMenu(e: MouseEvent) {
+  function closeContextMenu() {
+    if (!contextMenu()) return;
+    setContextMenu(null);
+    applyHudLockPatch({ popoverOpen: activePopover() !== "none" });
+  }
+
+  function handleCanvasContextMenu(e: MouseEvent) {
     e.preventDefault();
     if (mode() !== "play") return;
     dragGuard = dragGuardCancel(dragGuard);
     if (activePopover() !== "none") {
       setActivePopover("none");
-      applyHudLockPatch({ popoverOpen: false });
     }
-    // Keep the HUD awake while the native menu tracks the pointer.
-    cancelHideTimer();
-    try {
-      await ipc.showPlayerContextMenu({
-        fullscreen: fullscreen(),
-        pinned: pinned(),
-        statsVisible: statsOpen(),
-      });
-    } catch (err) {
-      console.error("Failed to show the player context menu", err);
-    } finally {
-      scheduleHideTimer();
-    }
+    setContextMenu({ x: e.clientX, y: e.clientY });
+    applyHudLockPatch({ popoverOpen: true });
   }
 
   function handleCanvasPointerMove(e: PointerEvent) {
@@ -958,6 +1002,11 @@ export function App() {
     const target = e.target as HTMLElement | null;
     if (target?.closest(PLAY_CHROME_SELECTOR)) {
       dragGuard = dragGuardCancel(dragGuard);
+      return;
+    }
+    if (contextMenu() !== null) {
+      dragGuard = dragGuardCancel(dragGuard);
+      closeContextMenu();
       return;
     }
     if (activePopover() !== "none") {
@@ -1035,6 +1084,9 @@ export function App() {
       case "openFile":
         await handleOpenDialog();
         break;
+      case "openSettings":
+        await ipc.openSettingsWindow();
+        break;
       case "toggleAlwaysOnTop":
         await togglePin();
         break;
@@ -1042,13 +1094,18 @@ export function App() {
         await ipc.togglePause();
         showOsd(snapshot().paused ? "Play" : "Pause");
         break;
-      case "seekRelative":
-        await ipc.seekRelative(action.delta);
+      case "seekRelative": {
+        const delta =
+          Math.abs(action.delta) === 5
+            ? Math.sign(action.delta) * appSettings().seekStepSeconds
+            : action.delta;
+        await ipc.seekRelative(delta);
         showOsd(
-          formatSignedSeconds(action.delta),
-          formatTimecode(Math.max(0, snapshot().position + action.delta)),
+          formatSignedSeconds(delta),
+          formatTimecode(Math.max(0, snapshot().position + delta)),
         );
         break;
+      }
       case "frameStep":
         await ipc.frameStep();
         showOsd("Next Frame");
@@ -1106,7 +1163,9 @@ export function App() {
         await captureScreenshot();
         break;
       case "escape":
-        if (activePopover() !== "none") {
+        if (contextMenu() !== null) {
+          closeContextMenu();
+        } else if (activePopover() !== "none") {
           setActivePopover("none");
           applyHudLockPatch({ popoverOpen: false });
         } else if (statsOpen()) {
@@ -1156,63 +1215,81 @@ export function App() {
         e.preventDefault();
       }
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SETTINGS_STORAGE_KEY && e.newValue) {
+        try {
+          applyExternalSettings(JSON.parse(e.newValue));
+        } catch {
+          // Ignore malformed settings payloads.
+        }
+      } else if (e.key === "zoet.recentMedia.v1") {
+        setRecentItems(loadRecentMedia());
+      }
+    };
     const onAnyPointerUp = () => setTimeout(releasePointerFocus, 0);
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("wheel", onWindowWheel, { passive: false });
+    window.addEventListener("storage", onStorage);
     window.addEventListener("pointerup", onAnyPointerUp, true);
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", executeShortcut);
     window.addEventListener("keyup", handleKeyUp);
     themeMedia.addEventListener("change", onThemeChange);
-    void ipc.setWindowTheme(themePreference());
+    void ipc.setWindowTheme(appSettings().theme);
+    void ipc.setAutoFitWindow(appSettings().autoFitWindow);
 
     let unlistenDrop: (() => void) | undefined;
     let unlistenPluginProgress: (() => void) | undefined;
     let unlistenUpscale: (() => void) | undefined;
     let unlistenMenu: (() => void) | undefined;
+    let unlistenSettings: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
-      const [dropCleanup, progressCleanup, upscaleCleanup, menuCleanup] = await Promise.all([
-        ipc.listenFileDrop(
-          (hovering) => setDragOver(hovering),
-          (paths) => {
-            if (paths[0]) void openPath(paths[0]);
-          },
-        ),
-        ipc.listenPluginProgress((progress) => {
-          const sess = activeSession();
-          if (!sess) return;
-          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
-            sessionId: sess.payload.sessionId,
-            positionSeconds: progress.position,
-            durationSeconds: progress.duration,
-            paused: progress.paused,
-            volume: progress.volume,
-            speed: snapshot().speed,
-            audioTrackId: progress.activeAudioId,
-            subtitleTrackId: progress.activeSubId,
-          });
-        }),
-        ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
-        ipc.listenPlayerMenuActions((id) => {
-          const action = parsePlayerMenuAction(id);
-          if (action && mode() === "play") void runPlayerMenuAction(action);
-        }),
-      ]);
+      const [dropCleanup, progressCleanup, upscaleCleanup, menuCleanup, settingsCleanup] =
+        await Promise.all([
+          ipc.listenFileDrop(
+            (hovering) => setDragOver(hovering),
+            (paths) => {
+              if (paths[0]) void openPath(paths[0]);
+            },
+          ),
+          ipc.listenPluginProgress((progress) => {
+            const sess = activeSession();
+            if (!sess) return;
+            pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
+              sessionId: sess.payload.sessionId,
+              positionSeconds: progress.position,
+              durationSeconds: progress.duration,
+              paused: progress.paused,
+              volume: progress.volume,
+              speed: snapshot().speed,
+              audioTrackId: progress.activeAudioId,
+              subtitleTrackId: progress.activeSubId,
+            });
+          }),
+          ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
+          ipc.listenPlayerMenuActions((id) => {
+            const action = parsePlayerMenuAction(id);
+            if (action && mode() === "play") void runPlayerMenuAction(action);
+          }),
+          ipc.listenSettingsChanged((incoming) => applyExternalSettings(incoming)),
+        ]);
 
       if (disposed) {
         dropCleanup();
         progressCleanup();
         upscaleCleanup();
         menuCleanup();
+        settingsCleanup();
         return;
       }
       unlistenMenu = menuCleanup;
       unlistenDrop = dropCleanup;
       unlistenPluginProgress = progressCleanup;
       unlistenUpscale = upscaleCleanup;
+      unlistenSettings = settingsCleanup;
 
       const [info, pluginList, initialUpscale, initialSnap] = await Promise.all([
         ipc.getPlatformInfo(),
@@ -1231,8 +1308,11 @@ export function App() {
       if (initialSnap) {
         setSnapshot(initialSnap);
       }
-      if (info.startupUpscale) {
-        const st = await ipc.setUpscalePreset(info.startupUpscale);
+      const initialPreset =
+        info.startupUpscale ??
+        (appSettings().defaultUpscale !== "off" ? appSettings().defaultUpscale : null);
+      if (initialPreset) {
+        const st = await ipc.setUpscalePreset(initialPreset);
         setUpscaleStatus(st);
       }
       if (info.startupSplitCompare) {
@@ -1254,6 +1334,7 @@ export function App() {
       unlistenPluginProgress?.();
       unlistenUpscale?.();
       unlistenMenu?.();
+      unlistenSettings?.();
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
@@ -1264,6 +1345,7 @@ export function App() {
       window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("wheel", onWindowWheel);
+      window.removeEventListener("storage", onStorage);
       window.removeEventListener("pointerup", onAnyPointerUp, true);
     });
   });
@@ -1291,8 +1373,7 @@ export function App() {
         miniActive={mode() === "miniPlayer"}
         miniRect={miniRect()}
         snapshot={snapshot()}
-        themePreference={themePreference()}
-        onChangeTheme={changeThemePreference}
+        onOpenSettings={() => void ipc.openSettingsWindow()}
         onSelectTab={handleSelectTab}
         onRegisterPluginIframe={(id, iframe) => pluginBridge.registerIframe(id, iframe)}
         onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
@@ -1310,12 +1391,27 @@ export function App() {
           ref={playCanvasEl}
           class="play-canvas"
           classList={{ "stats-open": statsOpen() }}
-          onContextMenu={(e) => void handleCanvasContextMenu(e)}
+          onContextMenu={handleCanvasContextMenu}
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerCancel}
         >
+          {/* Fixed-geometry frosted startup backdrop; crossfades out once real frames arrive with zero jump */}
+          <div
+            class="play-startup-backdrop"
+            classList={{ "is-ready": streamReady() }}
+            aria-hidden={streamReady()}
+          >
+            <div class="play-startup-center">
+              <div class="play-startup-spinner" />
+              <div class="play-startup-title">{displayTitle() || "Loading video…"}</div>
+              <div class="play-startup-sub">
+                {activeSession() ? "Connecting to media stream…" : "Preparing playback…"}
+              </div>
+            </div>
+          </div>
+
           <div
             class="hud-scrim"
             classList={{ "is-visible": hudVisible() }}
@@ -1406,8 +1502,10 @@ export function App() {
             capabilities={activeCapabilities()}
             visible={hudVisible()}
             fullscreen={fullscreen()}
+            seekStepSeconds={appSettings().seekStepSeconds}
             activePopover={activePopover()}
             onPopoverChange={(popover) => {
+              if (popover !== "none") setContextMenu(null);
               setActivePopover(popover);
               applyHudLockPatch({ popoverOpen: popover !== "none" });
             }}
@@ -1462,6 +1560,30 @@ export function App() {
             onDraggingOscChange={(draggingOsc) => applyHudLockPatch({ draggingOsc })}
             onLayoutChange={() => setOscLayoutTick((n) => n + 1)}
           />
+
+          <Show when={contextMenu()}>
+            {(pos) => (
+              <PlayerContextMenu
+                x={pos().x}
+                y={pos().y}
+                viewportWidth={windowSize().width}
+                viewportHeight={windowSize().height}
+                nodes={buildPlayerContextMenu({
+                  snapshot: snapshot(),
+                  upscale: upscaleStatus(),
+                  fullscreen: fullscreen(),
+                  pinned: pinned(),
+                  statsVisible: statsOpen(),
+                  aspectOverride: aspectOverride(),
+                  seekStepSeconds: appSettings().seekStepSeconds,
+                  os: os(),
+                })}
+                onAction={(action) => void runPlayerMenuAction(action)}
+                onClose={closeContextMenu}
+                onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
+              />
+            )}
+          </Show>
 
           <Show when={dragOver()}>
             <div class="drop-scrim">

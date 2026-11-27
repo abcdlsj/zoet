@@ -1,6 +1,5 @@
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
-import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
 import type {
   PlaybackSnapshot,
   PluginDescriptor,
@@ -24,12 +23,6 @@ export const HOME_TAB = "local";
 /** Zoet-owned Plugins management area. Any other tab id is an opened plugin. */
 export const PLUGINS_TAB = "plugins";
 
-const THEME_LABELS: Record<ThemePreference, string> = {
-  system: "System",
-  light: "Light",
-  dark: "Dark",
-};
-
 export interface ThumbnailEntry {
   status: "loading" | "ready" | "error";
   url?: string;
@@ -48,8 +41,7 @@ interface BrowseViewProps {
   miniActive: boolean;
   miniRect: ViewportRect;
   snapshot: PlaybackSnapshot;
-  themePreference: ThemePreference;
-  onChangeTheme: (pref: ThemePreference) => void;
+  onOpenSettings: () => void;
   onSelectTab: (tabId: string) => void;
   onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
   onTogglePluginEnabled: (pluginId: string, enabled: boolean) => void;
@@ -70,7 +62,6 @@ interface BrowseViewProps {
  *   returning restores scroll position with zero network reload.
  */
 export function BrowseView(props: BrowseViewProps) {
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
   const isHome = () => props.activeTab === HOME_TAB;
   const isPluginsList = () => props.activeTab === PLUGINS_TAB;
   const openedPlugin = () =>
@@ -92,7 +83,7 @@ export function BrowseView(props: BrowseViewProps) {
         class="browse-drag-strip"
         classList={{ "is-macos": props.os === "macos" }}
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).closest("button, .settings-popover, .settings-scrim")) {
+          if ((e.target as HTMLElement).closest("button")) {
             return;
           }
           props.onStartDrag();
@@ -128,38 +119,12 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="icon-btn browse-settings-btn"
-            classList={{ "is-active": settingsOpen() }}
-            title="Settings"
+            title={props.os === "macos" ? "Settings (⌘,)" : "Settings (Ctrl+,)"}
             aria-label="Settings"
-            aria-expanded={settingsOpen()}
-            onClick={() => setSettingsOpen((open) => !open)}
+            onClick={props.onOpenSettings}
           >
             <SettingsIcon size={16} />
           </button>
-          <Show when={settingsOpen()}>
-            <div class="settings-scrim" onClick={() => setSettingsOpen(false)} />
-            <div class="settings-popover" role="dialog" aria-label="Settings">
-              <div class="settings-row">
-                <span class="settings-label">Appearance</span>
-                <div class="segmented" role="radiogroup" aria-label="Appearance">
-                  <For each={THEME_PREFERENCES}>
-                    {(pref) => (
-                      <button
-                        type="button"
-                        class="segmented-item"
-                        classList={{ "is-active": props.themePreference === pref }}
-                        role="radio"
-                        aria-checked={props.themePreference === pref}
-                        onClick={() => props.onChangeTheme(pref)}
-                      >
-                        {THEME_LABELS[pref]}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </div>
-            </div>
-          </Show>
         </div>
       </div>
 

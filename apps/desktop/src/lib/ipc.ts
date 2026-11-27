@@ -21,6 +21,7 @@ import type {
   ViewportRect,
   WindowMode,
 } from "./types";
+import type { AppSettings } from "./settingsStore";
 import type { ThemePreference } from "./themePreference";
 import { INITIAL_UPSCALE_STATUS } from "./types";
 
@@ -211,6 +212,30 @@ export async function setHudChromeVisible(visible: boolean): Promise<void> {
 export async function syncHudGlassSurfaces(surfaces: HudGlassSurface[]): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("sync_hud_glass_surfaces", { surfaces });
+}
+
+export async function openSettingsWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("open_settings_window");
+}
+
+export async function setAutoFitWindow(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_auto_fit_window", { enabled });
+}
+
+export async function broadcastSettings(settings: AppSettings): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("broadcast_app_settings", { settings });
+}
+
+export async function listenSettingsChanged(
+  onChanged: (settings: AppSettings) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<AppSettings>("zoet://settings-changed", (ev) => {
+    onChanged(ev.payload);
+  });
 }
 
 export async function getMediaThumbnail(path: string): Promise<string | null> {

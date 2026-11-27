@@ -1,0 +1,325 @@
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import * as ipc from "../lib/ipc";
+import { clearRecentMedia } from "../lib/recentStore";
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_SPEED_OPTIONS,
+  DEFAULT_UPSCALE_OPTIONS,
+  HUD_AUTO_HIDE_OPTIONS,
+  loadAppSettings,
+  normalizeAppSettings,
+  saveAppSettings,
+  SEEK_STEP_OPTIONS,
+  SETTINGS_STORAGE_KEY,
+  type AppSettings,
+  type HudAutoHideMs,
+} from "../lib/settingsStore";
+import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
+import type { UpscalePreset } from "../lib/types";
+import { CloseIcon } from "./Icons";
+
+const THEME_LABELS: Record<ThemePreference, string> = {
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+};
+
+const HUD_HIDE_LABELS: Record<HudAutoHideMs, string> = {
+  1500: "1.5s",
+  2000: "2.0s",
+  3000: "3.0s",
+  0: "Never",
+};
+
+const UPSCALE_LABELS: Record<UpscalePreset, string> = {
+  off: "Off",
+  animeClean: "Clear Lines",
+  animeDenoise: "Denoise",
+  cinemaSharp: "Cinema",
+};
+
+/**
+ * Dedicated Settings Window (`index.html?window=settings`).
+ * Changes persist to localStorage and broadcast live to the main window via Tauri events.
+ */
+export function SettingsWindow() {
+  const [os, setOs] = createSignal("macos");
+  const [settings, setSettings] = createSignal<AppSettings>(loadAppSettings());
+  const [clearedNotice, setClearedNotice] = createSignal(false);
+  let clearedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function applyUpdate(patch: Partial<AppSettings>) {
+    const next = saveAppSettings({ ...settings(), ...patch });
+    setSettings(next);
+    void ipc.setWindowTheme(next.theme);
+    void ipc.setAutoFitWindow(next.autoFitWindow);
+    void ipc.broadcastSettings(next);
+  }
+
+  function handleClearHistory() {
+    clearRecentMedia();
+    void ipc.broadcastSettings({ ...settings() });
+    setClearedNotice(true);
+    if (clearedTimer) clearTimeout(clearedTimer);
+    clearedTimer = setTimeout(() => setClearedNotice(false), 1800);
+  }
+
+  function handleResetDefaults() {
+    applyUpdate(DEFAULT_APP_SETTINGS);
+  }
+
+  onMount(() => {
+    void (async () => {
+      const info = await ipc.getPlatformInfo();
+      setOs(info.os);
+      document.documentElement.dataset.glass = info.glassMaterial;
+      await ipc.setWindowTheme(settings().theme);
+    })();
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SETTINGS_STORAGE_KEY && e.newValue) {
+        try {
+          setSettings(normalizeAppSettings(JSON.parse(e.newValue)));
+        } catch {
+          // Ignore malformed storage entries.
+        }
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "w")) {
+        e.preventDefault();
+        void ipc.closeWindow();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("keydown", onKeyDown);
+
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void ipc.listenSettingsChanged((incoming) => {
+      setSettings(normalizeAppSettings(incoming));
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+
+    onCleanup(() => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("keydown", onKeyDown);
+      if (clearedTimer) clearTimeout(clearedTimer);
+    });
+  });
+
+  const isMac = () => os() === "macos";
+
+  return (
+    <div class="app-shell settings-window-shell">
+      <header
+        class="settings-window-bar"
+        classList={{ "is-macos": isMac() }}
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest("button")) return;
+          void ipc.startWindowDragging();
+        }}
+      >
+        <span class="settings-window-title">Settings</span>
+        <Show when={!isMac()}>
+          <button
+            type="button"
+            class="icon-btn browse-settings-btn"
+            aria-label="Close settings"
+            onClick={() => void ipc.closeWindow()}
+          >
+            <CloseIcon size={14} />
+          </button>
+        </Show>
+      </header>
+
+      <main class="settings-window-body">
+        <section class="settings-group">
+          <h2 class="settings-group-title">Appearance</h2>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Theme</span>
+                <span class="settings-item-desc">Choose light, dark, or match your system appearance.</span>
+              </div>
+              <div class="segmented" role="radiogroup" aria-label="Theme">
+                <For each={THEME_PREFERENCES}>
+                  {(pref) => (
+                    <button
+                      type="button"
+                      class="segmented-item"
+                      classList={{ "is-active": settings().theme === pref }}
+                      role="radio"
+                      aria-checked={settings().theme === pref}
+                      onClick={() => applyUpdate({ theme: pref })}
+                    >
+                      {THEME_LABELS[pref]}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Auto-Hide Controls</span>
+                <span class="settings-item-desc">Hide the player HUD and cursor while playback is idle.</span>
+              </div>
+              <div class="segmented tabular-nums" role="radiogroup" aria-label="Auto-hide controls">
+                <For each={HUD_AUTO_HIDE_OPTIONS}>
+                  {(ms) => (
+                    <button
+                      type="button"
+                      class="segmented-item"
+                      classList={{ "is-active": settings().hudAutoHideMs === ms }}
+                      role="radio"
+                      aria-checked={settings().hudAutoHideMs === ms}
+                      onClick={() => applyUpdate({ hudAutoHideMs: ms })}
+                    >
+                      {HUD_HIDE_LABELS[ms]}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group">
+          <h2 class="settings-group-title">Playback</h2>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Seek Step</span>
+                <span class="settings-item-desc">Jump interval for Left/Right keys and skip buttons.</span>
+              </div>
+              <div class="segmented tabular-nums" role="radiogroup" aria-label="Seek step">
+                <For each={SEEK_STEP_OPTIONS}>
+                  {(sec) => (
+                    <button
+                      type="button"
+                      class="segmented-item"
+                      classList={{ "is-active": settings().seekStepSeconds === sec }}
+                      role="radio"
+                      aria-checked={settings().seekStepSeconds === sec}
+                      onClick={() => applyUpdate({ seekStepSeconds: sec })}
+                    >
+                      {sec}s
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Default Speed</span>
+                <span class="settings-item-desc">Starting playback rate when opening a local video.</span>
+              </div>
+              <div class="segmented tabular-nums" role="radiogroup" aria-label="Default speed">
+                <For each={DEFAULT_SPEED_OPTIONS}>
+                  {(spd) => (
+                    <button
+                      type="button"
+                      class="segmented-item"
+                      classList={{ "is-active": settings().defaultSpeed === spd }}
+                      role="radio"
+                      aria-checked={settings().defaultSpeed === spd}
+                      onClick={() => applyUpdate({ defaultSpeed: spd })}
+                    >
+                      {spd === 1 || spd === 2 ? `${spd}.0x` : `${spd}x`}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Remember Recent Files</span>
+                <span class="settings-item-desc">Save local playback history and resume timestamps.</span>
+              </div>
+              <div class="settings-item-actions">
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  onClick={handleClearHistory}
+                >
+                  {clearedNotice() ? "Cleared" : "Clear History"}
+                </button>
+                <button
+                  type="button"
+                  class="switch"
+                  classList={{ "is-on": settings().rememberRecent }}
+                  role="switch"
+                  aria-checked={settings().rememberRecent}
+                  aria-label="Remember recent files"
+                  onClick={() => applyUpdate({ rememberRecent: !settings().rememberRecent })}
+                >
+                  <span class="switch-thumb" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-group">
+          <h2 class="settings-group-title">Video &amp; Window</h2>
+          <div class="settings-card">
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Default Super-Resolution</span>
+                <span class="settings-item-desc">Applied automatically when opening a video.</span>
+              </div>
+              <div class="segmented" role="radiogroup" aria-label="Default super-resolution">
+                <For each={DEFAULT_UPSCALE_OPTIONS}>
+                  {(preset) => (
+                    <button
+                      type="button"
+                      class="segmented-item"
+                      classList={{ "is-active": settings().defaultUpscale === preset }}
+                      role="radio"
+                      aria-checked={settings().defaultUpscale === preset}
+                      onClick={() => applyUpdate({ defaultUpscale: preset })}
+                    >
+                      {UPSCALE_LABELS[preset]}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Auto-Fit Window to Video</span>
+                <span class="settings-item-desc">Resize the window to match video aspect ratio on load.</span>
+              </div>
+              <button
+                type="button"
+                class="switch"
+                classList={{ "is-on": settings().autoFitWindow }}
+                role="switch"
+                aria-checked={settings().autoFitWindow}
+                aria-label="Auto-fit window to video"
+                onClick={() => applyUpdate({ autoFitWindow: !settings().autoFitWindow })}
+              >
+                <span class="switch-thumb" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <footer class="settings-footer">
+          <span class="settings-footer-note">Changes apply immediately across Zoet.</span>
+          <button type="button" class="ghost-btn" onClick={handleResetDefaults}>
+            Reset Defaults
+          </button>
+        </footer>
+      </main>
+    </div>
+  );
+}

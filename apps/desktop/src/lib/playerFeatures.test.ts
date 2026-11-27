@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
+import {
+  buildPlayerContextMenu,
+  clampMenuPosition,
+  computeSubmenuSide,
+} from "./playerContextMenuModel";
 import { parsePlayerMenuAction } from "./playerMenu";
+import { DEFAULT_APP_SETTINGS, normalizeAppSettings } from "./settingsStore";
 import { resolveShortcut } from "./shortcuts";
 import {
   buildStatsRows,
@@ -73,12 +79,156 @@ describe("player context menu actions", () => {
 });
 
 describe("new key bindings", () => {
-  it("maps i / Shift+I to the stats toggle and s to screenshot only in Play Mode", () => {
+  it("maps i / Shift+I to the stats toggle, s to screenshot, and Cmd/Ctrl+, to settings", () => {
     expect(resolveShortcut(key("i"), true)).toEqual({ type: "toggleStats" });
     expect(resolveShortcut(key("I", { shiftKey: true }), true)).toEqual({ type: "toggleStats" });
     expect(resolveShortcut(key("s"), true)).toEqual({ type: "screenshot" });
+    expect(resolveShortcut(key(",", { metaKey: true }), false)).toEqual({ type: "openSettings" });
+    expect(resolveShortcut(key(",", { ctrlKey: true }), true)).toEqual({ type: "openSettings" });
     expect(resolveShortcut(key("i"), false)).toBeNull();
     expect(resolveShortcut(key("i", { metaKey: true }), true)).toBeNull();
+  });
+});
+
+describe("app settings normalization", () => {
+  it("falls back to safe defaults for invalid fields and preserves valid values", () => {
+    expect(normalizeAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS);
+    expect(
+      normalizeAppSettings({
+        theme: "dark",
+        hudAutoHideMs: 3000,
+        seekStepSeconds: 10,
+        defaultSpeed: 1.5,
+        rememberRecent: false,
+        defaultUpscale: "animeClean",
+        autoFitWindow: true,
+      }),
+    ).toEqual({
+      theme: "dark",
+      hudAutoHideMs: 3000,
+      seekStepSeconds: 10,
+      defaultSpeed: 1.5,
+      rememberRecent: false,
+      defaultUpscale: "animeClean",
+      autoFitWindow: true,
+    });
+    expect(
+      normalizeAppSettings({
+        theme: "neon",
+        hudAutoHideMs: 999,
+        seekStepSeconds: 99,
+        defaultSpeed: 5,
+        rememberRecent: "yes",
+        defaultUpscale: "unknown",
+        autoFitWindow: 1,
+      }),
+    ).toEqual(DEFAULT_APP_SETTINGS);
+  });
+});
+
+describe("translucent Play Mode context menu model", () => {
+  it("reflects tracks, seek step, upscale state, and local-only copy path", () => {
+    const nodes = buildPlayerContextMenu({
+      snapshot: {
+        state: "playing",
+        path: "/videos/demo.mkv",
+        title: "demo",
+        position: 30,
+        duration: 600,
+        cacheTime: 60,
+        paused: false,
+        eofReached: false,
+        volume: 90,
+        muted: false,
+        speed: 1.25,
+        subVisible: true,
+        subDelay: 0.1,
+        audioDelay: -0.2,
+        fps: 24,
+        dimensions: { width: 1920, height: 1080 },
+        tracks: [
+          {
+            id: 1,
+            trackType: "audio",
+            title: "Japanese",
+            lang: "jpn",
+            codec: "flac",
+            selected: true,
+            default: true,
+            external: false,
+          },
+          {
+            id: 2,
+            trackType: "sub",
+            title: "English",
+            lang: "eng",
+            codec: "ass",
+            selected: true,
+            default: true,
+            external: false,
+          },
+        ],
+        activeAudioId: 1,
+        activeSubId: 2,
+      },
+      upscale: {
+        ...INITIAL_UPSCALE_STATUS,
+        selectedPreset: "animeDenoise",
+        effectivePreset: "animeDenoise",
+      },
+      fullscreen: false,
+      pinned: true,
+      statsVisible: true,
+      aspectOverride: "16:9",
+      seekStepSeconds: 10,
+      os: "macos",
+    });
+
+    const ids = nodes.map((n) => n.id);
+    expect(ids).toContain("copyPath");
+    const seekMenu = nodes.find((n) => n.id === "seek");
+    expect(seekMenu?.kind === "submenu" && seekMenu.children[0].kind === "action" && seekMenu.children[0].label).toBe(
+      "Forward 10s",
+    );
+
+    const streamNodes = buildPlayerContextMenu({
+      snapshot: {
+        state: "playing",
+        path: "https://nas.local/Videos/1/stream.mp4?api_key=secret",
+        title: "stream",
+        position: 0,
+        duration: 100,
+        cacheTime: 10,
+        paused: false,
+        eofReached: false,
+        volume: 100,
+        muted: false,
+        speed: 1,
+        subVisible: true,
+        subDelay: 0,
+        audioDelay: 0,
+        fps: 24,
+        dimensions: null,
+        tracks: [],
+        activeAudioId: null,
+        activeSubId: null,
+      },
+      upscale: INITIAL_UPSCALE_STATUS,
+      fullscreen: false,
+      pinned: false,
+      statsVisible: false,
+      aspectOverride: null,
+      seekStepSeconds: 5,
+      os: "macos",
+    });
+    expect(streamNodes.some((n) => n.id === "copyPath")).toBe(false);
+  });
+
+  it("clamps menu coordinates and flips submenus inside viewport bounds", () => {
+    expect(clampMenuPosition(1200, 700, 210, 320, 1280, 760)).toEqual({ x: 1060, y: 430 });
+    expect(clampMenuPosition(-20, 0, 210, 320, 1280, 760)).toEqual({ x: 10, y: 10 });
+    expect(computeSubmenuSide(500, 210, 1280)).toBe("right");
+    expect(computeSubmenuSide(1100, 210, 1280)).toBe("left");
   });
 });
 
