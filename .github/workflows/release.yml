@@ -43,22 +43,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and publish
-        uses: tauri-apps/tauri-action@v0
+      - name: Build installer
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MPV_LIB_DIR: ${{ github.workspace }}\apps\desktop\src-tauri\libmpv
-        with:
-          projectPath: apps/desktop
-          tauriScript: pnpm tauri
-          args: --bundles nsis
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: Zoet ${{ github.ref_name }}
-          releaseBody: |
-            Unsigned test build. Windows SmartScreen will warn on first launch ("More info" → "Run anyway").
-            libmpv is bundled from shinchiro/mpv-winbuild-cmake.
-          releaseDraft: false
-          prerelease: true
+        run: pnpm --filter @zoet/desktop tauri build --bundles nsis
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -66,3 +54,88 @@ jobs:
           name: zoet-windows-x64
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  macos:
+    name: macOS Apple Silicon
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install libmpv via Homebrew
+        run: brew install mpv molten-vk pkg-config
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Zoet.app
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: pnpm --filter @zoet/desktop tauri build --bundles app --target aarch64-apple-darwin
+
+      - name: Bundle libmpv, ad-hoc sign, and package DMG
+        run: |
+          ./scripts/bundle-macos.sh \
+            target/aarch64-apple-darwin/release/bundle/macos/Zoet.app \
+            --dmg-dir target/aarch64-apple-darwin/release/bundle/dmg
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoet-macos-aarch64
+          path: target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [windows, macos]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: zoet-windows-x64
+          path: release-assets
+
+      - name: Download macOS DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: zoet-macos-aarch64
+          path: release-assets
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          NOTES=$(cat <<'EOF'
+          Unsigned / ad-hoc signed pre-release builds with libmpv bundled:
+
+          - **macOS (Apple Silicon):** Ad-hoc signed `.dmg` with `libmpv` and `MoltenVK` bundled (no Homebrew required). On first launch, right-click `Zoet.app` -> **Open**, or run `xattr -dr com.apple.quarantine /Applications/Zoet.app`.
+          - **Windows (x64):** Unsigned NSIS installer with `libmpv` bundled from `shinchiro/mpv-winbuild-cmake`. Windows SmartScreen will warn on first launch ("More info" -> "Run anyway").
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Zoet $TAG" --notes "$NOTES" --prerelease
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Zoet $TAG" \
+              --notes "$NOTES" \
+              --prerelease
+          fi

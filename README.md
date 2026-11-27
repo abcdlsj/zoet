@@ -85,7 +85,13 @@ cargo run -p zoet-desktop -- /path/to/video.mp4 --upscale=animeClean --split-com
 
 ### Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds an unsigned Windows x64 NSIS installer with libmpv bundled and attaches it to a GitHub pre-release. The workflow can also be started manually (`workflow_dispatch`); the installer is then available as a build artifact. macOS release builds are not produced in CI yet because the app links Homebrew's libmpv; use `pnpm install:mac` locally.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds both a macOS Apple Silicon `.dmg` (with `libmpv` and `MoltenVK` bundled into `Zoet.app`, no Homebrew required) and a Windows x64 NSIS `.exe` installer (with `libmpv` bundled) and attaches them to a GitHub pre-release. The workflow can also be started manually (`workflow_dispatch`); installers are then available as workflow artifacts.
+
+- **macOS first launch:** Release builds are ad-hoc signed (no Apple Developer ID), so macOS Gatekeeper will block double-clicking a downloaded build. Right-click `Zoet.app` -> **Open**, or clear quarantine after copying to `/Applications`:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Zoet.app
+  ```
+- **Windows first launch:** Release builds are unsigned; Windows SmartScreen will prompt on first launch ("More info" -> "Run anyway").
 
 ### Testing Emby Plugin Against the Local Mock Server
 
