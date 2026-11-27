@@ -106,6 +106,8 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download Windows installer
         uses: actions/download-artifact@v4
         with:
@@ -118,25 +120,81 @@ jobs:
           name: zoet-macos-aarch64
           path: release-assets
 
-      - name: Publish pre-release
+      - name: Build release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          NOTES=$(cat <<'EOF'
-          Unsigned / ad-hoc signed pre-release builds with libmpv bundled:
+          python3 - "$TAG" <<'PY' > changelog-section.md
+          import pathlib, re, sys
 
-          - **macOS (Apple Silicon):** Ad-hoc signed `.dmg` with `libmpv` and `MoltenVK` bundled (no Homebrew required). On first launch, right-click `Zoet.app` -> **Open**, or run `xattr -dr com.apple.quarantine /Applications/Zoet.app`.
-          - **Windows (x64):** Unsigned NSIS installer with `libmpv` bundled from `shinchiro/mpv-winbuild-cmake`. Windows SmartScreen will warn on first launch ("More info" -> "Run anyway").
-          EOF
+          tag = sys.argv[1]
+          ver = tag.lstrip("v")
+          changelog = pathlib.Path("CHANGELOG.md")
+          if not changelog.exists():
+              sys.exit(0)
+
+          text = changelog.read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^##\s+\[?v?{re.escape(ver)}\]?(?:\s+-.*)?\s*$",
+              re.MULTILINE,
           )
+          match = pattern.search(text)
+          if not match:
+              sys.exit(0)
+
+          start = match.end()
+          next_heading = re.search(r"^##\s+", text[start:], re.MULTILINE)
+          body = text[start : start + next_heading.start()] if next_heading else text[start:]
+          print(body.strip())
+          PY
+
+          if [ -s changelog-section.md ]; then
+            cat changelog-section.md > release-notes.md
+          else
+            gh api "repos/$GH_REPO/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              --jq '.body' > release-notes.md || true
+          fi
+
+          cat <<'EOF' >> release-notes.md
+
+          ---
+
+          ### Installation Notes
+          - **macOS (Apple Silicon):** Ad-hoc signed `.dmg` with `libmpv` and `MoltenVK` bundled (no Homebrew required). On first launch, right-click `Zoet.app` → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Zoet.app`.
+          - **Windows (x64):** Unsigned NSIS installer with `libmpv` bundled from `shinchiro/mpv-winbuild-cmake`. Windows SmartScreen may warn on first launch (**More info** → **Run anyway**).
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          IS_PRERELEASE=false
+          if [[ "$TAG" == *-* ]]; then
+            IS_PRERELEASE=true
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Zoet $TAG" --notes "$NOTES" --prerelease
+            if [ "$IS_PRERELEASE" = true ]; then
+              gh release edit "$TAG" --title "Zoet $TAG" --notes-file release-notes.md --prerelease
+            else
+              gh release edit "$TAG" --title "Zoet $TAG" --notes-file release-notes.md --prerelease=false --latest
+            fi
             gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" release-assets/* \
-              --title "Zoet $TAG" \
-              --notes "$NOTES" \
-              --prerelease
+            if [ "$IS_PRERELEASE" = true ]; then
+              gh release create "$TAG" release-assets/* \
+                --title "Zoet $TAG" \
+                --notes-file release-notes.md \
+                --prerelease
+            else
+              gh release create "$TAG" release-assets/* \
+                --title "Zoet $TAG" \
+                --notes-file release-notes.md \
+                --latest
+            fi
           fi

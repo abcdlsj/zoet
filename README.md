@@ -66,7 +66,7 @@
 - **Node.js**: 22+ and **pnpm** 9+
 - **`libmpv`**:
   - **macOS**: `brew install mpv`
-  - **Windows** *(not yet runtime-verified)*: from a Visual Studio Developer PowerShell, run `./scripts/fetch-libmpv-windows.ps1`, then set `MPV_LIB_DIR` to `apps/desktop/src-tauri/libmpv`. The script downloads a pinned [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake) build, generates `mpv.lib`, and stages `libmpv-2.dll`, which the Windows bundle ships next to `Zoet.exe`.
+  - **Windows**: from a Visual Studio Developer PowerShell, run `./scripts/fetch-libmpv-windows.ps1`, then set `MPV_LIB_DIR` to `apps/desktop/src-tauri/libmpv`. The script downloads a pinned [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake) build, generates `mpv.lib`, and stages `libmpv-2.dll`, which the Windows bundle ships next to `Zoet.exe`.
   - **Linux** *(not yet runtime-verified)*: Install `libmpv-dev` (Debian/Ubuntu) or `mpv` (Arch/Fedora) and `pkg-config`.
 
 ## Build & Run
@@ -85,7 +85,7 @@ cargo run -p zoet-desktop -- /path/to/video.mp4 --upscale=animeClean --split-com
 
 ### Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds both a macOS Apple Silicon `.dmg` (with `libmpv` and `MoltenVK` bundled into `Zoet.app`, no Homebrew required) and a Windows x64 NSIS `.exe` installer (with `libmpv` bundled) and attaches them to a GitHub pre-release. The workflow can also be started manually (`workflow_dispatch`); installers are then available as workflow artifacts.
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds both a macOS Apple Silicon `.dmg` (with `libmpv` and `MoltenVK` bundled into `Zoet.app`, no Homebrew required) and a Windows x64 NSIS `.exe` installer (with `libmpv` bundled), extracts the matching version notes from [`CHANGELOG.md`](CHANGELOG.md) (falling back to GitHub auto-generated notes), and publishes a GitHub Release (or pre-release for tags containing `-`, such as `v0.2.0-rc.1`). The workflow can also be started manually (`workflow_dispatch`); installers are then available as workflow artifacts.
 
 - **macOS first launch:** Release builds are ad-hoc signed (no Apple Developer ID), so macOS Gatekeeper will block double-clicking a downloaded build. Right-click `Zoet.app` -> **Open**, or clear quarantine after copying to `/Applications`:
   ```bash
