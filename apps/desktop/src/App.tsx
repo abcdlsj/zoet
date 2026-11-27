@@ -47,7 +47,7 @@ import {
 } from "./lib/playerContextMenuModel";
 import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
-import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
+import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
 import {
   loadAppSettings,
   normalizeAppSettings,
@@ -501,7 +501,14 @@ export function App() {
   });
 
   function persistRecent(snap: PlaybackSnapshot) {
-    if (!appSettings().rememberRecent || !snap.path || activeSession()) return;
+    if (
+      !appSettings().rememberRecent ||
+      !snap.path ||
+      activeSession() ||
+      !isLocalMediaPath(snap.path)
+    ) {
+      return;
+    }
     setRecentItems((prev) =>
       upsertRecentMedia(prev, {
         path: snap.path!,
@@ -678,7 +685,7 @@ export function App() {
       if (Math.abs(defaultSpeed - 1) > 0.01) {
         await ipc.setSpeed(defaultSpeed);
       }
-      if (appSettings().rememberRecent) {
+      if (appSettings().rememberRecent && isLocalMediaPath(path)) {
         setRecentItems((prev) =>
           upsertRecentMedia(prev, {
             path,
@@ -799,7 +806,6 @@ export function App() {
         reason: "user",
         positionSeconds: snapshot().position,
       });
-      setActiveSession(null);
     } else {
       persistRecent(snapshot());
     }
@@ -814,6 +820,9 @@ export function App() {
     setMode("browse");
     await ipc.setWindowMode("browse");
     await ipc.stopPlayback();
+    if (sess) {
+      setActiveSession(null);
+    }
   }
 
   async function skipActiveMarker() {

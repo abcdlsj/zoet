@@ -6,6 +6,7 @@ import {
   contextMenuNodesEqual,
 } from "./playerContextMenuModel";
 import { parsePlayerMenuAction } from "./playerMenu";
+import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./recentStore";
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings } from "./settingsStore";
 import { resolveShortcut } from "./shortcuts";
 import {
@@ -473,5 +474,80 @@ describe("Windows platform ergonomics", () => {
     expect(byId.resetSpeed).toBe("Backspace");
     expect(byId["scale:1"]).toBe("Ctrl+2");
     expect(byId.pin).toBe("Ctrl+Shift+P");
+  });
+});
+
+describe("recent local media isolation", () => {
+  it("accepts local POSIX/Windows paths and rejects plugin/network stream URLs", () => {
+    expect(isLocalMediaPath("/Users/test/Videos/ep1.mkv")).toBe(true);
+    expect(isLocalMediaPath("C:\\Videos\\demo.mkv")).toBe(true);
+    expect(isLocalMediaPath("\\\\nas\\media\\clip.mp4")).toBe(true);
+    expect(isLocalMediaPath("https://emby.local/Videos/123/stream.mkv?api_key=abc")).toBe(false);
+    expect(isLocalMediaPath("http://192.168.1.10:8096/emby/Videos/1/stream")).toBe(false);
+    expect(isLocalMediaPath("rtsp://camera.local/live")).toBe(false);
+    expect(isLocalMediaPath("")).toBe(false);
+
+    const existing = [
+      {
+        path: "/Users/test/Videos/local.mkv",
+        title: "local",
+        lastPosition: 10,
+        duration: 120,
+        updatedAt: 1,
+      },
+    ];
+    expect(
+      upsertRecentMedia(existing, {
+        path: "https://emby.local/Videos/123/stream.mkv",
+        title: "Emby Ep 1",
+        lastPosition: 45,
+        duration: 1400,
+        updatedAt: 2,
+      }),
+    ).toBe(existing);
+  });
+
+  it("purges previously leaked stream URLs when loading stored recent media", () => {
+    const store = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    });
+    try {
+      store.set(
+        "zoet.recentMedia.v1",
+        JSON.stringify([
+          {
+            path: "https://emby.local/Videos/99/stream.mp4",
+            title: "Leaked Emby Stream",
+            lastPosition: 100,
+            duration: 2400,
+            updatedAt: 2,
+          },
+          {
+            path: "/Users/test/Movies/film.mkv",
+            title: "Local Film",
+            lastPosition: 30,
+            duration: 5400,
+            updatedAt: 1,
+          },
+        ]),
+      );
+
+      const loaded = loadRecentMedia();
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0].path).toBe("/Users/test/Movies/film.mkv");
+      expect(JSON.parse(store.get("zoet.recentMedia.v1")!)).toHaveLength(1);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
   });
 });
