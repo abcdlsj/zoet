@@ -252,3 +252,11 @@ export function CopyIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function ChevronRightIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="m9.5 6.5 5.5 5.5-5.5 5.5" />
+    </svg>
+  );
+}
