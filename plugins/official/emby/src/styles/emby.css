@@ -1175,6 +1175,57 @@ body,
   flex-wrap: wrap;
 }
 
+.library-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 210px;
+  min-width: 160px;
+  height: 31px;
+  background: var(--emby-input-bg);
+  border: 1px solid var(--zoet-border);
+  border-radius: var(--zoet-radius-btn);
+  padding: 0 6px 0 9px;
+  gap: 6px;
+  transition:
+    border-color 120ms ease-out,
+    background 120ms ease-out,
+    width 160ms ease-out;
+}
+
+.library-search:focus-within {
+  border-color: var(--zoet-text-secondary);
+  width: 240px;
+}
+
+.library-search-icon {
+  flex-shrink: 0;
+  color: var(--zoet-text-secondary);
+  pointer-events: none;
+}
+
+.library-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--zoet-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.library-search-input::placeholder {
+  color: var(--zoet-text-secondary);
+  opacity: 0.8;
+}
+
+.library-search-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .sort-control {
   display: inline-flex;
   align-items: center;

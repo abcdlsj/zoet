@@ -819,7 +819,14 @@ export async function startMockEmbyServer({
           .map((id) => allRawById.get(id))
           .filter(Boolean);
       } else if (searchTerm) {
-        pool = [...baseCatalog, ...episodesTemplate];
+        const seriesParentById = new Map(
+          baseCatalog.filter((i) => i.Type === "Series").map((s) => [s.Id, s.ParentId]),
+        );
+        pool = [...baseCatalog, ...episodesTemplate].filter((item) => {
+          if (!parentId) return true;
+          if (item.ParentId === parentId) return true;
+          return item.SeriesId ? seriesParentById.get(item.SeriesId) === parentId : false;
+        });
       } else {
         pool = baseCatalog.filter((item) => !parentId || item.ParentId === parentId);
       }

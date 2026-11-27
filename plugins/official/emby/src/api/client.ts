@@ -673,6 +673,10 @@ export class EmbyApiClient {
     if (query.genre) {
       params.set("Genres", query.genre);
     }
+    const term = query.searchTerm?.trim();
+    if (term) {
+      params.set("SearchTerm", term);
+    }
 
     const endpoint = `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`;
     const cached = this.getCached<PagedResult<MediaItem>>(`lib:${endpoint}`);
@@ -811,6 +815,9 @@ export class EmbyApiClient {
       ImageTypeLimit: "1",
       EnableImageTypes: "Primary,Backdrop,Thumb,Logo",
     });
+    if (query.parentId) {
+      params.set("ParentId", query.parentId);
+    }
     const endpoint = `/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`;
     const cached = this.getCached<PagedResult<MediaItem>>(`lib:${endpoint}`);
     if (cached) return cached;

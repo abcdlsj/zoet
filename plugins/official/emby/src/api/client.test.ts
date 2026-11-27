@@ -197,6 +197,40 @@ describe("EmbyApiClient HTTP operations", () => {
     expect(headers.Authorization).toContain('Token="secret-tok"');
   });
 
+  it("scopes per-media-type library searches with ParentId, IncludeItemTypes, and SearchTerm", async () => {
+    const { host, requests } = createFakeHost(() => ({
+      status: 200,
+      headers: {},
+      body: JSON.stringify({ Items: [], TotalRecordCount: 0 }),
+    }));
+    const api = new EmbyApiClient(host, {
+      serverUrl: "http://nas.local:8096",
+      userId: "u-1",
+      token: "tok",
+      deviceId: "dev-1",
+    });
+
+    await api.getLibraryItems({
+      parentId: "lib-movies",
+      collectionType: "movies",
+      searchTerm: "  dune ",
+    });
+    const moviesUrl = new URL(requests[0].url);
+    expect(moviesUrl.searchParams.get("ParentId")).toBe("lib-movies");
+    expect(moviesUrl.searchParams.get("IncludeItemTypes")).toBe("Movie");
+    expect(moviesUrl.searchParams.get("SearchTerm")).toBe("dune");
+
+    await api.getLibraryItems({
+      parentId: "lib-shows",
+      collectionType: "tvshows",
+      searchTerm: "frieren",
+    });
+    const showsUrl = new URL(requests[1].url);
+    expect(showsUrl.searchParams.get("ParentId")).toBe("lib-shows");
+    expect(showsUrl.searchParams.get("IncludeItemTypes")).toBe("Series");
+    expect(showsUrl.searchParams.get("SearchTerm")).toBe("frieren");
+  });
+
   it("falls back to legacy POST .../Delete when DELETE Played/Favorite returns 405", async () => {
     const { host, requests } = createFakeHost((req) => {
       if (req.method === "DELETE") {

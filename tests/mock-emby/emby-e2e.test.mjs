@@ -215,6 +215,32 @@ describe("Emby plugin end-to-end flows against mock Emby server", () => {
     const searchRes = await api.search({ term: "frieren" });
     assert.ok(searchRes.items.some((i) => i.id === "series-1"));
 
+    // Per-media-type scoped search stays isolated to the requested library/type
+    const movieScopedSearch = await api.getLibraryItems({
+      parentId: "lib-movies",
+      collectionType: "movies",
+      searchTerm: "blade",
+    });
+    assert.deepEqual(
+      movieScopedSearch.items.map((i) => i.id),
+      ["movie-1"],
+    );
+    const showScopedMiss = await api.getLibraryItems({
+      parentId: "lib-shows",
+      collectionType: "tvshows",
+      searchTerm: "blade",
+    });
+    assert.equal(showScopedMiss.items.length, 0);
+    const showScopedHit = await api.getLibraryItems({
+      parentId: "lib-shows",
+      collectionType: "tvshows",
+      searchTerm: "frieren",
+    });
+    assert.deepEqual(
+      showScopedHit.items.map((i) => i.id),
+      ["series-1"],
+    );
+
     // 5. Played & Favorite toggles persist on server
     await api.setFavorite("movie-1", true);
     assert.equal(primaryServer.state.favorites.has("movie-1"), true);

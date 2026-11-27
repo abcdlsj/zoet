@@ -14,7 +14,6 @@ import { DetailView } from "./views/DetailView.tsx";
 import { type HomeData, HomeView } from "./views/HomeView.tsx";
 import { LibraryView } from "./views/LibraryView.tsx";
 import { LoginView } from "./views/LoginView.tsx";
-import { SearchView } from "./views/SearchView.tsx";
 
 export function App() {
   const host = createZoetHost();
@@ -30,7 +29,6 @@ export function App() {
     playMethod: "direct",
     transcodeMaxBitrate: 8_000_000,
   });
-  const [recentSearches, setRecentSearches] = createSignal<string[]>([]);
   const [connectionStatus, setConnectionStatus] = createSignal<"online" | "offline">("online");
   const [addingServer, setAddingServer] = createSignal(false);
   const [loginPrefill, setLoginPrefill] = createSignal<{
@@ -44,7 +42,6 @@ export function App() {
   const [canGoBack, setCanGoBack] = createSignal(false);
   const [section, setSection] = createSignal<Route>(nav.section());
   const [backRoute, setBackRoute] = createSignal<Route | null>(null);
-  const [searchQuery, setSearchQuery] = createSignal("");
   const [libraries, setLibraries] = createSignal<MediaLibrary[]>([]);
   const [homeData, setHomeData] = createSignal<HomeData | null>(null);
   const [homeLoading, setHomeLoading] = createSignal(false);
@@ -53,7 +50,7 @@ export function App() {
   const [toast, setToast] = createSignal("");
 
   let scrollEl: HTMLDivElement | undefined;
-  let searchInputEl: HTMLInputElement | undefined;
+  let librarySearchEl: HTMLInputElement | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let homeLoadSeq = 0;
 
@@ -103,7 +100,6 @@ export function App() {
   const goBack = () => {
     if (!nav.canGoBack()) return;
     const prev = nav.back();
-    if (prev.route.kind !== "search") setSearchQuery("");
     syncRouteState(prev.scrollTop);
   };
 
@@ -174,7 +170,6 @@ export function App() {
 
   /** Sidebar entries are top-level: selecting one replaces the whole history. */
   const selectSection = (next: Route) => {
-    setSearchQuery("");
     sidebar.dismissOverlay();
     nav.reset(next);
     syncRouteState(0);
@@ -199,8 +194,6 @@ export function App() {
         return "Favorites";
       case "library":
         return prev.title;
-      case "search":
-        return prev.query.trim() ? `Results for “${prev.query.trim()}”` : "Search";
       case "detail":
         return prev.titleHint || "Back";
       default:
@@ -208,12 +201,11 @@ export function App() {
     }
   });
 
-  const focusSearch = () => {
-    sidebar.reveal();
-    requestAnimationFrame(() => {
-      searchInputEl?.focus();
-      searchInputEl?.select();
-    });
+  const focusLibrarySearch = () => {
+    if (librarySearchEl) {
+      librarySearchEl.focus();
+      librarySearchEl.select();
+    }
   };
 
   const handleSignIn = async (params: SignInParams) => {
@@ -320,29 +312,6 @@ export function App() {
     }
   };
 
-  const handleSearchChange = (value: string) => {
-    setSearchQuery(value);
-    const trimmed = value.trim();
-    if (trimmed) {
-      if (nav.current().route.kind === "search") {
-        nav.replaceTop({ kind: "search", query: value });
-        setRoute(nav.current().route);
-        setSection(nav.section());
-      } else {
-        pushRoute({ kind: "search", query: value });
-      }
-    } else if (nav.current().route.kind === "search") {
-      goBack();
-    }
-  };
-
-  const handleClearSearch = () => {
-    setSearchQuery("");
-    if (nav.current().route.kind === "search") {
-      goBack();
-    }
-  };
-
   const handleRefresh = () => {
     apiClient()?.clearCache();
     setRefreshToken((n) => n + 1);
@@ -365,14 +334,6 @@ export function App() {
   const handleChangeTranscodeBitrate = async (transcodeMaxBitrate: number) => {
     const next = await sessionStore.setPreferences({ transcodeMaxBitrate });
     setPreferences(next);
-  };
-
-  const handleRecordSearch = (term: string) => {
-    void sessionStore.addRecentSearch(term).then(setRecentSearches);
-  };
-
-  const handleClearRecentSearches = () => {
-    void sessionStore.clearRecentSearches().then(() => setRecentSearches([]));
   };
 
   onMount(() => {
@@ -400,9 +361,9 @@ export function App() {
         target?.tagName === "SELECT" ||
         Boolean(target?.isContentEditable);
 
-      if (e.key === "/" && !inInput && session() && !addingServer()) {
+      if (e.key === "/" && !inInput && session() && !addingServer() && librarySearchEl) {
         e.preventDefault();
-        focusSearch();
+        focusLibrarySearch();
         return;
       }
       if (((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !inInput)) && canGoBack()) {
@@ -417,7 +378,6 @@ export function App() {
         const restored = await sessionStore.restore();
         setServers(sessionStore.getServers());
         setPreferences(sessionStore.getPreferences());
-        setRecentSearches(sessionStore.getRecentSearches());
         setSession(restored);
         if (restored) {
           await loadWorkspaceData();
@@ -472,17 +432,10 @@ export function App() {
               servers={servers()}
               connectionStatus={connectionStatus()}
               preferences={preferences()}
-              searchQuery={searchQuery()}
-              searchInputRef={(el) => {
-                searchInputEl = el;
-              }}
               onToggleSidebar={sidebar.toggle}
-              onRevealSearch={focusSearch}
               onSelectHome={resetToHome}
               onSelectFavorites={() => selectSection({ kind: "favorites" })}
               onSelectLibrary={selectLibrary}
-              onSearchChange={handleSearchChange}
-              onClearSearch={handleClearSearch}
               onSwitchServer={(id) => void handleSwitchServer(id)}
               onAddServer={() => {
                 setLoginPrefill({});
@@ -546,6 +499,9 @@ export function App() {
                           title={r().title}
                           collectionType={r().collectionType}
                           refreshToken={refreshToken()}
+                          searchInputRef={(el) => {
+                            librarySearchEl = el;
+                          }}
                           onOpenItem={handleOpenItem}
                           onQuickPlay={(item) => void handlePlayItem(item)}
                           onUnauthorized={handleUnauthorized}
@@ -565,6 +521,9 @@ export function App() {
                       collectionType="mixed"
                       favoritesOnly
                       refreshToken={refreshToken()}
+                      searchInputRef={(el) => {
+                        librarySearchEl = el;
+                      }}
                       onOpenItem={handleOpenItem}
                       onQuickPlay={(item) => void handlePlayItem(item)}
                       onUnauthorized={handleUnauthorized}
@@ -589,28 +548,6 @@ export function App() {
                           onOpenItem={handleOpenItem}
                           onNotify={showToast}
                           onMutated={() => void loadWorkspaceData(true)}
-                          onUnauthorized={handleUnauthorized}
-                          proxyCache={imageCache}
-                          proxyHeaders={proxyHeaders()}
-                          useProxy={useProxy()}
-                        />
-                      );
-                    }}
-                  </Match>
-
-                  <Match when={route().kind === "search" && apiClient()}>
-                    {(_) => {
-                      const r = () => route() as Extract<Route, { kind: "search" }>;
-                      return (
-                        <SearchView
-                          api={apiClient()!}
-                          query={r().query}
-                          recentSearches={recentSearches()}
-                          onSelectRecentSearch={(term) => handleSearchChange(term)}
-                          onClearRecentSearches={handleClearRecentSearches}
-                          onRecordSearch={handleRecordSearch}
-                          onOpenItem={handleOpenItem}
-                          onQuickPlay={(item) => void handlePlayItem(item)}
                           onUnauthorized={handleUnauthorized}
                           proxyCache={imageCache}
                           proxyHeaders={proxyHeaders()}

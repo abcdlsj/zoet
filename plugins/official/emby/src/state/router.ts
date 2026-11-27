@@ -4,8 +4,7 @@ export type Route =
   | { kind: "home" }
   | { kind: "library"; libraryId: string; title: string; collectionType: LibraryCollectionType }
   | { kind: "favorites" }
-  | { kind: "detail"; itemId: string; titleHint?: string }
-  | { kind: "search"; query: string };
+  | { kind: "detail"; itemId: string; titleHint?: string };
 
 export interface HistoryEntry {
   route: Route;
@@ -83,7 +82,5 @@ export function routesEqual(a: Route, b: Route): boolean {
       return b.kind === "library" && a.libraryId === b.libraryId;
     case "detail":
       return b.kind === "detail" && a.itemId === b.itemId;
-    case "search":
-      return b.kind === "search" && a.query === b.query;
   }
 }

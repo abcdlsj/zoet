@@ -9,7 +9,7 @@ import type {
   SortOrder,
 } from "../api/types.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
-import { RefreshIcon, SortOrderIcon } from "../components/Icons.tsx";
+import { CloseIcon, RefreshIcon, SearchIcon, SortOrderIcon } from "../components/Icons.tsx";
 import { MediaCard } from "../components/MediaCard.tsx";
 
 const PAGE_SIZE = 60;
@@ -38,6 +38,7 @@ interface LibraryViewProps {
   /** Lists favorites across all libraries (no parent, filter fixed to favorites). */
   favoritesOnly?: boolean;
   refreshToken: number;
+  searchInputRef?: (el: HTMLInputElement) => void;
   onOpenItem: (item: MediaItem) => void;
   onQuickPlay: (item: MediaItem) => void;
   onUnauthorized: () => void;
@@ -54,6 +55,8 @@ export function LibraryView(props: LibraryViewProps) {
   );
   const [genre, setGenre] = createSignal("");
   const [genres, setGenres] = createSignal<GenreInfo[]>([]);
+  const [searchInput, setSearchInput] = createSignal("");
+  const [searchTerm, setSearchTerm] = createSignal("");
   const [items, setItems] = createSignal<MediaItem[]>([]);
   const [totalCount, setTotalCount] = createSignal(0);
   const [loading, setLoading] = createSignal(true);
@@ -63,17 +66,45 @@ export function LibraryView(props: LibraryViewProps) {
   let requestSeq = 0;
   let lastQuerySignature = "";
   let sentinelEl: HTMLDivElement | undefined;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Reset genre filter when switching libraries and fetch available genres.
+  onCleanup(() => {
+    if (searchTimer) clearTimeout(searchTimer);
+  });
+
+  // Reset per-library filters and search when switching media types, and fetch available genres.
   createEffect(() => {
     const libId = props.libraryId;
+    const isFav = Boolean(props.favoritesOnly);
     setGenre("");
+    setSearchInput("");
+    setSearchTerm("");
+    setFilter(isFav ? "favorites" : "all");
     void props.api.getGenres(libId || undefined).then((list) => {
       if (props.libraryId === libId) {
         setGenres(list);
       }
     });
   });
+
+  const handleSearchInput = (value: string) => {
+    setSearchInput(value);
+    if (searchTimer) clearTimeout(searchTimer);
+    const trimmed = value.trim();
+    if (!trimmed) {
+      setSearchTerm("");
+      return;
+    }
+    searchTimer = setTimeout(() => {
+      setSearchTerm(trimmed);
+    }, 180);
+  };
+
+  const handleClearSearch = () => {
+    if (searchTimer) clearTimeout(searchTimer);
+    setSearchInput("");
+    setSearchTerm("");
+  };
 
   const loadPage = async (startIndex: number, append: boolean, silent = false) => {
     const seq = ++requestSeq;
@@ -85,6 +116,7 @@ export function LibraryView(props: LibraryViewProps) {
       const res = await props.api.getLibraryItems({
         parentId: props.libraryId || undefined,
         collectionType: props.collectionType,
+        searchTerm: searchTerm() || undefined,
         sortBy: sortBy(),
         sortOrder: sortOrder(),
         filter: filter(),
@@ -113,7 +145,7 @@ export function LibraryView(props: LibraryViewProps) {
   };
 
   createEffect(() => {
-    const sig = `${props.libraryId}|${props.collectionType}|${sortBy()}|${sortOrder()}|${filter()}|${genre()}`;
+    const sig = `${props.libraryId}|${props.collectionType}|${searchTerm()}|${sortBy()}|${sortOrder()}|${filter()}|${genre()}`;
     const token = props.refreshToken;
     const isSilent = sig === lastQuerySignature && token > 0 && items().length > 0;
     lastQuerySignature = sig;
@@ -158,6 +190,41 @@ export function LibraryView(props: LibraryViewProps) {
         </div>
 
         <div class="library-toolbar">
+          <div class="library-search">
+            <SearchIcon size={14} class="library-search-icon" />
+            <input
+              ref={props.searchInputRef}
+              type="text"
+              class="library-search-input"
+              placeholder={`Search ${props.title}…`}
+              aria-label={`Search ${props.title}`}
+              value={searchInput()}
+              onInput={(e) => handleSearchInput(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  if (searchInput()) {
+                    handleClearSearch();
+                  } else {
+                    e.currentTarget.blur();
+                  }
+                }
+              }}
+            />
+            <span class="library-search-trailing">
+              <Show when={searchInput()} fallback={<kbd class="search-kbd">/</kbd>}>
+                <button
+                  type="button"
+                  class="search-clear-btn"
+                  aria-label={`Clear ${props.title} search`}
+                  onClick={handleClearSearch}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              </Show>
+            </span>
+          </div>
+
           <Show when={!props.favoritesOnly}>
             <div class="segmented" role="tablist" aria-label="Filter items">
               <For each={FILTER_OPTIONS}>
@@ -242,23 +309,36 @@ export function LibraryView(props: LibraryViewProps) {
           fallback={
             <div class="empty-state">
               <h2 class="empty-title">
-                {props.favoritesOnly && genre() === "" ? "No favorites yet" : "No matching items"}
+                {searchTerm()
+                  ? `No matches in ${props.title}`
+                  : props.favoritesOnly && genre() === ""
+                    ? "No favorites yet"
+                    : "No matching items"}
               </h2>
               <p class="empty-copy">
-                {props.favoritesOnly && genre() === ""
-                  ? "Mark movies, shows or collections as favorites to see them here."
-                  : "Try clearing your active filter or genre selection."}
+                {searchTerm()
+                  ? `No items matched “${searchTerm()}” in ${props.title}.`
+                  : props.favoritesOnly && genre() === ""
+                    ? "Mark movies, shows or collections as favorites to see them here."
+                    : "Try clearing your active filter or genre selection."}
               </p>
-              <Show when={(!props.favoritesOnly && filter() !== "all") || genre() !== ""}>
+              <Show
+                when={
+                  Boolean(searchTerm()) ||
+                  (!props.favoritesOnly && filter() !== "all") ||
+                  genre() !== ""
+                }
+              >
                 <button
                   type="button"
                   class="btn"
                   onClick={() => {
+                    handleClearSearch();
                     setFilter(props.favoritesOnly ? "favorites" : "all");
                     setGenre("");
                   }}
                 >
-                  Clear Filters
+                  {searchTerm() ? "Clear Search & Filters" : "Clear Filters"}
                 </button>
               </Show>
             </div>

@@ -159,6 +159,7 @@ export interface LibraryQuery {
   parentId?: string;
   collectionType?: LibraryCollectionType;
   includeItemTypes?: string[];
+  searchTerm?: string;
   sortBy?: LibrarySortField;
   sortOrder?: SortOrder;
   filter?: LibraryFilterMode;
@@ -169,6 +170,7 @@ export interface LibraryQuery {
 
 export interface SearchQuery {
   term: string;
+  parentId?: string;
   includeItemTypes?: string[];
   limit?: number;
   startIndex?: number;

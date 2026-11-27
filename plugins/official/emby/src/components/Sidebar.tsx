@@ -6,7 +6,6 @@ import type { Route } from "../state/router.ts";
 import {
   CheckIcon,
   ChevronDownIcon,
-  CloseIcon,
   CollectionIcon,
   FilmIcon,
   FolderIcon,
@@ -16,7 +15,6 @@ import {
   MusicIcon,
   PlusIcon,
   RefreshIcon,
-  SearchIcon,
   ServerIcon,
   SidebarIcon,
   TvIcon,
@@ -32,15 +30,10 @@ interface SidebarProps {
   servers: ServerProfile[];
   connectionStatus: "online" | "offline";
   preferences: PluginPreferences;
-  searchQuery: string;
-  searchInputRef?: (el: HTMLInputElement) => void;
   onToggleSidebar: () => void;
-  onRevealSearch: () => void;
   onSelectHome: () => void;
   onSelectFavorites: () => void;
   onSelectLibrary: (lib: MediaLibrary) => void;
-  onSearchChange: (value: string) => void;
-  onClearSearch: () => void;
   onSwitchServer: (serverId: string) => void;
   onAddServer: () => void;
   onRefresh: () => void;
@@ -305,50 +298,10 @@ export function Sidebar(props: SidebarProps) {
             <SidebarIcon />
           </button>
         </div>
-
-        <div class="zs-search zs-full-only">
-          <SearchIcon size={14} class="zs-search-icon" />
-          <input
-            ref={props.searchInputRef}
-            type="text"
-            class="zs-search-input"
-            placeholder="Search"
-            aria-label="Search Emby library"
-            value={props.searchQuery}
-            onInput={(e) => props.onSearchChange(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.currentTarget.blur();
-                if (props.searchQuery) props.onClearSearch();
-              }
-            }}
-          />
-          <span class="zs-search-trailing">
-            <Show when={props.searchQuery} fallback={<kbd class="search-kbd">/</kbd>}>
-              <button
-                type="button"
-                class="search-clear-btn"
-                aria-label="Clear search"
-                onClick={props.onClearSearch}
-              >
-                <CloseIcon size={12} />
-              </button>
-            </Show>
-          </span>
-        </div>
       </div>
 
       <div class="zs-sidebar-body" onKeyDown={(e) => handleSidebarKeyDown(e, e.currentTarget)}>
         <nav class="zs-section" aria-label="Browse">
-          <Show when={rail()}>
-            <SidebarItem
-              label="Search"
-              icon={<SearchIcon size={16} />}
-              selected={props.section.kind === "search"}
-              rail
-              onSelect={props.onRevealSearch}
-            />
-          </Show>
           <SidebarItem
             label="Home"
             icon={<HomeIcon />}
