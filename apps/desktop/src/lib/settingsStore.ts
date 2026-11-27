@@ -5,12 +5,14 @@ export type SeekStepSeconds = 3 | 5 | 10;
 export type MobileSeekStepSeconds = 10 | 15 | 30;
 export type HudAutoHideMs = 1500 | 2000 | 3000 | 0;
 export type DefaultSpeedOption = 1 | 1.25 | 1.5 | 2;
+export type TempSpeedOption = 2 | 2.5 | 3;
 export type MobileLaunchTarget = "hub" | "last" | string;
 
 export const SEEK_STEP_OPTIONS: readonly SeekStepSeconds[] = [3, 5, 10];
 export const MOBILE_SEEK_STEP_OPTIONS: readonly MobileSeekStepSeconds[] = [10, 15, 30];
 export const HUD_AUTO_HIDE_OPTIONS: readonly HudAutoHideMs[] = [1500, 2000, 3000, 0];
 export const DEFAULT_SPEED_OPTIONS: readonly DefaultSpeedOption[] = [1, 1.25, 1.5, 2];
+export const TEMP_SPEED_OPTIONS: readonly TempSpeedOption[] = [2, 2.5, 3];
 export const DEFAULT_UPSCALE_OPTIONS: readonly UpscalePreset[] = [
   "off",
   "animeClean",
@@ -28,6 +30,8 @@ export interface AppSettings {
   hudAutoHideMs: HudAutoHideMs;
   seekStepSeconds: SeekStepSeconds;
   defaultSpeed: DefaultSpeedOption;
+  /** Temporary speed when holding Right Arrow > 250ms (docs/DESIGN.md §6.4). */
+  tempFastForwardSpeed: TempSpeedOption;
   rememberRecent: boolean;
   defaultUpscale: UpscalePreset;
   /** Disabled by default so opening a video or stream never jumps/resizes the window. */
@@ -46,6 +50,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   hudAutoHideMs: 2000,
   seekStepSeconds: 5,
   defaultSpeed: 1,
+  tempFastForwardSpeed: 2,
   rememberRecent: true,
   defaultUpscale: "off",
   autoFitWindow: false,
@@ -70,6 +75,10 @@ function isHudAutoHide(v: unknown): v is HudAutoHideMs {
 
 function isDefaultSpeed(v: unknown): v is DefaultSpeedOption {
   return typeof v === "number" && (DEFAULT_SPEED_OPTIONS as readonly number[]).includes(v);
+}
+
+function isTempSpeed(v: unknown): v is TempSpeedOption {
+  return typeof v === "number" && (TEMP_SPEED_OPTIONS as readonly number[]).includes(v);
 }
 
 function isUpscalePreset(v: unknown): v is UpscalePreset {
@@ -118,6 +127,9 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     defaultSpeed: isDefaultSpeed(obj.defaultSpeed)
       ? obj.defaultSpeed
       : DEFAULT_APP_SETTINGS.defaultSpeed,
+    tempFastForwardSpeed: isTempSpeed(obj.tempFastForwardSpeed)
+      ? obj.tempFastForwardSpeed
+      : DEFAULT_APP_SETTINGS.tempFastForwardSpeed,
     rememberRecent:
       typeof obj.rememberRecent === "boolean"
         ? obj.rememberRecent

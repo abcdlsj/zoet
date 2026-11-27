@@ -13,6 +13,7 @@ interface TopBarProps {
   os: string;
   maximized: boolean;
   title: string;
+  subtitle?: string;
   visible: boolean;
   pinned: boolean;
   onBack: () => void;
@@ -32,6 +33,8 @@ interface TopBarProps {
  */
 export function TopBar(props: TopBarProps) {
   const isMac = () => props.os === "macos";
+  const fullTitle = () =>
+    props.subtitle ? `${props.title || "Untitled Video"} · ${props.subtitle}` : props.title || "Untitled Video";
 
   return (
     <header
@@ -61,8 +64,18 @@ export function TopBar(props: TopBarProps) {
         >
           <BackIcon size={17} />
         </button>
-        <div class="top-bar-title" title={props.title}>
-          {props.title || "Untitled Video"}
+        <div class="top-bar-title" title={fullTitle()}>
+          <span class="top-bar-title-main">{props.title || "Untitled Video"}</span>
+          <Show when={props.subtitle}>
+            {(sub) => (
+              <>
+                <span class="top-bar-title-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span class="top-bar-title-sub">{sub()}</span>
+              </>
+            )}
+          </Show>
         </div>
       </div>
 
@@ -80,7 +93,7 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           class="icon-btn"
-          title="Mini-Player"
+          title="Mini-Player (Esc)"
           aria-label="Switch to mini-player"
           onClick={props.onEnterMiniPlayer}
         >

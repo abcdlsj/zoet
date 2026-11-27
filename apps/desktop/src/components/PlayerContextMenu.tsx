@@ -30,13 +30,35 @@ interface PlayerContextMenuProps {
 const ESTIMATED_ROOT_W = 212;
 const ESTIMATED_SUB_W = 216;
 
+function isInteractive(node: ContextMenuNode): boolean {
+  return node.kind !== "separator" && !node.disabled;
+}
+
+function nextInteractiveId(
+  nodes: readonly ContextMenuNode[],
+  currentId: string | null,
+  direction: 1 | -1,
+): string | null {
+  const candidates = nodes.filter(isInteractive);
+  if (candidates.length === 0) return null;
+  if (!currentId) {
+    return direction === 1 ? candidates[0].id : candidates[candidates.length - 1].id;
+  }
+  const idx = candidates.findIndex((n) => n.id === currentId);
+  if (idx === -1) return candidates[0].id;
+  return candidates[(idx + direction + candidates.length) % candidates.length].id;
+}
+
 /**
  * Translucent dark frosted-glass context menu for Play Mode, matching the floating OSC
  * and quick popovers so right-clicking feels native to the player surface.
+ * Supports full keyboard navigation (↑/↓/→/←/Enter/Escape).
  */
 export function PlayerContextMenu(props: PlayerContextMenuProps) {
   let rootEl: HTMLDivElement | undefined;
   const [openSubId, setOpenSubId] = createSignal<string | null>(null);
+  const [focusedRootId, setFocusedRootId] = createSignal<string | null>(null);
+  const [focusedSubId, setFocusedSubId] = createSignal<string | null>(null);
   const [measured, setMeasured] = createSignal({ w: ESTIMATED_ROOT_W, h: 310 });
 
   // Key nodes by `id` via Solid store reconciliation so reactive state updates patch
@@ -46,11 +68,92 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
     setMenuStore("nodes", reconcile(props.nodes, { key: "id" }));
   });
 
+  function trigger(node: Extract<ContextMenuNode, { kind: "action" }>) {
+    if (node.disabled || !node.action) return;
+    const act = { ...node.action } as PlayerMenuAction;
+    props.onClose();
+    props.onAction(act);
+  }
+
   onMount(() => {
     if (rootEl) {
       const rect = rootEl.getBoundingClientRect();
       setMeasured({ w: Math.ceil(rect.width), h: Math.ceil(rect.height) });
     }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (openSubId()) {
+          setOpenSubId(null);
+          setFocusedSubId(null);
+        } else {
+          props.onClose();
+        }
+        return;
+      }
+
+      const subId = openSubId();
+      const openSubNode = subId
+        ? menuStore.nodes.find((n) => n.kind === "submenu" && n.id === subId)
+        : undefined;
+
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir: 1 | -1 = e.key === "ArrowDown" ? 1 : -1;
+        if (openSubNode && openSubNode.kind === "submenu") {
+          setFocusedSubId((cur) => nextInteractiveId(openSubNode.children, cur, dir));
+        } else {
+          setFocusedRootId((cur) => nextInteractiveId(menuStore.nodes, cur, dir));
+        }
+        return;
+      }
+
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        const activeRoot = menuStore.nodes.find((n) => n.id === focusedRootId());
+        if (activeRoot && activeRoot.kind === "submenu" && !activeRoot.disabled) {
+          setOpenSubId(activeRoot.id);
+          setFocusedSubId(nextInteractiveId(activeRoot.children, null, 1));
+        }
+        return;
+      }
+
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (openSubId()) {
+          setOpenSubId(null);
+          setFocusedSubId(null);
+        }
+        return;
+      }
+
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (openSubNode && openSubNode.kind === "submenu") {
+          const child = openSubNode.children.find((c) => c.id === focusedSubId());
+          if (child?.kind === "action") trigger(child);
+        } else {
+          const item = menuStore.nodes.find((n) => n.id === focusedRootId());
+          if (item?.kind === "action") {
+            trigger(item);
+          } else if (item?.kind === "submenu" && !item.disabled) {
+            setOpenSubId(item.id);
+            setFocusedSubId(nextInteractiveId(item.children, null, 1));
+          }
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKeyDown, true);
+    });
   });
 
   onCleanup(() => {
@@ -75,13 +178,6 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
   const rootHasChecks = createMemo(() =>
     menuStore.nodes.some((n) => n.kind === "action" && n.checked !== undefined),
   );
-
-  function trigger(node: Extract<ContextMenuNode, { kind: "action" }>) {
-    if (node.disabled || !node.action) return;
-    const act = { ...node.action } as PlayerMenuAction;
-    props.onClose();
-    props.onAction(act);
-  }
 
   return (
     <div
@@ -111,11 +207,18 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
               <button
                 type="button"
                 class="ctx-item"
-                classList={{ "is-checked": Boolean(node.checked) }}
+                classList={{
+                  "is-checked": Boolean(node.checked),
+                  "is-focused": focusedRootId() === node.id && !openSubId(),
+                }}
                 role={node.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
                 aria-checked={node.checked !== undefined ? node.checked : undefined}
                 disabled={node.disabled}
-                onMouseEnter={() => setOpenSubId(null)}
+                onMouseEnter={() => {
+                  setOpenSubId(null);
+                  setFocusedSubId(null);
+                  setFocusedRootId(node.id);
+                }}
                 onClick={() => trigger(node)}
               >
                 <Show when={rootHasChecks()}>
@@ -140,13 +243,20 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
             <div
               class="ctx-submenu-wrap"
               onMouseEnter={() => {
-                if (!node.disabled) setOpenSubId(node.id);
+                if (!node.disabled) {
+                  setFocusedRootId(node.id);
+                  setOpenSubId(node.id);
+                  setFocusedSubId(null);
+                }
               }}
             >
               <button
                 type="button"
                 class="ctx-item ctx-submenu-trigger"
-                classList={{ "is-open": isOpen() }}
+                classList={{
+                  "is-open": isOpen(),
+                  "is-focused": focusedRootId() === node.id,
+                }}
                 role="menuitem"
                 aria-haspopup="menu"
                 aria-expanded={isOpen()}
@@ -181,10 +291,14 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
                           <button
                             type="button"
                             class="ctx-item"
-                            classList={{ "is-checked": Boolean(child.checked) }}
+                            classList={{
+                              "is-checked": Boolean(child.checked),
+                              "is-focused": focusedSubId() === child.id,
+                            }}
                             role={child.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
                             aria-checked={child.checked !== undefined ? child.checked : undefined}
                             disabled={child.disabled}
+                            onMouseEnter={() => setFocusedSubId(child.id)}
                             onClick={() => trigger(child)}
                           >
                             <Show when={subHasChecks()}>

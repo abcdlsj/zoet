@@ -1,5 +1,11 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
-import { formatTimecode } from "../lib/format";
+import {
+  formatRelativeTime,
+  formatRemainingBrief,
+  formatTimecode,
+  isNearlyFinished,
+} from "../lib/format";
+import { clampMiniPlayerPosition } from "../lib/miniPlayer";
 import { clampMenuPosition } from "../lib/playerContextMenuModel";
 import type {
   PlaybackSnapshot,
@@ -12,13 +18,16 @@ import {
   CloseIcon,
   ExpandIcon,
   FolderOpenIcon,
+  LinkIcon,
   MaximizeIcon,
   MinimizeIcon,
   PauseIcon,
   PlayIcon,
   PluginsIcon,
   RestoreIcon,
+  SearchIcon,
   SettingsIcon,
+  VolumeIcon,
 } from "./Icons";
 import { PluginsView } from "./PluginsView";
 
@@ -45,19 +54,25 @@ interface BrowseViewProps {
   dragOver: boolean;
   miniActive: boolean;
   miniRect: ViewportRect;
+  miniTitle: string;
   snapshot: PlaybackSnapshot;
   onOpenSettings: () => void;
+  onOpenCommandPalette: () => void;
+  onOpenUrlDialog: () => void;
   onSelectTab: (tabId: string) => void;
   onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
   onTogglePluginEnabled: (pluginId: string, enabled: boolean) => void;
   onClearPluginData: (pluginId: string) => void;
   onOpenDialog: () => void;
-  onOpenRecent: (item: RecentMediaItem) => void;
+  onOpenRecent: (item: RecentMediaItem, fromStart?: boolean) => void;
+  onCopyRecentPath: (path: string) => void;
   onRemoveRecent: (path: string) => void;
   onClearRecent: () => void;
   onExpandMini: () => void;
   onToggleMiniPause: () => void;
+  onToggleMiniMute: () => void;
   onCloseMini: () => void;
+  onDragMiniRect: (rect: ViewportRect | null, commitSnap?: boolean) => void;
   onStartDrag: () => void;
   onMinimize: () => void;
   onToggleMaximize: () => void;
@@ -73,13 +88,18 @@ interface BrowseViewProps {
  */
 export function BrowseView(props: BrowseViewProps) {
   const [armedClearRecent, setArmedClearRecent] = createSignal(false);
+  const [miniDragging, setMiniDragging] = createSignal(false);
   const [recentMenu, setRecentMenu] = createSignal<{
     item: RecentMediaItem;
     x: number;
     y: number;
   } | null>(null);
   let clearRecentTimer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(clearRecentTimer));
+  let endMiniDrag: (() => void) | undefined;
+  onCleanup(() => {
+    clearTimeout(clearRecentTimer);
+    endMiniDrag?.();
+  });
 
   createEffect(() => {
     if (!recentMenu()) return;
@@ -109,8 +129,8 @@ export function BrowseView(props: BrowseViewProps) {
     const pos = clampMenuPosition(
       e.clientX,
       e.clientY,
-      196,
-      118,
+      206,
+      172,
       window.innerWidth,
       window.innerHeight,
     );
@@ -128,6 +148,55 @@ export function BrowseView(props: BrowseViewProps) {
     clearRecentTimer = setTimeout(() => setArmedClearRecent(false), 3000);
   }
 
+  function handleMiniPointerDown(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origin = { ...props.miniRect };
+    let moved = false;
+    let latestRect = origin;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 4) {
+        moved = true;
+        setMiniDragging(true);
+      }
+      if (!moved) return;
+      latestRect = clampMiniPlayerPosition(
+        origin.x + dx,
+        origin.y + dy,
+        origin.width,
+        origin.height,
+        window.innerWidth,
+        window.innerHeight,
+      );
+      props.onDragMiniRect(latestRect, false);
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onUp);
+      endMiniDrag = undefined;
+      if (moved) {
+        setMiniDragging(false);
+        props.onDragMiniRect(latestRect, true);
+      }
+    };
+
+    endMiniDrag = onUp;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
+  }
+
   const isHome = () => props.activeTab === HOME_TAB;
   const isPluginsList = () => props.activeTab === PLUGINS_TAB;
   const openedPlugin = () =>
@@ -135,6 +204,13 @@ export function BrowseView(props: BrowseViewProps) {
       ? undefined
       : props.plugins.find((p) => p.id === props.activeTab && p.enabled);
   const enabledPlugins = () => props.plugins.filter((p) => p.enabled);
+  const modKey = () => (props.os === "macos" ? "⌘" : "Ctrl+");
+
+  const miniProgressPct = () => {
+    const dur = props.snapshot.duration;
+    if (dur <= 0) return 0;
+    return Math.min(100, Math.max(0, (props.snapshot.position / dur) * 100));
+  };
 
   return (
     <div
@@ -177,6 +253,15 @@ export function BrowseView(props: BrowseViewProps) {
           <span class="strip-title">{openedPlugin()?.name ?? "Plugins"}</span>
         </Show>
         <div class="browse-strip-actions">
+          <button
+            type="button"
+            class="icon-btn browse-settings-btn"
+            title={`Command Palette (${modKey()}K)`}
+            aria-label="Command palette"
+            onClick={props.onOpenCommandPalette}
+          >
+            <SearchIcon size={15} />
+          </button>
           <Show when={isHome()}>
             <button
               type="button"
@@ -191,7 +276,7 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="icon-btn browse-settings-btn"
-            title={props.os === "macos" ? "Settings (⌘,)" : "Settings (Ctrl+,)"}
+            title={`Settings (${modKey()},)`}
             aria-label="Settings"
             onClick={props.onOpenSettings}
           >
@@ -234,28 +319,61 @@ export function BrowseView(props: BrowseViewProps) {
       </div>
 
       <div class="browse-body">
-
         <div class="browse-content">
           {/* Built-in Local / Recent View */}
           <main
             class="browse-stage"
+            classList={{ "is-empty-home": props.recentItems.length === 0 }}
             style={{ display: isHome() ? "flex" : "none" }}
           >
             <section class="welcome-card">
               <div class="welcome-copy">
                 <h1 class="welcome-title">Drop a video to play</h1>
-                <p class="welcome-subtitle">Or drag a file anywhere into this window.</p>
+                <p class="welcome-subtitle">
+                  Drag any local file into this window, or paste a direct stream link.
+                </p>
               </div>
               <div class="welcome-actions">
+                <button
+                  type="button"
+                  class="secondary-btn"
+                  title={`Open Stream URL (${modKey()}U)`}
+                  onClick={props.onOpenUrlDialog}
+                >
+                  <LinkIcon size={14} />
+                  <span>Stream URL</span>
+                </button>
                 <button type="button" class="primary-btn" onClick={props.onOpenDialog}>
                   <FolderOpenIcon size={16} />
                   <span>Open Video</span>
-                  <kbd class="kbd-hint">{props.os === "macos" ? "⌘O" : "Ctrl+O"}</kbd>
+                  <kbd class="kbd-hint">{modKey()}O</kbd>
                 </button>
               </div>
             </section>
 
-            <Show when={props.recentItems.length > 0}>
+            <Show
+              when={props.recentItems.length > 0}
+              fallback={
+                <section class="home-hints" aria-label="Quick shortcuts">
+                  <div class="home-hint-pill">
+                    <kbd>{modKey()}K</kbd>
+                    <span>Command Palette</span>
+                  </div>
+                  <div class="home-hint-pill">
+                    <kbd>Space</kbd>
+                    <span>Play / Pause</span>
+                  </div>
+                  <div class="home-hint-pill">
+                    <kbd>Hold →</kbd>
+                    <span>Fast-Forward</span>
+                  </div>
+                  <div class="home-hint-pill">
+                    <kbd>I</kbd>
+                    <span>Stats for Nerds</span>
+                  </div>
+                </section>
+              }
+            >
               <section class="recent-section">
                 <div class="recent-section-header">
                   <h2 class="section-heading">Recently Played</h2>
@@ -276,6 +394,9 @@ export function BrowseView(props: BrowseViewProps) {
                           ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
                           : 0;
                       const thumb = () => props.thumbnails[item.path];
+                      const finished = () => isNearlyFinished(item.lastPosition, item.duration);
+                      const remaining = () => formatRemainingBrief(item.lastPosition, item.duration);
+                      const recency = () => formatRelativeTime(item.updatedAt);
                       return (
                         <div
                           class="recent-card-wrap"
@@ -284,7 +405,7 @@ export function BrowseView(props: BrowseViewProps) {
                           <button
                             type="button"
                             class="recent-card"
-                            onClick={() => props.onOpenRecent(item)}
+                            onClick={() => props.onOpenRecent(item, finished())}
                             title={item.path}
                           >
                             <div
@@ -307,16 +428,29 @@ export function BrowseView(props: BrowseViewProps) {
                               >
                                 <PlayIcon size={20} class="recent-play-glyph" />
                               </div>
+                              <Show when={item.duration > 0}>
+                                <span
+                                  class="recent-duration-pill tabular-nums"
+                                  classList={{ "is-watched": finished() }}
+                                >
+                                  {remaining() || formatTimecode(item.duration)}
+                                </span>
+                              </Show>
                               <div class="recent-progress-rail">
                                 <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
                               </div>
                             </div>
                             <div class="recent-meta">
                               <span class="recent-title">{item.title}</span>
-                              <span class="recent-time tabular-nums">
-                                {item.duration > 0
-                                  ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                                  : "Local file"}
+                              <span class="recent-meta-row tabular-nums">
+                                <span class="recent-time">
+                                  {item.duration > 0
+                                    ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
+                                    : "Local file"}
+                                </span>
+                                <Show when={recency()}>
+                                  <span class="recent-recency">{recency()}</span>
+                                </Show>
                               </span>
                             </div>
                           </button>
@@ -371,67 +505,122 @@ export function BrowseView(props: BrowseViewProps) {
       </div>
 
       <Show when={recentMenu()}>
-        {(menu) => (
-          <div
-            class="recent-context-menu"
-            role="menu"
-            aria-label="Recent item actions"
-            style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
-            onContextMenu={(e) => e.preventDefault()}
-          >
-            <button
-              type="button"
-              class="recent-ctx-item"
-              role="menuitem"
-              onClick={() => {
-                const target = menu().item;
-                setRecentMenu(null);
-                props.onOpenRecent(target);
-              }}
+        {(menu) => {
+          const item = () => menu().item;
+          const canResume = () =>
+            item().lastPosition > 3 && !isNearlyFinished(item().lastPosition, item().duration);
+          return (
+            <div
+              class="recent-context-menu"
+              role="menu"
+              aria-label="Recent item actions"
+              style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
+              onContextMenu={(e) => e.preventDefault()}
             >
-              Play
-            </button>
-            <button
-              type="button"
-              class="recent-ctx-item is-danger"
-              role="menuitem"
-              onClick={() => {
-                const targetPath = menu().item.path;
-                setRecentMenu(null);
-                props.onRemoveRecent(targetPath);
-              }}
-            >
-              Remove from Recent
-            </button>
-            <div class="recent-ctx-sep" role="separator" />
-            <button
-              type="button"
-              class="recent-ctx-item"
-              role="menuitem"
-              onClick={() => {
-                setRecentMenu(null);
-                props.onClearRecent();
-              }}
-            >
-              Clear All History
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                class="recent-ctx-item"
+                role="menuitem"
+                onClick={() => {
+                  const target = item();
+                  const restart = isNearlyFinished(target.lastPosition, target.duration);
+                  setRecentMenu(null);
+                  props.onOpenRecent(target, restart);
+                }}
+              >
+                {canResume() ? `Resume (${formatTimecode(item().lastPosition)})` : "Play"}
+              </button>
+              <Show when={canResume()}>
+                <button
+                  type="button"
+                  class="recent-ctx-item"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = item();
+                    setRecentMenu(null);
+                    props.onOpenRecent(target, true);
+                  }}
+                >
+                  Play from Beginning
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="recent-ctx-item"
+                role="menuitem"
+                onClick={() => {
+                  const targetPath = item().path;
+                  setRecentMenu(null);
+                  props.onCopyRecentPath(targetPath);
+                }}
+              >
+                Copy File Path
+              </button>
+              <div class="recent-ctx-sep" role="separator" />
+              <button
+                type="button"
+                class="recent-ctx-item is-danger"
+                role="menuitem"
+                onClick={() => {
+                  const targetPath = item().path;
+                  setRecentMenu(null);
+                  props.onRemoveRecent(targetPath);
+                }}
+              >
+                Remove from Recent
+              </button>
+              <button
+                type="button"
+                class="recent-ctx-item"
+                role="menuitem"
+                onClick={() => {
+                  setRecentMenu(null);
+                  props.onClearRecent();
+                }}
+              >
+                Clear All History
+              </button>
+            </div>
+          );
+        }}
       </Show>
 
-      {/* Transparent cutout frame aligned with the native Mini-Player viewport rect */}
+      {/* Transparent cutout frame aligned with the native 4-corner magnetic Mini-Player rect */}
       <Show when={props.miniActive && !props.hidden}>
         <div
           class="mini-player-frame"
+          classList={{ "is-dragging": miniDragging() }}
           style={{
             left: `${props.miniRect.x}px`,
             top: `${props.miniRect.y}px`,
             width: `${props.miniRect.width}px`,
             height: `${props.miniRect.height}px`,
           }}
+          title="Drag to snap to any corner · Double-click to expand"
+          onPointerDown={handleMiniPointerDown}
+          onDblClick={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            props.onExpandMini();
+          }}
         >
           <div class="mini-player-overlay">
+            <Show when={props.miniTitle}>
+              <div class="mini-player-title">{props.miniTitle}</div>
+            </Show>
             <div class="mini-player-controls">
+              <button
+                type="button"
+                class="icon-btn"
+                title="Mute / Unmute"
+                aria-label="Toggle mute"
+                onClick={props.onToggleMiniMute}
+              >
+                <VolumeIcon
+                  size={15}
+                  level={props.snapshot.volume}
+                  muted={props.snapshot.muted}
+                />
+              </button>
               <button
                 type="button"
                 class="icon-btn"
@@ -460,6 +649,9 @@ export function BrowseView(props: BrowseViewProps) {
                 <CloseIcon size={15} />
               </button>
             </div>
+          </div>
+          <div class="mini-player-progress-rail" aria-hidden="true">
+            <div class="mini-player-progress-fill" style={{ width: `${miniProgressPct()}%` }} />
           </div>
         </div>
       </Show>

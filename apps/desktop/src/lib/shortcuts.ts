@@ -9,6 +9,7 @@ export const TEMP_FAST_FORWARD_SPEED = 2.0;
 export type ShortcutAction =
   | { type: "togglePause" }
   | { type: "seekRelative"; delta: number }
+  | { type: "seekPercent"; percent: number }
   | { type: "frameStep" }
   | { type: "frameBackStep" }
   | { type: "volumeDelta"; delta: number }
@@ -22,6 +23,8 @@ export type ShortcutAction =
   | { type: "toggleFullscreen" }
   | { type: "scaleWindow"; multiplier: number }
   | { type: "openFile" }
+  | { type: "openUrl" }
+  | { type: "openCommandPalette" }
   | { type: "openSettings" }
   | { type: "toggleAlwaysOnTop" }
   | { type: "skipIntro" }
@@ -61,6 +64,8 @@ export function resolveShortcut(
 
   if (mod && !event.altKey) {
     if (lower === "o") return { type: "openFile" };
+    if (lower === "u") return { type: "openUrl" };
+    if (lower === "k") return { type: "openCommandPalette" };
     if (key === ",") return { type: "openSettings" };
     if (lower === "p" && event.shiftKey) return { type: "toggleAlwaysOnTop" };
     if (inPlayMode) {
@@ -73,6 +78,10 @@ export function resolveShortcut(
 
   if (!inPlayMode || event.altKey) {
     return null;
+  }
+
+  if (!event.shiftKey && key >= "0" && key <= "9") {
+    return { type: "seekPercent", percent: Number(key) * 10 };
   }
 
   switch (key) {
@@ -135,6 +144,7 @@ export function resolveShortcut(
 
 export interface LongPressCallbacks {
   getCurrentSpeed: () => number;
+  getTempSpeed?: () => number;
   onEnterTempSpeed: (tempSpeed: number) => void;
   onExitTempSpeed: (restoredSpeed: number) => void;
   onShortTapSeek: (deltaSeconds: number) => void;
@@ -142,7 +152,7 @@ export interface LongPressCallbacks {
 
 /**
  * Pure controller distinguishing short Right-Arrow taps (+5s seek) from holds > 250ms
- * (temporary 2.0x playback that restores the previous speed on key release).
+ * (temporary 2.0x–3.0x playback that restores the previous speed on key release).
  */
 export class LongPressSpeedController {
   private held = false;
@@ -179,7 +189,8 @@ export class LongPressSpeedController {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.tempActive = true;
-      this.callbacks.onEnterTempSpeed(this.tempSpeed);
+      const targetSpeed = this.callbacks.getTempSpeed?.() ?? this.tempSpeed;
+      this.callbacks.onEnterTempSpeed(targetSpeed);
     }, this.thresholdMs);
 
     return true;

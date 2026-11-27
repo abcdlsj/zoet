@@ -357,3 +357,21 @@ export function MoreIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function SearchIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <circle cx="10.75" cy="10.75" r="6.25" />
+      <path d="m19.5 19.5-4.1-4.1" />
+    </svg>
+  );
+}
+
+export function LinkIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M10.5 13.5a4 4 0 0 0 5.66 0l2.34-2.34a4 4 0 0 0-5.66-5.66l-1.3 1.3" />
+      <path d="M13.5 10.5a4 4 0 0 0-5.66 0L5.5 12.84a4 4 0 0 0 5.66 5.66l1.3-1.3" />
+    </svg>
+  );
+}

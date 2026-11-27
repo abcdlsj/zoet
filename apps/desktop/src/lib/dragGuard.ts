@@ -123,10 +123,11 @@ export function isActivationClick(documentHasFocus: boolean, msSinceWindowFocus:
 
 /** Selector matching interactive Play Mode overlays that own their own pointer events. */
 export const PLAY_CHROME_SELECTOR =
-  ".top-bar, .osc-anchor, .osc-popover, .player-context-menu, .skip-intro-pill, .overload-banner, .stats-panel, button, input, [role='menu'], [role='dialog']";
+  ".top-bar, .osc-anchor, .osc-popover, .player-context-menu, .command-palette-backdrop, .url-modal-backdrop, .skip-intro-pill, .overload-banner, .stats-panel, button, input, [role='menu'], [role='dialog']";
 
 /** Selector matching scrollable overlays in Play Mode where wheel events should scroll the panel. */
-export const SCROLLABLE_PANEL_SELECTOR = ".osc-popover, .stats-panel, .player-context-menu";
+export const SCROLLABLE_PANEL_SELECTOR =
+  ".osc-popover, .stats-panel, .player-context-menu, .command-palette-list";
 
 export type PlayWheelDecision = "allow-panel-scroll" | "consume";
 

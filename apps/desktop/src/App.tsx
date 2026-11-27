@@ -15,6 +15,7 @@ import {
   untrack,
 } from "solid-js";
 import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
+import { CommandPalette } from "./components/CommandPalette";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
 import { MobilePlayerHud } from "./components/MobilePlayerHud";
 import {
@@ -23,11 +24,14 @@ import {
   MobileShell,
   type BackgroundAudioBanner,
 } from "./components/MobileShell";
-import { OsdPill, type OsdState } from "./components/OsdPill";
+import { OpenUrlModal } from "./components/OpenUrlModal";
+import { OsdPill, type OsdMeter, type OsdState } from "./components/OsdPill";
 import { PlayerContextMenu } from "./components/PlayerContextMenu";
 import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
 import { UpscaleBadge } from "./components/UpscaleBadge";
+import type { CommandItem } from "./lib/commandPalette";
+import { classifyDroppedPaths } from "./lib/dropClassifier";
 import {
   classifyPlayWheel,
   createDragGuardState,
@@ -42,9 +46,11 @@ import {
 } from "./lib/dragGuard";
 import {
   deriveFilename,
+  formatRemainingBrief,
   formatSignedSeconds,
   formatSpeed,
   formatTimecode,
+  isNearlyFinished,
 } from "./lib/format";
 import {
   createHudMachine,
@@ -53,6 +59,13 @@ import {
   updateHudLocks,
 } from "./lib/hudStateMachine";
 import * as ipc from "./lib/ipc";
+import {
+  computeMiniPlayerRectForCorner,
+  loadMiniPlayerCorner,
+  saveMiniPlayerCorner,
+  snapMiniPlayerCorner,
+  type MiniPlayerCorner,
+} from "./lib/miniPlayer";
 import {
   buildPlayerContextMenu,
   contextMenuNodesEqual,
@@ -89,6 +102,7 @@ import {
   type GlassMaterial,
   type HudEvent,
   type HudGlassSurface,
+  type MediaTrack,
   type PlaybackSnapshot,
   type PluginDescriptor,
   type RecentMediaItem,
@@ -100,7 +114,6 @@ import {
 
 const OSD_HOLD_MS = 1200;
 const SKIP_INTRO_DISMISS_MS = 6000;
-const MINI_MARGIN = 24;
 
 const PRESET_LABELS: Record<UpscalePreset, string> = {
   off: "Off",
@@ -108,6 +121,30 @@ const PRESET_LABELS: Record<UpscalePreset, string> = {
   animeDenoise: "Denoise & Restore",
   cinemaSharp: "Cinema Sharpness",
 };
+
+const PRESET_SPLIT_LABELS: Record<UpscalePreset, string> = {
+  off: "Original",
+  animeClean: "ArtCNN · Clear Lines",
+  animeDenoise: "Anime4K · Denoise",
+  cinemaSharp: "FSRCNNX · Cinema",
+};
+
+function describeTrackChoice(
+  tracks: readonly MediaTrack[],
+  id: number | null,
+  kind: "audio" | "sub",
+): string {
+  if (id === null) return "Off";
+  const track = tracks.find((t) => t.trackType === kind && t.id === id);
+  if (!track) return `Track ${id}`;
+  const parts: string[] = [];
+  if (track.title) parts.push(track.title);
+  if (track.lang && !parts.some((p) => p.toLowerCase() === track.lang?.toLowerCase())) {
+    parts.push(track.lang.toUpperCase());
+  }
+  if (track.codec) parts.push(track.codec.toUpperCase());
+  return parts.length > 0 ? parts.join(" · ") : `Track ${id}`;
+}
 
 export function App() {
   const [os, setOs] = createSignal("macos");
@@ -140,6 +177,10 @@ export function App() {
   const [pinned, setPinned] = createSignal(false);
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
   const [contextMenu, setContextMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = createSignal(false);
+  const [urlModalOpen, setUrlModalOpen] = createSignal(false);
+  const [miniCorner, setMiniCorner] = createSignal<MiniPlayerCorner>(loadMiniPlayerCorner());
+  const [miniDragRect, setMiniDragRect] = createSignal<ViewportRect | null>(null);
   const [aspectOverride, setAspectOverride] = createSignal<string | null>(null);
   const [statsOpen, setStatsOpen] = createSignal(false);
   const [dismissedIntroKey, setDismissedIntroKey] = createSignal<string | null>(null);
@@ -147,6 +188,12 @@ export function App() {
     width: window.innerWidth,
     height: window.innerHeight,
   });
+
+  // Track-cycle OSD announcement pending the next `stateChanged` snapshot from libmpv.
+  let pendingTrackOsd: "audio" | "sub" | null = null;
+  // Subtitle files dropped alongside a video file, attached once `fileLoaded` arrives.
+  let pendingDropSubtitles: string[] = [];
+  let miniSyncRaf: number | undefined;
 
   // HUD & cursor auto-hide state machine.
   const [hudMachine, setHudMachine] = createSignal(createHudMachine(false));
@@ -168,6 +215,7 @@ export function App() {
   // Long-press Right Arrow temporary speedup state.
   const longPressCtrl = new LongPressSpeedController({
     getCurrentSpeed: () => snapshot().speed,
+    getTempSpeed: () => appSettings().tempFastForwardSpeed,
     onEnterTempSpeed: (tempSpeed) => {
       void ipc.setSpeed(tempSpeed);
       showOsd(`${formatSpeed(tempSpeed)} »`, "Fast Forward", true);
@@ -277,14 +325,18 @@ export function App() {
     { equals: contextMenuNodesEqual },
   );
 
-  const displayTitle = createMemo(() => {
+  const displayPrimaryTitle = createMemo(() => {
     const sess = activeSession();
-    if (sess) {
-      return sess.payload.metadata.subtitle
-        ? `${sess.payload.metadata.title} · ${sess.payload.metadata.subtitle}`
-        : sess.payload.metadata.title;
-    }
+    if (sess) return sess.payload.metadata.title;
     return snapshot().title;
+  });
+
+  const displaySubtitle = createMemo(() => activeSession()?.payload.metadata.subtitle);
+
+  const displayTitle = createMemo(() => {
+    const primary = displayPrimaryTitle();
+    const sub = displaySubtitle();
+    return sub ? `${primary} · ${sub}` : primary;
   });
 
   const activeMarkers = createMemo<TimelineMarker[]>(
@@ -326,33 +378,15 @@ export function App() {
   });
 
   const miniRect = createMemo<ViewportRect>(() => {
+    const dragging = miniDragRect();
+    if (dragging) return dragging;
     const { width, height } = windowSize();
-    const dims = snapshot().dimensions;
-    const maxW = Math.min(320, Math.max(160, width - MINI_MARGIN * 2));
-    const maxH = Math.min(180, Math.max(90, height - MINI_MARGIN * 2));
-    let w = maxW;
-    let h = maxH;
-    if (dims && dims.width > 0 && dims.height > 0) {
-      const ratio = dims.width / dims.height;
-      if (maxW / maxH > ratio) {
-        w = Math.round(maxH * ratio);
-        h = Math.round(maxH);
-      } else {
-        w = Math.round(maxW);
-        h = Math.round(maxW / ratio);
-      }
-    }
-    return {
-      x: Math.max(0, width - w - MINI_MARGIN),
-      y: Math.max(0, height - h - MINI_MARGIN),
-      width: w,
-      height: h,
-    };
+    return computeMiniPlayerRectForCorner(width, height, snapshot().dimensions, miniCorner());
   });
 
-  function showOsd(label: string, detail?: string, persistent = false) {
+  function showOsd(label: string, detail?: string, persistent = false, meter?: OsdMeter) {
     if (osdTimer) clearTimeout(osdTimer);
-    setOsd({ label, detail, visible: true, persistent });
+    setOsd({ label, detail, meter, visible: true, persistent });
     if (!persistent) {
       osdTimer = setTimeout(() => {
         setOsd((prev) => ({ ...prev, visible: false }));
@@ -423,9 +457,74 @@ export function App() {
 
   createEffect(() => {
     if (mode() === "miniPlayer") {
-      void ipc.setWindowMode("miniPlayer", miniRect());
+      const rect = miniRect();
+      if (miniDragRect()) {
+        if (miniSyncRaf !== undefined) cancelAnimationFrame(miniSyncRaf);
+        miniSyncRaf = requestAnimationFrame(() => {
+          miniSyncRaf = undefined;
+          void ipc.setWindowMode("miniPlayer", rect);
+        });
+      } else {
+        void ipc.setWindowMode("miniPlayer", rect);
+      }
     }
   });
+
+  function syncOverlayLock() {
+    applyHudLockPatch({
+      popoverOpen:
+        activePopover() !== "none" ||
+        contextMenu() !== null ||
+        commandPaletteOpen() ||
+        urlModalOpen(),
+    });
+  }
+
+  function openCommandPalette() {
+    if (isIos()) return;
+    setActivePopover("none");
+    setContextMenu(null);
+    setUrlModalOpen(false);
+    setCommandPaletteOpen(true);
+    applyHudLockPatch({ popoverOpen: true });
+  }
+
+  function closeCommandPalette() {
+    if (!commandPaletteOpen()) return;
+    setCommandPaletteOpen(false);
+    syncOverlayLock();
+  }
+
+  function openUrlModal() {
+    if (isIos()) return;
+    setActivePopover("none");
+    setContextMenu(null);
+    setCommandPaletteOpen(false);
+    setUrlModalOpen(true);
+    applyHudLockPatch({ popoverOpen: true });
+  }
+
+  function closeUrlModal() {
+    if (!urlModalOpen()) return;
+    setUrlModalOpen(false);
+    syncOverlayLock();
+  }
+
+  function handleMiniDragRect(rect: ViewportRect | null, commitSnap = false) {
+    if (!rect) {
+      setMiniDragRect(null);
+      return;
+    }
+    if (commitSnap) {
+      const { width, height } = windowSize();
+      const snapped = snapMiniPlayerCorner(rect, width, height);
+      setMiniCorner(snapped);
+      saveMiniPlayerCorner(snapped);
+      setMiniDragRect(null);
+    } else {
+      setMiniDragRect(rect);
+    }
+  }
 
   function scheduleGlassSync() {
     if (glassMaterial() === "css") return;
@@ -450,6 +549,10 @@ export function App() {
           visible = osd().visible;
         } else if (id === "context-menu") {
           visible = contextMenu() !== null;
+        } else if (id === "command-palette") {
+          visible = commandPaletteOpen();
+        } else if (id === "url-modal") {
+          visible = urlModalOpen();
         }
         if (!visible) continue;
         const rect = el.getBoundingClientRect();
@@ -477,6 +580,8 @@ export function App() {
     void osd();
     void activePopover();
     void contextMenu();
+    void commandPaletteOpen();
+    void urlModalOpen();
     void activeSkipMarker();
     void upscaleStatus();
     void dragOver();
@@ -694,6 +799,21 @@ export function App() {
         break;
       case "stateChanged":
         setSnapshot(event.snapshot);
+        if (pendingTrackOsd) {
+          const kind = pendingTrackOsd;
+          pendingTrackOsd = null;
+          if (kind === "sub") {
+            showOsd(
+              "Subtitles",
+              describeTrackChoice(event.snapshot.tracks, event.snapshot.activeSubId, "sub"),
+            );
+          } else {
+            showOsd(
+              "Audio",
+              describeTrackChoice(event.snapshot.tracks, event.snapshot.activeAudioId, "audio"),
+            );
+          }
+        }
         if (event.snapshot.path && event.snapshot.duration > 0) {
           persistRecent(event.snapshot);
         }
@@ -716,6 +836,11 @@ export function App() {
         }
         if (!sess || sess.payload.presentation !== "background") {
           setMode("play");
+        }
+        if (pendingDropSubtitles.length > 0) {
+          const subs = pendingDropSubtitles;
+          pendingDropSubtitles = [];
+          void attachDroppedSubtitles(subs);
         }
         if (sess) {
           pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:started", {
@@ -1025,7 +1150,7 @@ export function App() {
   async function adjustVolume(delta: number) {
     const next = Math.max(0, Math.min(200, Math.round(snapshot().volume + delta)));
     await ipc.setVolume(next);
-    showOsd("Volume", `${next}%`);
+    showOsd("Volume", `${next}%`, false, { value: next, max: 200, notchAt: 100 });
   }
 
   function toggleStats() {
@@ -1039,6 +1164,37 @@ export function App() {
       if (path) showOsd("Screenshot Saved", deriveFilename(path));
     } catch (err) {
       showOsd("Screenshot Failed", String(err));
+    }
+  }
+
+  async function attachDroppedSubtitles(paths: string[]) {
+    let loaded = 0;
+    let lastName = "";
+    for (const subPath of paths) {
+      try {
+        await ipc.addSubtitleFile(subPath);
+        loaded++;
+        lastName = deriveFilename(subPath);
+      } catch (err) {
+        showOsd("Subtitle Error", String(err));
+      }
+    }
+    if (loaded === 1) {
+      showOsd("Subtitle Loaded", lastName);
+    } else if (loaded > 1) {
+      showOsd("Subtitles Loaded", `${loaded} tracks`);
+    }
+  }
+
+  async function handleDroppedPaths(paths: string[]) {
+    const { mediaPath, subtitlePaths } = classifyDroppedPaths(paths);
+    if (mediaPath) {
+      pendingDropSubtitles = subtitlePaths;
+      await openPath(mediaPath);
+      return;
+    }
+    if (subtitlePaths.length > 0 && mode() === "play" && snapshot().path) {
+      await attachDroppedSubtitles(subtitlePaths);
     }
   }
 
@@ -1062,6 +1218,450 @@ export function App() {
     }
   }
 
+  /** Context-aware items for the global `Cmd/Ctrl + K` Command Palette. */
+  const paletteCommands = createMemo<CommandItem[]>(() => {
+    if (!commandPaletteOpen()) return [];
+    const isMac = os() === "macos";
+    const mod = isMac ? "⌘" : "Ctrl+";
+    const shift = isMac ? "⇧" : "Shift+";
+    const items: CommandItem[] = [];
+
+    if (mode() === "play") {
+      const snap = snapshot();
+      const up = upscaleStatus();
+      const hasMedia = Boolean(snap.path);
+      const skip = activeSkipMarker();
+      const caps = activeCapabilities();
+
+      if (skip) {
+        items.push({
+          id: "cmd:skip-marker",
+          label:
+            skip.kind === "outro"
+              ? caps.canNext
+                ? "Next Episode"
+                : "Skip Credits"
+              : "Skip Intro",
+          category: "Playback",
+          shortcut: "Tab",
+          keywords: ["intro", "outro", "credits", "skip"],
+          run: () => skipActiveMarker(),
+        });
+      }
+
+      items.push(
+        {
+          id: "cmd:toggle-pause",
+          label: snap.paused || snap.eofReached ? "Play" : "Pause",
+          category: "Playback",
+          shortcut: "Space",
+          disabled: !hasMedia,
+          keywords: ["resume", "pause", "play"],
+          run: () => runShortcutAction({ type: "togglePause" }),
+        },
+        {
+          id: "cmd:stop",
+          label: "Stop & Return to Library",
+          category: "Playback",
+          keywords: ["close", "back", "library", "browse"],
+          run: () => stopAndReturnToBrowse(),
+        },
+      );
+
+      if (caps.canNext) {
+        items.push({
+          id: "cmd:next-episode",
+          label: "Next Episode",
+          category: "Playback",
+          keywords: ["episode", "next"],
+          run: () => triggerPluginEpisode("next"),
+        });
+      }
+      if (caps.canPrev) {
+        items.push({
+          id: "cmd:prev-episode",
+          label: "Previous Episode",
+          category: "Playback",
+          keywords: ["episode", "prev", "previous"],
+          run: () => triggerPluginEpisode("prev"),
+        });
+      }
+
+      for (const spd of [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]) {
+        items.push({
+          id: `cmd:speed:${spd}`,
+          label: `Playback Speed · ${formatSpeed(spd)}`,
+          category: "Playback",
+          shortcut: spd === 1.0 ? (isMac ? "⌫" : "Backspace") : undefined,
+          active: Math.abs(snap.speed - spd) < 0.01,
+          disabled: !hasMedia,
+          keywords: ["speed", "rate", `${spd}x`],
+          run: () => runPlayerMenuAction({ type: "speed", speed: spd }),
+        });
+      }
+
+      const upscaleEntries: Array<{ preset: UpscalePreset; label: string; sub: string; kw: string[] }> =
+        [
+          { preset: "off", label: "Super-Resolution · Off", sub: "Original rendering", kw: ["upscale", "shader", "off"] },
+          { preset: "animeClean", label: "Super-Resolution · Clear Lines", sub: "ArtCNN C4F16 · HD Anime", kw: ["upscale", "shader", "artcnn", "anime", "4k"] },
+          { preset: "animeDenoise", label: "Super-Resolution · Denoise & Restore", sub: "Anime4K + Deband", kw: ["upscale", "shader", "anime4k", "denoise", "4k"] },
+          { preset: "cinemaSharp", label: "Super-Resolution · Cinema Sharpness", sub: "FSRCNNX + KrigBilateral", kw: ["upscale", "shader", "fsrcnnx", "cinema", "4k"] },
+        ];
+      for (const entry of upscaleEntries) {
+        items.push({
+          id: `cmd:upscale:${entry.preset}`,
+          label: entry.label,
+          subtitle: entry.sub,
+          category: "Super-Resolution",
+          active: up.selectedPreset === entry.preset,
+          disabled: !hasMedia,
+          keywords: entry.kw,
+          run: () => selectUpscalePreset(entry.preset),
+        });
+      }
+
+      items.push({
+        id: "cmd:split-compare",
+        label: up.splitCompare ? "Disable A/B Split Compare" : "Enable A/B Split Compare",
+        category: "Super-Resolution",
+        active: up.splitCompare,
+        disabled: up.effectivePreset === "off",
+        keywords: ["split", "compare", "ab", "a/b", "upscale"],
+        run: () => toggleSplitCompare(!up.splitCompare),
+      });
+
+      // Live subtitle & audio tracks for instant fuzzy switching.
+      const subTracks = snap.tracks.filter((t) => t.trackType === "sub");
+      const audioTracks = snap.tracks.filter((t) => t.trackType === "audio");
+
+      items.push(
+        {
+          id: "cmd:sub-vis",
+          label: snap.subVisible ? "Hide Subtitles" : "Show Subtitles",
+          category: "Tracks",
+          shortcut: "V",
+          disabled: !hasMedia,
+          keywords: ["subtitle", "sub", "cc", "captions"],
+          run: () => runShortcutAction({ type: "toggleSubVisibility" }),
+        },
+        {
+          id: "cmd:sub-load",
+          label: "Load External Subtitle…",
+          category: "Tracks",
+          disabled: !hasMedia,
+          keywords: ["subtitle", "srt", "ass", "vtt", "external", "load"],
+          run: () => loadExternalSubtitle(),
+        },
+        {
+          id: "cmd:sub-delay-plus",
+          label: "Subtitle Delay +0.1s",
+          subtitle: `Current: ${formatSignedSeconds(snap.subDelay)}`,
+          category: "Tracks",
+          shortcut: "X",
+          disabled: !hasMedia,
+          keywords: ["subtitle", "delay", "offset", "sync"],
+          run: () => runShortcutAction({ type: "subDelayDelta", delta: 0.1 }),
+        },
+        {
+          id: "cmd:sub-delay-minus",
+          label: "Subtitle Delay −0.1s",
+          subtitle: `Current: ${formatSignedSeconds(snap.subDelay)}`,
+          category: "Tracks",
+          shortcut: "Z",
+          disabled: !hasMedia,
+          keywords: ["subtitle", "delay", "offset", "sync"],
+          run: () => runShortcutAction({ type: "subDelayDelta", delta: -0.1 }),
+        },
+      );
+
+      if (Math.abs(snap.subDelay) > 0.001) {
+        items.push({
+          id: "cmd:sub-delay-reset",
+          label: "Reset Subtitle Delay",
+          subtitle: `Current: ${formatSignedSeconds(snap.subDelay)}`,
+          category: "Tracks",
+          keywords: ["subtitle", "delay", "reset", "sync"],
+          run: () => runPlayerMenuAction({ type: "subDelayReset" }),
+        });
+      }
+
+      if (subTracks.length > 0) {
+        items.push({
+          id: "cmd:sub-track:off",
+          label: "Subtitle Track · Off",
+          category: "Tracks",
+          active: snap.activeSubId === null,
+          keywords: ["subtitle", "sub", "off", "disable"],
+          run: () => runPlayerMenuAction({ type: "subTrack", id: null }),
+        });
+        for (const t of subTracks) {
+          const desc = describeTrackChoice(snap.tracks, t.id, "sub");
+          items.push({
+            id: `cmd:sub-track:${t.id}`,
+            label: `Subtitle · ${desc}`,
+            category: "Tracks",
+            active: snap.activeSubId === t.id,
+            keywords: ["subtitle", "sub", t.lang ?? "", t.codec ?? "", t.title ?? ""],
+            run: () => runPlayerMenuAction({ type: "subTrack", id: t.id }),
+          });
+        }
+      }
+
+      for (const t of audioTracks) {
+        const desc = describeTrackChoice(snap.tracks, t.id, "audio");
+        items.push({
+          id: `cmd:audio-track:${t.id}`,
+          label: `Audio · ${desc}`,
+          category: "Tracks",
+          active: snap.activeAudioId === t.id,
+          keywords: ["audio", "sound", "track", t.lang ?? "", t.codec ?? "", t.title ?? ""],
+          run: () => runPlayerMenuAction({ type: "audioTrack", id: t.id }),
+        });
+      }
+
+      items.push(
+        {
+          id: "cmd:mute",
+          label: snap.muted ? "Unmute Audio" : "Mute Audio",
+          category: "Tracks",
+          shortcut: "M",
+          keywords: ["audio", "volume", "mute"],
+          run: () => runShortcutAction({ type: "toggleMute" }),
+        },
+        {
+          id: "cmd:mini-player",
+          label: "Switch to Mini-Player",
+          category: "Window",
+          shortcut: "Esc",
+          disabled: !hasMedia,
+          keywords: ["pip", "mini", "picture"],
+          run: () => enterMiniPlayer(),
+        },
+        {
+          id: "cmd:fullscreen",
+          label: fullscreen() ? "Exit Fullscreen" : "Enter Fullscreen",
+          category: "Window",
+          shortcut: "F",
+          keywords: ["fullscreen", "window"],
+          run: () => toggleFullscreen(),
+        },
+        {
+          id: "cmd:pin",
+          label: pinned() ? "Unpin Window" : "Float Window on Top",
+          category: "Window",
+          shortcut: `${mod}${shift}P`,
+          active: pinned(),
+          keywords: ["pin", "top", "float", "always"],
+          run: () => togglePin(),
+        },
+        {
+          id: "cmd:scale-50",
+          label: "Window Size · Half (50%)",
+          category: "Window",
+          shortcut: `${mod}1`,
+          disabled: !hasMedia,
+          keywords: ["size", "scale", "resize", "half"],
+          run: () => runShortcutAction({ type: "scaleWindow", multiplier: 0.5 }),
+        },
+        {
+          id: "cmd:scale-100",
+          label: "Window Size · Original (100%)",
+          category: "Window",
+          shortcut: `${mod}2`,
+          disabled: !hasMedia,
+          keywords: ["size", "scale", "resize", "original", "native"],
+          run: () => runShortcutAction({ type: "scaleWindow", multiplier: 1.0 }),
+        },
+        {
+          id: "cmd:scale-200",
+          label: "Window Size · Double (200%)",
+          category: "Window",
+          shortcut: `${mod}3`,
+          disabled: !hasMedia,
+          keywords: ["size", "scale", "resize", "double"],
+          run: () => runShortcutAction({ type: "scaleWindow", multiplier: 2.0 }),
+        },
+        {
+          id: "cmd:screenshot",
+          label: "Take Screenshot",
+          category: "Window",
+          shortcut: "S",
+          disabled: !hasMedia,
+          keywords: ["capture", "frame", "png", "screenshot"],
+          run: () => captureScreenshot(),
+        },
+        {
+          id: "cmd:stats",
+          label: statsOpen() ? "Hide Stats for Nerds" : "Show Stats for Nerds",
+          category: "Window",
+          shortcut: "I",
+          active: statsOpen(),
+          keywords: ["stats", "nerds", "codec", "bitrate", "fps", "debug"],
+          run: () => toggleStats(),
+        },
+        {
+          id: "cmd:copy-timestamp",
+          label: "Copy Current Timestamp",
+          subtitle: formatTimecode(snap.position),
+          category: "Window",
+          disabled: !hasMedia,
+          keywords: ["copy", "time", "timestamp"],
+          run: () => copyToClipboard("Copied Timestamp", formatTimecode(snap.position)),
+        },
+      );
+
+      if (snap.path && isLocalMediaPath(snap.path)) {
+        items.push({
+          id: "cmd:copy-path",
+          label: "Copy File Path",
+          category: "Window",
+          keywords: ["copy", "path", "file"],
+          run: () => copyToClipboard("Copied Path", snap.path!),
+        });
+      }
+
+      for (const ratio of [null, "16:9", "2.35:1", "4:3", "16:10"] as const) {
+        items.push({
+          id: `cmd:aspect:${ratio ?? "auto"}`,
+          label: `Aspect Ratio · ${ratio ?? "Default"}`,
+          category: "Window",
+          active: aspectOverride() === ratio,
+          disabled: !hasMedia,
+          keywords: ["aspect", "ratio", ratio ?? "default"],
+          run: () => runPlayerMenuAction({ type: "aspect", aspect: ratio }),
+        });
+      }
+    } else {
+      // Browse / Mini-Player mode commands.
+      if (mode() === "miniPlayer") {
+        items.push(
+          {
+            id: "cmd:expand-mini",
+            label: "Expand Mini-Player to Full Window",
+            subtitle: displayTitle() || undefined,
+            category: "Playback",
+            keywords: ["mini", "expand", "video", "resume"],
+            run: () => expandFromMiniPlayer(),
+          },
+          {
+            id: "cmd:mini-pause",
+            label: snapshot().paused ? "Resume Mini-Player" : "Pause Mini-Player",
+            category: "Playback",
+            keywords: ["mini", "play", "pause"],
+            run: () => void ipc.togglePause(),
+          },
+          {
+            id: "cmd:mini-close",
+            label: "Stop & Close Mini-Player",
+            category: "Playback",
+            keywords: ["mini", "stop", "close"],
+            run: () => stopAndReturnToBrowse(),
+          },
+        );
+      }
+
+      items.push(
+        {
+          id: "cmd:open-file",
+          label: "Open Local Video…",
+          category: "Navigation",
+          shortcut: `${mod}O`,
+          keywords: ["open", "video", "file", "local"],
+          run: () => handleOpenDialog(),
+        },
+        {
+          id: "cmd:open-url",
+          label: "Open Stream URL…",
+          category: "Navigation",
+          shortcut: `${mod}U`,
+          keywords: ["url", "stream", "http", "hls", "m3u8", "network"],
+          run: () => openUrlModal(),
+        },
+      );
+
+      if (activeTab() !== HOME_TAB) {
+        items.push({
+          id: "cmd:nav-home",
+          label: "Go to Zoet Home",
+          category: "Navigation",
+          keywords: ["home", "local", "recent"],
+          run: () => handleSelectTab(HOME_TAB),
+        });
+      }
+
+      items.push({
+        id: "cmd:nav-plugins",
+        label: "Manage Plugins",
+        category: "Navigation",
+        active: activeTab() === PLUGINS_TAB,
+        keywords: ["plugins", "extensions", "sources"],
+        run: () => handleSelectTab(PLUGINS_TAB),
+      });
+
+      for (const p of plugins()) {
+        if (!p.enabled) continue;
+        items.push({
+          id: `cmd:plugin:${p.id}`,
+          label: `Open ${p.name}`,
+          subtitle: p.description ?? undefined,
+          category: "Navigation",
+          active: activeTab() === p.id,
+          keywords: ["plugin", p.name, p.id],
+          run: () => handleSelectTab(p.id),
+        });
+      }
+
+      for (const recent of recentItems()) {
+        const finished = isNearlyFinished(recent.lastPosition, recent.duration);
+        const sub =
+          recent.duration > 0
+            ? `${formatRemainingBrief(recent.lastPosition, recent.duration)} · ${formatTimecode(recent.duration)}`
+            : "Local file";
+        items.push({
+          id: `cmd:recent:${recent.path}`,
+          label: recent.title,
+          subtitle: sub,
+          category: "Recent",
+          keywords: ["recent", "resume", "video", recent.path],
+          run: () => openPath(recent.path, finished ? 0 : recent.lastPosition),
+        });
+      }
+    }
+
+    // Always-available global utilities at the end.
+    if (mode() === "play") {
+      items.push(
+        {
+          id: "cmd:open-file-play",
+          label: "Open Local Video…",
+          category: "Navigation",
+          shortcut: `${mod}O`,
+          keywords: ["open", "video", "file"],
+          run: () => handleOpenDialog(),
+        },
+        {
+          id: "cmd:open-url-play",
+          label: "Open Stream URL…",
+          category: "Navigation",
+          shortcut: `${mod}U`,
+          keywords: ["url", "stream", "http", "hls", "m3u8"],
+          run: () => openUrlModal(),
+        },
+      );
+    }
+
+    items.push({
+      id: "cmd:settings",
+      label: "Open Settings",
+      category: "Navigation",
+      shortcut: `${mod},`,
+      keywords: ["settings", "preferences", "theme", "opacity", "shortcuts"],
+      run: () => ipc.openSettingsWindow(),
+    });
+
+    return items;
+  });
+
   /** Runs a native context-menu selection, reusing shortcut handlers where they exist. */
   async function runPlayerMenuAction(action: PlayerMenuAction) {
     const snap = snapshot();
@@ -1083,7 +1683,7 @@ export function App() {
         return adjustSpeed(action.delta);
       case "audioTrack":
         await ipc.setAudioTrack(action.id);
-        return showOsd("Audio", action.id === null ? "Off" : `Track ${action.id}`);
+        return showOsd("Audio", describeTrackChoice(snap.tracks, action.id, "audio"));
       case "cycleAudio":
         return runShortcutAction({ type: "cycleAudioTrack", forward: true });
       case "mute":
@@ -1100,7 +1700,7 @@ export function App() {
         return showOsd("Audio Delay", formatSignedSeconds(0));
       case "subTrack":
         await ipc.setSubTrack(action.id);
-        return showOsd("Subtitles", action.id === null ? "Off" : `Track ${action.id}`);
+        return showOsd("Subtitles", describeTrackChoice(snap.tracks, action.id, "sub"));
       case "subVisibility":
         return runShortcutAction({ type: "toggleSubVisibility" });
       case "cycleSub":
@@ -1143,7 +1743,7 @@ export function App() {
   function closeContextMenu() {
     if (!contextMenu()) return;
     setContextMenu(null);
-    applyHudLockPatch({ popoverOpen: activePopover() !== "none" });
+    syncOverlayLock();
   }
 
   function handleCanvasContextMenu(e: MouseEvent) {
@@ -1153,6 +1753,8 @@ export function App() {
     if (activePopover() !== "none") {
       setActivePopover("none");
     }
+    if (commandPaletteOpen()) setCommandPaletteOpen(false);
+    if (urlModalOpen()) setUrlModalOpen(false);
     setContextMenu({ x: e.clientX, y: e.clientY });
     applyHudLockPatch({ popoverOpen: true });
   }
@@ -1245,6 +1847,25 @@ export function App() {
   }
 
   async function executeShortcut(e: KeyboardEvent) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && e.key.toLowerCase() === "k" && !isIos()) {
+      e.preventDefault();
+      if (commandPaletteOpen()) closeCommandPalette();
+      else openCommandPalette();
+      return;
+    }
+
+    // Yield keyboard shortcuts while a modal dialog or context menu owns focus.
+    if (commandPaletteOpen() || urlModalOpen() || contextMenu() !== null) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (commandPaletteOpen()) closeCommandPalette();
+        else if (urlModalOpen()) closeUrlModal();
+        else closeContextMenu();
+      }
+      return;
+    }
+
     const target = e.target as HTMLElement | null;
     if (shouldIgnoreKeyTarget(target?.tagName, Boolean(target?.isContentEditable))) return;
 
@@ -1263,6 +1884,12 @@ export function App() {
     switch (action.type) {
       case "openFile":
         await handleOpenDialog();
+        break;
+      case "openUrl":
+        openUrlModal();
+        break;
+      case "openCommandPalette":
+        openCommandPalette();
         break;
       case "openSettings":
         await ipc.openSettingsWindow();
@@ -1284,6 +1911,14 @@ export function App() {
           formatSignedSeconds(delta),
           formatTimecode(Math.max(0, snapshot().position + delta)),
         );
+        break;
+      }
+      case "seekPercent": {
+        const dur = snapshot().duration;
+        if (dur <= 0) break;
+        const target = (action.percent / 100) * dur;
+        await ipc.seekAbsolute(target);
+        showOsd(`${action.percent}%`, formatTimecode(target));
         break;
       }
       case "frameStep":
@@ -1312,14 +1947,26 @@ export function App() {
         await ipc.toggleSubVisibility();
         showOsd(snapshot().subVisible ? "Subtitles Off" : "Subtitles On");
         break;
-      case "cycleSubTrack":
+      case "cycleSubTrack": {
+        const hasSubs = snapshot().tracks.some((t) => t.trackType === "sub");
+        if (!hasSubs) {
+          showOsd("Subtitles", "None");
+          break;
+        }
+        pendingTrackOsd = "sub";
         await ipc.cycleSubTrack(action.forward);
-        showOsd("Subtitle Track");
         break;
-      case "cycleAudioTrack":
+      }
+      case "cycleAudioTrack": {
+        const hasAudio = snapshot().tracks.some((t) => t.trackType === "audio");
+        if (!hasAudio) {
+          showOsd("Audio", "None");
+          break;
+        }
+        pendingTrackOsd = "audio";
         await ipc.cycleAudioTrack(action.forward);
-        showOsd("Audio Track");
         break;
+      }
       case "subDelayDelta": {
         const next = Math.round((snapshot().subDelay + action.delta) * 10) / 10;
         await ipc.addSubDelay(action.delta);
@@ -1343,11 +1990,15 @@ export function App() {
         await captureScreenshot();
         break;
       case "escape":
-        if (contextMenu() !== null) {
+        if (commandPaletteOpen()) {
+          closeCommandPalette();
+        } else if (urlModalOpen()) {
+          closeUrlModal();
+        } else if (contextMenu() !== null) {
           closeContextMenu();
         } else if (activePopover() !== "none") {
           setActivePopover("none");
-          applyHudLockPatch({ popoverOpen: false });
+          syncOverlayLock();
         } else if (statsOpen()) {
           setStatsOpen(false);
         } else if (fullscreen()) {
@@ -1452,7 +2103,7 @@ export function App() {
         ipc.listenFileDrop(
           (hovering) => setDragOver(hovering),
           (paths) => {
-            if (paths[0]) void openPath(paths[0]);
+            if (paths.length > 0) void handleDroppedPaths(paths);
           },
         ),
         ipc.listenPluginProgress((progress) => {
@@ -1584,6 +2235,7 @@ export function App() {
       if (introDismissTimer) clearTimeout(introDismissTimer);
       if (singleClickTimer) clearTimeout(singleClickTimer);
       if (glassSyncRaf !== undefined) cancelAnimationFrame(glassSyncRaf);
+      if (miniSyncRaf !== undefined) cancelAnimationFrame(miniSyncRaf);
       longPressCtrl.dispose();
       window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("blur", onWindowBlur);
@@ -1621,19 +2273,27 @@ export function App() {
             dragOver={dragOver()}
             miniActive={mode() === "miniPlayer"}
             miniRect={miniRect()}
+            miniTitle={displayTitle()}
             snapshot={snapshot()}
             onOpenSettings={() => void ipc.openSettingsWindow()}
+            onOpenCommandPalette={openCommandPalette}
+            onOpenUrlDialog={openUrlModal}
             onSelectTab={handleSelectTab}
             onRegisterPluginIframe={(id, iframe) => handleRegisterPluginIframe(id, iframe, true)}
             onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
             onClearPluginData={(id) => void handleClearPluginData(id)}
             onOpenDialog={handleOpenDialog}
-            onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+            onOpenRecent={(item, fromStart) =>
+              void openPath(item.path, fromStart ? 0 : item.lastPosition)
+            }
+            onCopyRecentPath={(path) => void copyToClipboard("Copied Path", path)}
             onRemoveRecent={handleRemoveRecent}
             onClearRecent={handleClearRecent}
             onExpandMini={expandFromMiniPlayer}
             onToggleMiniPause={() => void ipc.togglePause()}
+            onToggleMiniMute={() => void ipc.toggleMute()}
             onCloseMini={stopAndReturnToBrowse}
+            onDragMiniRect={handleMiniDragRect}
             onStartDrag={() => void ipc.startWindowDragging()}
             onMinimize={() => void ipc.minimizeWindow()}
             onToggleMaximize={() => void handleToggleMaximize()}
@@ -1737,7 +2397,8 @@ export function App() {
           <TopBar
             os={os()}
             maximized={maximized()}
-            title={displayTitle()}
+            title={displayPrimaryTitle()}
+            subtitle={displaySubtitle()}
             visible={hudVisible()}
             pinned={pinned()}
             onBack={() => void stopAndReturnToBrowse()}
@@ -1753,6 +2414,20 @@ export function App() {
           <OsdPill osd={osd()} />
 
           <UpscaleBadge status={upscaleStatus()} visible={hudVisible()} />
+
+          {/* Whisper-quiet A/B Split Compare labels flanking the center split divider */}
+          <Show
+            when={
+              upscaleStatus().splitCompare && upscaleStatus().effectivePreset !== "off"
+            }
+          >
+            <div class="split-compare-labels" aria-hidden="true">
+              <span class="split-compare-pill is-left">Original</span>
+              <span class="split-compare-pill is-right">
+                {PRESET_SPLIT_LABELS[upscaleStatus().effectivePreset]}
+              </span>
+            </div>
+          </Show>
 
           <Show when={statsOpen()}>
             <StatsPanel
@@ -1842,8 +2517,9 @@ export function App() {
             onPrevEpisode={() => triggerPluginEpisode("prev")}
             onNextEpisode={() => triggerPluginEpisode("next")}
             onSetVolume={(v) => {
-              void ipc.setVolume(v);
-              showOsd("Volume", `${Math.round(v)}%`);
+              const rounded = Math.round(v);
+              void ipc.setVolume(rounded);
+              showOsd("Volume", `${rounded}%`, false, { value: rounded, max: 200, notchAt: 100 });
             }}
             onToggleMute={() => {
               void ipc.toggleMute();
@@ -1859,23 +2535,29 @@ export function App() {
             }}
             onSelectSubTrack={(id) => {
               void ipc.setSubTrack(id);
-              showOsd("Subtitles", id === null ? "Off" : `Track ${id}`);
+              showOsd("Subtitles", describeTrackChoice(snapshot().tracks, id, "sub"));
             }}
             onSelectAudioTrack={(id) => {
               void ipc.setAudioTrack(id);
-              showOsd("Audio", id === null ? "Off" : `Track ${id}`);
+              showOsd("Audio", describeTrackChoice(snapshot().tracks, id, "audio"));
             }}
             onAddSubDelay={(delta) => {
               const next = Math.round((snapshot().subDelay + delta) * 10) / 10;
               void ipc.addSubDelay(delta);
               showOsd("Subtitle Delay", formatSignedSeconds(next));
             }}
+            onResetSubDelay={() => {
+              void ipc.setSubDelay(0);
+              showOsd("Subtitle Delay", formatSignedSeconds(0));
+            }}
+            onLoadExternalSubtitle={() => void loadExternalSubtitle()}
             onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
             onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}
             onToggleFullscreen={() => void toggleFullscreen()}
             onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
             onScrubbingChange={(scrubbing) => applyHudLockPatch({ scrubbing })}
             onDraggingOscChange={(draggingOsc) => applyHudLockPatch({ draggingOsc })}
+            onResetOscPosition={() => showOsd("Controls", "Reset to Center")}
             onLayoutChange={() => setOscLayoutTick((n) => n + 1)}
           />
 
@@ -1894,15 +2576,50 @@ export function App() {
             )}
           </Show>
 
+          <Show when={commandPaletteOpen()}>
+            <CommandPalette
+              commands={paletteCommands()}
+              inPlayMode={true}
+              onClose={closeCommandPalette}
+              onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
+            />
+          </Show>
+
+          <Show when={urlModalOpen()}>
+            <OpenUrlModal
+              inPlayMode={true}
+              onSubmit={(url) => void openPath(url)}
+              onClose={closeUrlModal}
+              onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
+            />
+          </Show>
+
           <Show when={dragOver()}>
             <div class="drop-scrim">
               <div class="drop-pill glass-surface" data-glass-id="drop-pill">
-                Drop to play video
+                Drop video or subtitle
               </div>
             </div>
           </Show>
         </div>
         </Show>
+      </Show>
+
+      {/* Browse / Mini-Player Command Palette & Open Stream URL modals */}
+      <Show when={!isIos() && mode() !== "play" && commandPaletteOpen()}>
+        <CommandPalette
+          commands={paletteCommands()}
+          inPlayMode={false}
+          onClose={closeCommandPalette}
+        />
+      </Show>
+
+      <Show when={!isIos() && mode() !== "play" && urlModalOpen()}>
+        <OpenUrlModal
+          inPlayMode={false}
+          onSubmit={(url) => void openPath(url)}
+          onClose={closeUrlModal}
+        />
       </Show>
     </div>
   );
