@@ -9,6 +9,7 @@ dist/
 !plugins/official/*/dist/**
 dist-ssr/
 *.local
+*.local.md
 .vite/
 
 # Tauri generated artifacts
