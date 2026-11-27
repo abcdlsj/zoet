@@ -5,6 +5,7 @@ mod player_menu;
 mod window_geometry;
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use tauri::http::{header, Response, StatusCode};
@@ -284,6 +285,7 @@ pub fn run() {
             let core = CommandCore {
                 engine: Arc::clone(&engine),
                 upscale: Arc::clone(&upscale),
+                auto_fit_window: Arc::new(AtomicBool::new(false)),
                 startup_file,
                 startup_upscale,
                 startup_split_compare,
@@ -352,6 +354,9 @@ pub fn run() {
             commands::scale_window_to_video,
             commands::set_hud_chrome_visible,
             commands::sync_hud_glass_surfaces,
+            commands::open_settings_window,
+            commands::set_auto_fit_window,
+            commands::broadcast_app_settings,
             commands::get_media_thumbnail,
             commands::get_upscale_status,
             commands::set_upscale_preset,

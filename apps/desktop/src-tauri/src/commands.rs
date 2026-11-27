@@ -1,11 +1,14 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{Emitter, Manager, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use url::Url;
 use zoet_player_core::{
     libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlaybackStats, PlayerController,
@@ -122,6 +125,7 @@ pub struct PluginPlayRequest {
 pub struct CommandCore {
     pub engine: Arc<dyn PlayerController>,
     pub upscale: Arc<Mutex<UpscaleManager>>,
+    pub auto_fit_window: Arc<AtomicBool>,
     pub startup_file: Option<String>,
     pub startup_upscale: Option<UpscalePreset>,
     pub startup_split_compare: bool,
@@ -342,6 +346,7 @@ impl CommandCore {
     pub fn handle_engine_event(
         engine: &dyn PlayerController,
         upscale: &Mutex<UpscaleManager>,
+        auto_fit_window: &AtomicBool,
         host: &dyn HostWindowBridge,
         event: HudEvent,
     ) -> Vec<HudEvent> {
@@ -358,7 +363,9 @@ impl CommandCore {
                     height = dims.height,
                     "resolved video display dimensions"
                 );
-                if host.current_mode() == WindowMode::Play {
+                if host.current_mode() == WindowMode::Play
+                    && auto_fit_window.load(Ordering::Relaxed)
+                {
                     host.fit_window_to_video(dims);
                 }
                 let mut out = vec![event];
@@ -541,11 +548,16 @@ pub async fn subscribe_player_events(
     ));
     let engine = Arc::clone(&state.core.engine);
     let upscale = Arc::clone(&state.core.upscale);
+    let auto_fit_window = Arc::clone(&state.core.auto_fit_window);
 
     state.core.engine.set_hud_sink(Arc::new(move |event| {
-        for forward in
-            CommandCore::handle_engine_event(engine.as_ref(), &upscale, bridge.as_ref(), event)
-        {
+        for forward in CommandCore::handle_engine_event(
+            engine.as_ref(),
+            &upscale,
+            &auto_fit_window,
+            bridge.as_ref(),
+            event,
+        ) {
             let _ = channel.send(forward);
         }
     }));
@@ -753,6 +765,63 @@ pub async fn sync_hud_glass_surfaces(
     surfaces: Vec<HudGlassSurface>,
 ) -> Result<(), String> {
     state.compositor.sync_hud_glass_surfaces(&window, surfaces);
+    Ok(())
+}
+
+/// Opens (or focuses) the dedicated Settings window.
+#[tauri::command]
+pub async fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("settings") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        &app,
+        "settings",
+        WebviewUrl::App("index.html?window=settings".into()),
+    )
+    .title("Settings")
+    .inner_size(580.0, 610.0)
+    .min_inner_size(500.0, 480.0)
+    .resizable(true)
+    .center()
+    .transparent(true);
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_auto_fit_window(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.core.auto_fit_window.store(enabled, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Broadcasts updated app settings across every open window and synchronizes native themes.
+#[tauri::command]
+pub async fn broadcast_app_settings(app: AppHandle, settings: Value) -> Result<(), String> {
+    if let Some(theme_str) = settings.get("theme").and_then(Value::as_str) {
+        let native_theme = match theme_str {
+            "light" => Some(Theme::Light),
+            "dark" => Some(Theme::Dark),
+            _ => None,
+        };
+        for win in app.webview_windows().values() {
+            let _ = win.set_theme(native_theme);
+        }
+    }
+    let _ = app.emit("zoet://settings-changed", settings);
     Ok(())
 }
 
@@ -1326,6 +1395,7 @@ mod tests {
         CommandCore {
             engine: player,
             upscale: Arc::new(Mutex::new(UpscaleManager::new(shader_dir))),
+            auto_fit_window: Arc::new(AtomicBool::new(false)),
             startup_file: None,
             startup_upscale: None,
             startup_split_compare: false,
@@ -1381,16 +1451,30 @@ mod tests {
         let forwarded = CommandCore::handle_engine_event(
             player.as_ref(),
             &core.upscale,
+            &core.auto_fit_window,
             &host,
             HudEvent::VideoDimensionsChanged { dimensions: dims },
         );
         assert!(!forwarded.is_empty());
         assert!(host.fitted_dims.lock().unwrap().is_empty());
 
+        // With auto_fit_window disabled (default), entering Play Mode never jumps/resizes the window.
         core.set_window_mode(&host, WindowMode::Play, None).unwrap();
         CommandCore::handle_engine_event(
             player.as_ref(),
             &core.upscale,
+            &core.auto_fit_window,
+            &host,
+            HudEvent::VideoDimensionsChanged { dimensions: dims },
+        );
+        assert!(host.fitted_dims.lock().unwrap().is_empty());
+
+        // When the user opts in via Settings, Play Mode fits to video while MiniPlayer stays suppressed.
+        core.auto_fit_window.store(true, Ordering::Relaxed);
+        CommandCore::handle_engine_event(
+            player.as_ref(),
+            &core.upscale,
+            &core.auto_fit_window,
             &host,
             HudEvent::VideoDimensionsChanged { dimensions: dims },
         );
@@ -1405,6 +1489,7 @@ mod tests {
         let forwarded = CommandCore::handle_engine_event(
             player.as_ref(),
             &core.upscale,
+            &core.auto_fit_window,
             &host,
             HudEvent::NativeWindowReady { window_id: 999_001 },
         );
@@ -1439,6 +1524,7 @@ mod tests {
         let events = CommandCore::handle_engine_event(
             player.as_ref(),
             &core.upscale,
+            &core.auto_fit_window,
             &host,
             HudEvent::VideoDimensionsChanged {
                 dimensions: VideoDimensions {

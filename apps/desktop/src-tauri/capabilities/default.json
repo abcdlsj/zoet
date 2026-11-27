@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core capabilities for the Zoet main desktop window",
-  "windows": ["main"],
+  "description": "Core capabilities for Zoet desktop windows",
+  "windows": ["main", "settings"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
