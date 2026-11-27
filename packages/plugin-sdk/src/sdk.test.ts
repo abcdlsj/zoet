@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   createZoetHost,
+  HTTP_FETCH_RPC_TIMEOUT_MS,
   ZOET_RPC_NAMESPACE,
   type HostRpcEventMessage,
   type HostRpcRequestMessage,
@@ -37,6 +38,33 @@ class FakeBridgeChannel {
 }
 
 describe("@zoet/plugin-sdk RPC bridge", () => {
+  it("keeps http.fetch pending past the default RPC timeout", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+      timeoutMs: 1000,
+    });
+
+    let storageError: Error | undefined;
+    host.storage.get("k").catch((err: Error) => {
+      storageError = err;
+    });
+    let fetchSettled = false;
+    const fetchPromise = host.http.fetch({ url: "https://example.com/feed.xml" }).finally(() => {
+      fetchSettled = true;
+    });
+
+    t.mock.timers.tick(HTTP_FETCH_RPC_TIMEOUT_MS - 1);
+    await Promise.resolve();
+    assert.match(storageError?.message ?? "", /timed out \(storage\.get\)/);
+    assert.equal(fetchSettled, false);
+
+    t.mock.timers.tick(1);
+    await assert.rejects(fetchPromise, /timed out \(http\.fetch\)/);
+  });
+
   it("resolves host.player.play and host.http.fetch promises over postMessage", async () => {
     const ch = new FakeBridgeChannel();
     const host = createZoetHost({

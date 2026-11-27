@@ -205,6 +205,9 @@ export function applyHostThemeVars(vars: Record<string, string>): void {
   }
 }
 
+/** RPC timeout for `http.fetch`; slightly above the host's 180 s per-request cap. */
+export const HTTP_FETCH_RPC_TIMEOUT_MS = 190_000;
+
 /**
  * Creates a sandboxed plugin client speaking Zoet's typed `postMessage` RPC protocol.
  */
@@ -219,6 +222,9 @@ export function createZoetHost(options?: {
     options?.selfWindow ??
     (typeof window !== "undefined" ? (window as unknown as MessageSourceLike) : undefined);
   const timeoutMs = options?.timeoutMs ?? 30_000;
+  // The host caps one proxied request at 180 s (large podcast feeds are slow to
+  // download), so the RPC must outlive it and let the host report the real error.
+  const httpTimeoutMs = Math.max(timeoutMs, HTTP_FETCH_RPC_TIMEOUT_MS);
 
   let nextId = 1;
   const pending = new Map<
@@ -263,7 +269,11 @@ export function createZoetHost(options?: {
 
   selfWin?.addEventListener("message", handleMessage);
 
-  function call<T>(method: HostRpcRequestMessage["method"], params?: unknown): Promise<T> {
+  function call<T>(
+    method: HostRpcRequestMessage["method"],
+    params?: unknown,
+    callTimeoutMs: number = timeoutMs,
+  ): Promise<T> {
     if (!parentWin) {
       return Promise.reject(new Error("Zoet host window is unavailable"));
     }
@@ -272,7 +282,7 @@ export function createZoetHost(options?: {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error(`Zoet host RPC timed out (${method})`));
-      }, timeoutMs);
+      }, callTimeoutMs);
 
       pending.set(id, {
         resolve: (value) => resolve(value as T),
@@ -315,7 +325,7 @@ export function createZoetHost(options?: {
       on: (event, handler) => subscribe(event, handler as (payload: unknown) => void),
     },
     http: {
-      fetch: (request) => call<HostHttpResponse>("http.fetch", request),
+      fetch: (request) => call<HostHttpResponse>("http.fetch", request, httpTimeoutMs),
       setTrustedOrigin: (origin, trusted) =>
         call<void>("http.setTrustedOrigin", { origin, trusted }),
       listTrustedOrigins: () => call<string[]>("http.listTrustedOrigins"),

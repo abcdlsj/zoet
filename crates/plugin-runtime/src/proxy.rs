@@ -13,6 +13,15 @@ use crate::PluginRuntimeError;
 
 const MAX_REDIRECTS: usize = 10;
 
+/// Time allowed to establish a TCP/TLS connection.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Maximum idle gap between two reads of the response body.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Hard cap for one request including the full body. Large podcast feeds
+/// (20 MB+ of uncompressed RSS) can take well over 30 seconds to download, so
+/// this must stay generous; stalled transfers are caught by `READ_TIMEOUT`.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// Sensitive authentication headers stripped automatically when following
 /// cross-origin HTTP redirects (`docs/DESIGN.md` section 7.2).
 const SENSITIVE_REDIRECT_HEADERS: &[&str] = &[
@@ -74,13 +83,17 @@ impl PluginHttpProxy {
     pub fn new() -> Result<Self, PluginRuntimeError> {
         let strict_client = Client::builder()
             .redirect(Policy::none())
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
 
         let self_signed_client = Client::builder()
             .redirect(Policy::none())
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
             .danger_accept_invalid_certs(true)
             .build()
             .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
@@ -133,7 +146,7 @@ impl PluginHttpProxy {
             let resp = req_builder
                 .send()
                 .await
-                .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+                .map_err(|e| describe_request_error(&current_url, &e))?;
 
             if is_redirect(resp.status()) {
                 if let Some(loc_val) = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()) {
@@ -171,12 +184,12 @@ impl PluginHttpProxy {
                 HttpResponseType::Text => resp
                     .text()
                     .await
-                    .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?,
+                    .map_err(|e| describe_request_error(&current_url, &e))?,
                 HttpResponseType::Base64 => {
                     let bytes = resp
                         .bytes()
                         .await
-                        .map_err(|e| PluginRuntimeError::NetworkError(e.to_string()))?;
+                        .map_err(|e| describe_request_error(&current_url, &e))?;
                     encode_base64(&bytes)
                 }
             };
@@ -192,6 +205,21 @@ impl PluginHttpProxy {
             "too many HTTP redirects".into(),
         ))
     }
+}
+
+/// Turns a transport error into a message a plugin can show to the user as-is.
+fn describe_request_error(url: &Url, err: &reqwest::Error) -> PluginRuntimeError {
+    let host = url.host_str().unwrap_or("the server");
+    let message = if err.is_timeout() {
+        format!("{host} took too long to respond")
+    } else if err.is_connect() {
+        format!("could not connect to {host}")
+    } else if err.is_body() || err.is_decode() {
+        format!("the download from {host} was interrupted")
+    } else {
+        err.to_string()
+    };
+    PluginRuntimeError::NetworkError(message)
 }
 
 /// Returns true only when the plugin declared `allowSelfSignedTls` and the user
