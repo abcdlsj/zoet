@@ -284,33 +284,35 @@ export function BrowseView(props: BrowseViewProps) {
           }}
         >
           <div class="mini-player-overlay">
-            <button
-              type="button"
-              class="icon-btn"
-              title="Play / Pause"
-              aria-label="Toggle pause"
-              onClick={props.onToggleMiniPause}
-            >
-              {props.snapshot.paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title="Return to Full Window"
-              aria-label="Expand mini-player"
-              onClick={props.onExpandMini}
-            >
-              <ExpandIcon size={15} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title="Stop & Close"
-              aria-label="Close mini-player"
-              onClick={props.onCloseMini}
-            >
-              <CloseIcon size={15} />
-            </button>
+            <div class="mini-player-controls">
+              <button
+                type="button"
+                class="icon-btn"
+                title="Play / Pause"
+                aria-label="Toggle pause"
+                onClick={props.onToggleMiniPause}
+              >
+                {props.snapshot.paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Return to Full Window"
+                aria-label="Expand mini-player"
+                onClick={props.onExpandMini}
+              >
+                <ExpandIcon size={15} />
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                title="Stop & Close"
+                aria-label="Close mini-player"
+                onClick={props.onCloseMini}
+              >
+                <CloseIcon size={15} />
+              </button>
+            </div>
           </div>
         </div>
       </Show>
