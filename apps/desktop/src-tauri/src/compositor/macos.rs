@@ -73,10 +73,18 @@ impl MacCompositor {
         let browse_glass = create_browse_glass_view(mtm, bounds, glass_material);
 
         // Layer 1: `MpvContainerView` backed by a CAMetalLayer (starts hidden in Browse Mode).
+        // Paint the backing layer opaque black (matching mpv's `#000000` background and Windows'
+        // `BLACK_BRUSH`) so Play Mode never exposes raw window transparency before mpv presents
+        // its first Metal frame.
         let container: Retained<NSView> = NSView::initWithFrame(NSView::alloc(mtm), bounds);
         container.setWantsLayer(true);
         let metal_layer = CAMetalLayer::new();
         metal_layer.setContentsScale(ns_window.backingScaleFactor());
+        unsafe {
+            let black = NSColor::blackColor();
+            let black_cg: *const c_void = msg_send![&*black, CGColor];
+            let _: () = msg_send![&*metal_layer, setBackgroundColor: black_cg];
+        }
         container.setLayer(Some(&metal_layer));
         container.setAutoresizingMask(
             NSAutoresizingMaskOptions::ViewWidthSizable

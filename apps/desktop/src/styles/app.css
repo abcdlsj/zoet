@@ -178,6 +178,10 @@ input:focus-visible {
   opacity: 0;
 }
 
+.play-startup-backdrop.is-ready .play-startup-spinner {
+  animation-play-state: paused;
+}
+
 .play-startup-center {
   display: flex;
   flex-direction: column;

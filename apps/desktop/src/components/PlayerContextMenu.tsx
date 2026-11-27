@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import {
   clampMenuPosition,
   computeSubmenuSide,
@@ -30,6 +39,13 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
   const [openSubId, setOpenSubId] = createSignal<string | null>(null);
   const [measured, setMeasured] = createSignal({ w: ESTIMATED_ROOT_W, h: 310 });
 
+  // Key nodes by `id` via Solid store reconciliation so reactive state updates patch
+  // attributes in place without tearing down DOM buttons or flickering `:hover`.
+  const [menuStore, setMenuStore] = createStore<{ nodes: ContextMenuNode[] }>({ nodes: [] });
+  createRenderEffect(() => {
+    setMenuStore("nodes", reconcile(props.nodes, { key: "id" }));
+  });
+
   onMount(() => {
     if (rootEl) {
       const rect = rootEl.getBoundingClientRect();
@@ -57,12 +73,12 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
   );
 
   const rootHasChecks = createMemo(() =>
-    props.nodes.some((n) => n.kind === "action" && n.checked !== undefined),
+    menuStore.nodes.some((n) => n.kind === "action" && n.checked !== undefined),
   );
 
   function trigger(node: Extract<ContextMenuNode, { kind: "action" }>) {
     if (node.disabled || !node.action) return;
-    const act = node.action;
+    const act = { ...node.action } as PlayerMenuAction;
     props.onClose();
     props.onAction(act);
   }
@@ -85,7 +101,7 @@ export function PlayerContextMenu(props: PlayerContextMenuProps) {
       onContextMenu={(e) => e.preventDefault()}
       onDblClick={(e) => e.stopPropagation()}
     >
-      <For each={props.nodes}>
+      <For each={menuStore.nodes}>
         {(node) => {
           if (node.kind === "separator") {
             return <div class="ctx-separator" role="separator" />;

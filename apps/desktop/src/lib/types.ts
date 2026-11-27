@@ -150,6 +150,9 @@ export type HudEvent =
       title: string;
     }
   | {
+      kind: "playbackReady";
+    }
+  | {
       kind: "endFile";
       reason: EndFileReason;
       error: string | null;

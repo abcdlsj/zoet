@@ -3,6 +3,7 @@ import {
   buildPlayerContextMenu,
   clampMenuPosition,
   computeSubmenuSide,
+  contextMenuNodesEqual,
 } from "./playerContextMenuModel";
 import { parsePlayerMenuAction } from "./playerMenu";
 import { DEFAULT_APP_SETTINGS, normalizeAppSettings } from "./settingsStore";
@@ -234,6 +235,36 @@ describe("translucent Play Mode context menu model", () => {
     expect(clampMenuPosition(-20, 0, 210, 320, 1280, 760)).toEqual({ x: 10, y: 10 });
     expect(computeSubmenuSide(500, 210, 1280)).toBe("right");
     expect(computeSubmenuSide(1100, 210, 1280)).toBe("left");
+  });
+
+  it("treats menu trees rebuilt across playback progress ticks as structurally equal", () => {
+    const baseInput = {
+      snapshot: {
+        ...INITIAL_SNAPSHOT,
+        state: "playing" as const,
+        path: "/videos/demo.mkv",
+        title: "demo",
+        position: 12.1,
+        duration: 600,
+        cacheTime: 30,
+      },
+      upscale: INITIAL_UPSCALE_STATUS,
+      fullscreen: false,
+      pinned: false,
+      statsVisible: false,
+      aspectOverride: null,
+      seekStepSeconds: 5,
+      os: "macos",
+    };
+    const tick1 = buildPlayerContextMenu(baseInput);
+    const tick2 = buildPlayerContextMenu({
+      ...baseInput,
+      snapshot: { ...baseInput.snapshot, position: 12.2, cacheTime: 31 },
+    });
+    const toggledStats = buildPlayerContextMenu({ ...baseInput, statsVisible: true });
+
+    expect(contextMenuNodesEqual(tick1, tick2)).toBe(true);
+    expect(contextMenuNodesEqual(tick1, toggledStats)).toBe(false);
   });
 });
 

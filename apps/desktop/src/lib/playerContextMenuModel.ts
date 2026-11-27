@@ -492,3 +492,44 @@ export function computeSubmenuSide(
 ): "right" | "left" {
   return parentRight + submenuW + MENU_EDGE_MARGIN <= viewW ? "right" : "left";
 }
+
+function menuActionsEqual(a?: PlayerMenuAction, b?: PlayerMenuAction): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const keys = Object.keys(aRec);
+  if (keys.length !== Object.keys(bRec).length) return false;
+  return keys.every((k) => aRec[k] === bRec[k]);
+}
+
+/** Structural equality check so 12 Hz playback progress ticks never rebuild or flicker the menu. */
+export function contextMenuNodesEqual(a: ContextMenuNode[], b: ContextMenuNode[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const na = a[i];
+    const nb = b[i];
+    if (na.kind !== nb.kind || na.id !== nb.id) return false;
+    if (na.kind === "action" && nb.kind === "action") {
+      if (
+        na.label !== nb.label ||
+        na.shortcut !== nb.shortcut ||
+        na.checked !== nb.checked ||
+        na.disabled !== nb.disabled ||
+        !menuActionsEqual(na.action, nb.action)
+      ) {
+        return false;
+      }
+    } else if (na.kind === "submenu" && nb.kind === "submenu") {
+      if (
+        na.label !== nb.label ||
+        na.disabled !== nb.disabled ||
+        !contextMenuNodesEqual(na.children, nb.children)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}

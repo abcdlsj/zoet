@@ -44,6 +44,8 @@ pub enum MpvPropertyUpdate {
     WindowId(i64),
     DelayedFrameCount(i64),
     EstimatedFps(f64),
+    VoConfigured(bool),
+    PausedForCache(bool),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -69,6 +71,12 @@ pub struct EventProcessor {
     pending_dwidth: Option<u32>,
     pending_dheight: Option<u32>,
     last_emitted_dims: Option<VideoDimensions>,
+    file_loaded: bool,
+    playback_restarted: bool,
+    paused_for_cache: bool,
+    vo_configured: bool,
+    ready_emitted: bool,
+    initial_time_pos: Option<f64>,
 }
 
 impl EventProcessor {
@@ -79,6 +87,12 @@ impl EventProcessor {
             pending_dwidth: None,
             pending_dheight: None,
             last_emitted_dims: None,
+            file_loaded: false,
+            playback_restarted: false,
+            paused_for_cache: false,
+            vo_configured: false,
+            ready_emitted: false,
+            initial_time_pos: None,
         }
     }
 
@@ -109,6 +123,11 @@ impl EventProcessor {
                 self.pending_dwidth = None;
                 self.pending_dheight = None;
                 self.last_emitted_dims = None;
+                self.file_loaded = false;
+                self.playback_restarted = false;
+                self.paused_for_cache = false;
+                self.ready_emitted = false;
+                self.initial_time_pos = None;
                 self.hud_throttle.clear();
                 self.plugin_throttle.clear();
 
@@ -122,6 +141,7 @@ impl EventProcessor {
                 });
             }
             MpvCoreEvent::FileLoaded => {
+                self.file_loaded = true;
                 snapshot.state = if snapshot.paused {
                     PlaybackState::Paused
                 } else {
@@ -134,6 +154,7 @@ impl EventProcessor {
                 out.hud_events.push(HudEvent::StateChanged {
                     snapshot: snapshot.clone(),
                 });
+                self.maybe_emit_playback_ready(snapshot, &mut out);
             }
             MpvCoreEvent::VideoReconfig => {
                 if let (Some(w), Some(h)) = (self.pending_dwidth, self.pending_dheight) {
@@ -141,6 +162,7 @@ impl EventProcessor {
                 }
             }
             MpvCoreEvent::PlaybackRestart => {
+                self.playback_restarted = true;
                 out.hud_events.push(HudEvent::SeekCompleted {
                     position: snapshot.position,
                 });
@@ -152,8 +174,14 @@ impl EventProcessor {
                 out.plugin_progress =
                     self.plugin_throttle
                         .push(to_plugin_progress(snapshot), now, true);
+                self.maybe_emit_playback_ready(snapshot, &mut out);
             }
             MpvCoreEvent::EndFile { reason, error } => {
+                self.file_loaded = false;
+                self.playback_restarted = false;
+                self.paused_for_cache = false;
+                self.ready_emitted = false;
+                self.initial_time_pos = None;
                 snapshot.state = match reason {
                     EndFileReason::Eof => PlaybackState::Ended,
                     EndFileReason::Error => PlaybackState::Error,
@@ -216,7 +244,18 @@ impl EventProcessor {
     ) {
         match prop {
             MpvPropertyUpdate::TimePos(pos) => {
-                snapshot.position = pos.max(0.0);
+                let clamped = pos.max(0.0);
+                snapshot.position = clamped;
+                if self.file_loaded && !self.ready_emitted && !self.paused_for_cache {
+                    match self.initial_time_pos {
+                        None => self.initial_time_pos = Some(clamped),
+                        Some(first) if (clamped - first).abs() > 0.01 => {
+                            self.playback_restarted = true;
+                            self.maybe_emit_playback_ready(snapshot, out);
+                        }
+                        _ => {}
+                    }
+                }
                 if let Some(emitted) = self.hud_throttle.push(sample_from(snapshot), now, false) {
                     out.hud_events.push(progress_event(emitted));
                 }
@@ -241,7 +280,9 @@ impl EventProcessor {
             }
             MpvPropertyUpdate::Pause(paused) => {
                 snapshot.paused = paused;
-                if snapshot.path.is_some() && snapshot.state != PlaybackState::Ended {
+                if snapshot.path.is_some()
+                    && !matches!(snapshot.state, PlaybackState::Loading | PlaybackState::Ended)
+                {
                     snapshot.state = if paused {
                         PlaybackState::Paused
                     } else {
@@ -377,7 +418,42 @@ impl EventProcessor {
                     snapshot.fps = Some(fps);
                 }
             }
+            MpvPropertyUpdate::VoConfigured(configured) => {
+                self.vo_configured = configured;
+                self.maybe_emit_playback_ready(snapshot, out);
+            }
+            MpvPropertyUpdate::PausedForCache(paused) => {
+                self.paused_for_cache = paused;
+                self.maybe_emit_playback_ready(snapshot, out);
+            }
         }
+    }
+
+    /// Emits `HudEvent::PlaybackReady` once per loaded item after headers are parsed,
+    /// initial seek/buffering finishes (`PlaybackRestart` and not `paused-for-cache`),
+    /// and the video output is configured when a video track is present.
+    fn maybe_emit_playback_ready(
+        &mut self,
+        snapshot: &PlaybackSnapshot,
+        out: &mut DispatchBatch,
+    ) {
+        if self.ready_emitted
+            || !self.file_loaded
+            || !self.playback_restarted
+            || self.paused_for_cache
+        {
+            return;
+        }
+        let has_video = snapshot
+            .tracks
+            .iter()
+            .any(|t| t.track_type == TrackType::Video)
+            || snapshot.dimensions.is_some();
+        if has_video && !self.vo_configured {
+            return;
+        }
+        self.ready_emitted = true;
+        out.hud_events.push(HudEvent::PlaybackReady);
     }
 
     fn maybe_emit_dimensions(
@@ -616,5 +692,138 @@ mod tests {
         assert_eq!(snap.state, PlaybackState::Idle);
         assert!(snap.path.is_none());
         assert!(snap.tracks.is_empty());
+    }
+
+    #[test]
+    fn pause_property_during_loading_does_not_prematurely_enter_playing_or_ready() {
+        let mut proc = processor();
+        let mut snap = PlaybackSnapshot {
+            state: PlaybackState::Loading,
+            path: Some("https://emby.local/stream.mkv".into()),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+
+        proc.process(MpvCoreEvent::StartFile, &mut snap, t0);
+        assert_eq!(snap.state, PlaybackState::Loading);
+
+        let batch = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::Pause(false)),
+            &mut snap,
+            t0 + Duration::from_millis(10),
+        );
+        assert_eq!(snap.state, PlaybackState::Loading);
+        assert!(!batch
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+    }
+
+    #[test]
+    fn playback_ready_waits_for_vo_and_buffering_and_handles_track_switches() {
+        let mut proc = processor();
+        let mut snap = PlaybackSnapshot {
+            path: Some("https://emby.local/ep1.mkv".into()),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+
+        proc.process(MpvCoreEvent::StartFile, &mut snap, t0);
+
+        // Headers parsed + video dimensions resolved do not mean a frame is rendered yet.
+        let loaded = proc.process(MpvCoreEvent::FileLoaded, &mut snap, t0);
+        assert!(!loaded
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::Dwidth(1920)),
+            &mut snap,
+            t0,
+        );
+        let dims = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::Dheight(1080)),
+            &mut snap,
+            t0,
+        );
+        assert!(!dims
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        // Still buffering and VO not yet configured: PlaybackRestart must wait.
+        proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::PausedForCache(true)),
+            &mut snap,
+            t0,
+        );
+        let restart_while_buffering = proc.process(MpvCoreEvent::PlaybackRestart, &mut snap, t0);
+        assert!(!restart_while_buffering
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        // Buffer clears, but VO still not configured.
+        let unbuffered = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::PausedForCache(false)),
+            &mut snap,
+            t0,
+        );
+        assert!(!unbuffered
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        // VO configured completes readiness and emits PlaybackReady exactly once.
+        let vo_ready = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::VoConfigured(true)),
+            &mut snap,
+            t0,
+        );
+        assert!(vo_ready
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        // Subsequent user seeks must not emit duplicate PlaybackReady.
+        let seek = proc.process(MpvCoreEvent::PlaybackRestart, &mut snap, t0);
+        assert!(!seek
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+
+        // Switching to a second video keeps vo_configured=true across `loadfile replace`
+        // but still waits for the new file's FileLoaded + PlaybackRestart.
+        snap.path = Some("https://emby.local/ep2.mkv".into());
+        proc.process(MpvCoreEvent::StartFile, &mut snap, t0);
+        let loaded2 = proc.process(MpvCoreEvent::FileLoaded, &mut snap, t0);
+        assert!(!loaded2
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+        let restart2 = proc.process(MpvCoreEvent::PlaybackRestart, &mut snap, t0);
+        assert!(restart2
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
+    }
+
+    #[test]
+    fn audio_only_playback_becomes_ready_without_vo_configured() {
+        let mut proc = processor();
+        let mut snap = PlaybackSnapshot {
+            path: Some("/music/song.flac".into()),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+
+        proc.process(MpvCoreEvent::StartFile, &mut snap, t0);
+        proc.process(MpvCoreEvent::FileLoaded, &mut snap, t0);
+        let restart = proc.process(MpvCoreEvent::PlaybackRestart, &mut snap, t0);
+        assert!(restart
+            .hud_events
+            .iter()
+            .any(|e| matches!(e, HudEvent::PlaybackReady)));
     }
 }

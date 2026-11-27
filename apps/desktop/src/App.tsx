@@ -40,7 +40,11 @@ import {
   updateHudLocks,
 } from "./lib/hudStateMachine";
 import * as ipc from "./lib/ipc";
-import { buildPlayerContextMenu } from "./lib/playerContextMenuModel";
+import {
+  buildPlayerContextMenu,
+  contextMenuNodesEqual,
+  type ContextMenuNode,
+} from "./lib/playerContextMenuModel";
 import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
 import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
@@ -89,7 +93,10 @@ export function App() {
   const [glassMaterial, setGlassMaterial] = createSignal<GlassMaterial>("css");
   const [appSettings, setAppSettings] = createSignal<AppSettings>(loadAppSettings());
   const [mode, setMode] = createSignal<WindowMode>("browse");
-  const [streamReady, setStreamReady] = createSignal(false);
+  const [startupPhase, setStartupPhase] = createSignal<"connecting" | "buffering" | "ready">(
+    "ready",
+  );
+  const streamReady = () => startupPhase() === "ready";
   const [oscLayoutTick, setOscLayoutTick] = createSignal(0);
   let playCanvasEl: HTMLDivElement | undefined;
   let glassSyncRaf: number | undefined;
@@ -203,6 +210,45 @@ export function App() {
   });
 
   const hudVisible = createMemo(() => mode() === "play" && hudMachine().state !== "hidden");
+
+  // Project only context-menu-relevant snapshot fields so 12 Hz progress ticks don't
+  // rebuild the menu tree or re-render hovered menu items.
+  const menuSnapshot = createMemo(
+    () => snapshot(),
+    INITIAL_SNAPSHOT,
+    {
+      equals: (a, b) =>
+        a.path === b.path &&
+        a.paused === b.paused &&
+        a.eofReached === b.eofReached &&
+        a.speed === b.speed &&
+        a.muted === b.muted &&
+        a.audioDelay === b.audioDelay &&
+        a.subVisible === b.subVisible &&
+        a.subDelay === b.subDelay &&
+        a.activeAudioId === b.activeAudioId &&
+        a.activeSubId === b.activeSubId &&
+        a.tracks === b.tracks,
+    },
+  );
+
+  const contextMenuNodes = createMemo<ContextMenuNode[]>(
+    () => {
+      if (!contextMenu()) return [];
+      return buildPlayerContextMenu({
+        snapshot: menuSnapshot(),
+        upscale: upscaleStatus(),
+        fullscreen: fullscreen(),
+        pinned: pinned(),
+        statsVisible: statsOpen(),
+        aspectOverride: aspectOverride(),
+        seekStepSeconds: appSettings().seekStepSeconds,
+        os: os(),
+      });
+    },
+    [],
+    { equals: contextMenuNodesEqual },
+  );
 
   const displayTitle = createMemo(() => {
     const sess = activeSession();
@@ -524,12 +570,6 @@ export function App() {
         break;
       case "stateChanged":
         setSnapshot(event.snapshot);
-        if (
-          event.snapshot.path &&
-          (event.snapshot.state === "playing" || event.snapshot.state === "paused")
-        ) {
-          setStreamReady(true);
-        }
         if (event.snapshot.path && event.snapshot.duration > 0) {
           persistRecent(event.snapshot);
         }
@@ -547,16 +587,27 @@ export function App() {
         }
         break;
       case "fileLoaded":
-        setStreamReady(true);
+        if (startupPhase() === "connecting") {
+          setStartupPhase("buffering");
+        }
         if (!sess || sess.payload.presentation !== "background") {
           setMode("play");
-          showOsd(displayTitle() || event.title || deriveFilename(event.path));
-          scheduleHideTimer();
         }
         if (sess) {
           pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:started", {
             sessionId: sess.payload.sessionId,
           });
+        }
+        break;
+      case "playbackReady":
+        setStartupPhase("ready");
+        if (!sess || sess.payload.presentation !== "background") {
+          const title =
+            displayTitle() ||
+            snapshot().title ||
+            (snapshot().path ? deriveFilename(snapshot().path!) : "");
+          if (title) showOsd(title);
+          scheduleHideTimer();
         }
         break;
       case "endFile":
@@ -585,7 +636,6 @@ export function App() {
         }
         break;
       case "videoDimensionsChanged":
-        setStreamReady(true);
         setSnapshot((prev) => ({ ...prev, dimensions: event.dimensions }));
         break;
       case "seekCompleted":
@@ -617,7 +667,7 @@ export function App() {
     setActivePopover("none");
     setContextMenu(null);
     setAspectOverride(null);
-    setStreamReady(false);
+    setStartupPhase("connecting");
     setMode("play");
     setHudMachine(createHudMachine(false));
     scheduleHideTimer();
@@ -661,7 +711,7 @@ export function App() {
     setContextMenu(null);
     setAspectOverride(null);
     if (!isBackground) {
-      setStreamReady(false);
+      setStartupPhase("connecting");
       setMode("play");
       setHudMachine(createHudMachine(false));
       scheduleHideTimer();
@@ -758,7 +808,7 @@ export function App() {
       await ipc.setWindowFullscreen(false);
       setFullscreen(false);
     }
-    setStreamReady(false);
+    setStartupPhase("connecting");
     setMode("browse");
     await ipc.setWindowMode("browse");
     await ipc.stopPlayback();
@@ -1424,7 +1474,11 @@ export function App() {
               <div class="play-startup-spinner" />
               <div class="play-startup-title">{displayTitle() || "Loading video…"}</div>
               <div class="play-startup-sub">
-                {activeSession() ? "Connecting to media stream…" : "Preparing playback…"}
+                {startupPhase() === "buffering"
+                  ? "Starting playback…"
+                  : activeSession()
+                    ? "Connecting to media stream…"
+                    : "Preparing playback…"}
               </div>
             </div>
           </div>
@@ -1586,16 +1640,7 @@ export function App() {
                 y={pos().y}
                 viewportWidth={windowSize().width}
                 viewportHeight={windowSize().height}
-                nodes={buildPlayerContextMenu({
-                  snapshot: snapshot(),
-                  upscale: upscaleStatus(),
-                  fullscreen: fullscreen(),
-                  pinned: pinned(),
-                  statsVisible: statsOpen(),
-                  aspectOverride: aspectOverride(),
-                  seekStepSeconds: appSettings().seekStepSeconds,
-                  os: os(),
-                })}
+                nodes={contextMenuNodes()}
                 onAction={(action) => void runPlayerMenuAction(action)}
                 onClose={closeContextMenu}
                 onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}

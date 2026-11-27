@@ -39,6 +39,8 @@ const PROP_SID: u64 = 18;
 const PROP_WINDOW_ID: u64 = 19;
 const PROP_VO_DELAYED_FRAMES: u64 = 20;
 const PROP_ESTIMATED_FPS: u64 = 21;
+const PROP_VO_CONFIGURED: u64 = 22;
+const PROP_PAUSED_FOR_CACHE: u64 = 23;
 
 /// Thread-safe wrapper around raw `mpv_handle`.
 ///
@@ -751,6 +753,12 @@ fn register_observers(handle: &MpvHandle) -> Result<()> {
             "estimated-vf-fps",
             ffi::MPV_FORMAT_DOUBLE,
         ),
+        (PROP_VO_CONFIGURED, "vo-configured", ffi::MPV_FORMAT_FLAG),
+        (
+            PROP_PAUSED_FOR_CACHE,
+            "paused-for-cache",
+            ffi::MPV_FORMAT_FLAG,
+        ),
     ];
 
     for &(id, name, fmt) in props {
@@ -892,6 +900,8 @@ fn translate_property(prop_id: u64, prop: &ffi::mpv_event_property) -> Option<Mp
         PROP_WINDOW_ID => read_i64(prop).map(MpvPropertyUpdate::WindowId),
         PROP_VO_DELAYED_FRAMES => read_i64(prop).map(MpvPropertyUpdate::DelayedFrameCount),
         PROP_ESTIMATED_FPS => read_double(prop).map(MpvPropertyUpdate::EstimatedFps),
+        PROP_VO_CONFIGURED => read_flag(prop).map(MpvPropertyUpdate::VoConfigured),
+        PROP_PAUSED_FOR_CACHE => read_flag(prop).map(MpvPropertyUpdate::PausedForCache),
         _ => None,
     }
 }

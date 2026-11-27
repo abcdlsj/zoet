@@ -208,6 +208,8 @@ pub enum HudEvent {
     VideoDimensionsChanged { dimensions: VideoDimensions },
     /// Playback stream started and metadata resolved.
     FileLoaded { path: String, title: String },
+    /// First playable frame has been decoded and queued for display (initial buffering/seek done).
+    PlaybackReady,
     /// Active playback ended.
     EndFile {
         reason: EndFileReason,
