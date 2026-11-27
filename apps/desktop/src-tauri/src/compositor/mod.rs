@@ -133,6 +133,14 @@ impl NativeCompositor {
     }
 }
 
+/// Applies platform-native frame polish (e.g. Win11 rounded corners) to auxiliary windows.
+pub fn apply_native_window_chrome(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    windows::apply_win11_window_frame(window);
+    #[cfg(not(target_os = "windows"))]
+    let _ = window;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

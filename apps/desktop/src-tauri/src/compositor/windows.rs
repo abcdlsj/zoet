@@ -7,13 +7,17 @@
 //!
 //! Note: Implemented structurally per spec; requires physical Windows verification.
 
-use std::ffi::OsStr;
+use std::ffi::{c_void, OsStr};
+use std::mem::size_of;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use tauri::WebviewWindow;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+};
 use windows_sys::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -90,9 +94,10 @@ impl WinCompositor {
             ShowWindow(child, SW_HIDE);
         }
 
-        // Ensure frameless borderless window and transparent WebView2 above child HWND.
+        // Ensure frameless borderless window, Windows 11 rounded corners, and transparent WebView2.
         let _ = window.set_decorations(false);
         let _ = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+        apply_win11_window_frame(window);
 
         Ok(Self {
             child_hwnd: AtomicIsize::new(child as isize),
@@ -172,6 +177,23 @@ unsafe extern "system" fn host_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// Requests native Windows 11 rounded corners on borderless windows (no-op on Windows 10).
+pub fn apply_win11_window_frame(window: &WebviewWindow) {
+    let Ok(raw) = window.hwnd() else {
+        return;
+    };
+    let hwnd = raw.0 as HWND;
+    let preference = DWMWCP_ROUND as u32;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&preference as *const u32).cast::<c_void>(),
+            size_of::<u32>() as u32,
+        );
+    }
 }
 
 fn wide_null(s: &str) -> Vec<u16> {

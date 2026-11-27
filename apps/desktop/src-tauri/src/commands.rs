@@ -797,7 +797,14 @@ pub async fn open_settings_window(app: AppHandle) -> Result<(), String> {
             .hidden_title(true);
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        // SettingsWindow renders its own frameless header; strip the Win32 bar to avoid double chrome.
+        builder = builder.decorations(false);
+    }
+
     let win = builder.build().map_err(|e| e.to_string())?;
+    crate::compositor::apply_native_window_chrome(&win);
     let _ = win.set_focus();
     Ok(())
 }

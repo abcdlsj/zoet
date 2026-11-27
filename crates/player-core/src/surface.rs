@@ -50,6 +50,22 @@ pub fn resolve_gpu_options(backend: RenderBackend) -> (Option<&'static str>, Opt
     }
 }
 
+/// Returns a crisp, CJK-capable default subtitle font available on the target OS.
+pub fn default_subtitle_font() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "SF Pro Text"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Microsoft YaHei UI"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "Noto Sans CJK SC"
+    }
+}
+
 /// Core `libmpv` string options shared across all desktop platforms to guarantee
 /// zero-OSD, input-delegated `wid` embedding under `vo=gpu-next`.
 pub fn baseline_mpv_options(hwdec: &str, backend: RenderBackend) -> Vec<(&'static str, String)> {
@@ -77,7 +93,7 @@ pub fn baseline_mpv_options(hwdec: &str, backend: RenderBackend) -> Vec<(&'stati
         // Ensure clean dark background inside the video surface before first frame.
         ("background-color", "#000000".to_string()),
         // Default subtitle styling aligned with DESIGN.md 6.2 minimalist captions.
-        ("sub-font", "SF Pro Text".to_string()),
+        ("sub-font", default_subtitle_font().to_string()),
         ("sub-color", "#FAFAFA".to_string()),
         ("sub-border-size", "1.5".to_string()),
         ("sub-border-color", "#C8101014".to_string()),
@@ -94,4 +110,20 @@ pub fn baseline_mpv_options(hwdec: &str, backend: RenderBackend) -> Vec<(&'stati
     }
 
     opts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn baseline_options_use_platform_default_subtitle_font() {
+        let opts = baseline_mpv_options("auto-safe", RenderBackend::Auto);
+        let font = opts
+            .iter()
+            .find(|(k, _)| *k == "sub-font")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(font, Some(default_subtitle_font()));
+        assert!(!default_subtitle_font().is_empty());
+    }
 }
