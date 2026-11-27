@@ -1,0 +1,975 @@
+import type {
+  ExternalSubtitle,
+  PlaybackCapabilities,
+  TimelineMarker,
+} from "@zoet/plugin-sdk";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { formatRemainingTime, formatSignedSeconds, formatSpeed, formatTimecode } from "../lib/format";
+import * as ipc from "../lib/ipc";
+import {
+  classifyPinchScale,
+  classifySwipeAxis,
+  classifyTouchZone,
+  computeSeekDeltaSeconds,
+  computeVerticalRatioDelta,
+  DEFAULT_GESTURE_CONFIG,
+  isNearScreenEdge,
+  type ActiveTouchGesture,
+} from "../lib/mobileGestures";
+import { findActiveSubtitleText, parseSubtitles, type SubtitleCue } from "../lib/subtitles";
+import type { MediaTrack, PlaybackSnapshot } from "../lib/types";
+import {
+  AirplayIcon,
+  AspectIcon,
+  BackIcon,
+  BrightnessIcon,
+  CheckIcon,
+  ForwardIcon,
+  LockIcon,
+  NextTrackIcon,
+  PauseIcon,
+  PipIcon,
+  PlayIcon,
+  PrevTrackIcon,
+  RewindIcon,
+  RotateIcon,
+  SubtitlesIcon,
+  VolumeIcon,
+} from "./Icons";
+
+type MobileSheet = "none" | "speed" | "tracks";
+
+const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+
+interface MobilePlayerHudProps {
+  title: string;
+  subtitle?: string;
+  snapshot: PlaybackSnapshot;
+  streamReady: boolean;
+  startupPhase: "connecting" | "buffering" | "ready";
+  markers: TimelineMarker[];
+  activeSkipMarker: TimelineMarker | null;
+  capabilities: PlaybackCapabilities;
+  externalSubtitles: ExternalSubtitle[];
+  pluginId: string | null;
+  doubleTapSeekSeconds: number;
+  autoLandscape: boolean;
+  onBack: () => void;
+  onTogglePause: () => void;
+  onSeekAbsolute: (seconds: number) => void;
+  onSeekRelative: (delta: number) => void;
+  onSetVolume: (volume: number) => void;
+  onSetSpeed: (speed: number) => void;
+  onSelectAudioTrack: (id: number | null) => void;
+  onSelectSubTrack: (id: number | null) => void;
+  onToggleSubVisibility: () => void;
+  onAddSubDelay: (delta: number) => void;
+  onPrevEpisode: () => void;
+  onNextEpisode: () => void;
+  onSkipMarker: () => void;
+}
+
+export function MobilePlayerHud(props: MobilePlayerHudProps) {
+  const [hudVisible, setHudVisible] = createSignal(true);
+  const [locked, setLocked] = createSignal(false);
+  const [lockPromptVisible, setLockPromptVisible] = createSignal(false);
+  const [sheet, setSheet] = createSignal<MobileSheet>("none");
+  const [showRemaining, setShowRemaining] = createSignal(false);
+  const [videoFill, setVideoFill] = createSignal(false);
+  const [orientationMode, setOrientationMode] = createSignal<"auto" | "landscape" | "portrait">(
+    "auto",
+  );
+  const [scrubTime, setScrubTime] = createSignal<number | null>(null);
+
+  // Gesture HUD overlays
+  const [seekPreview, setSeekPreview] = createSignal<{ target: number; delta: number } | null>(
+    null,
+  );
+  const [doubleTapFeedback, setDoubleTapFeedback] = createSignal<{
+    side: "left" | "right";
+    totalSeconds: number;
+  } | null>(null);
+  const [tempSpeedActive, setTempSpeedActive] = createSignal(false);
+  const [meterOverlay, setMeterOverlay] = createSignal<{
+    kind: "brightness" | "volume";
+    percent: number;
+  } | null>(null);
+  const [toast, setToast] = createSignal<string | null>(null);
+
+  // External SRT/VTT subtitle rendering for iOS AVPlayer
+  const [selectedExternalSubUrl, setSelectedExternalSubUrl] = createSignal<string | null>(null);
+  const [externalCues, setExternalCues] = createSignal<SubtitleCue[]>([]);
+
+  let canvasEl: HTMLDivElement | undefined;
+  let seekEl: HTMLDivElement | undefined;
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  let lockPromptTimer: ReturnType<typeof setTimeout> | undefined;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let doubleTapFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+  let singleTapTimer: ReturnType<typeof setTimeout> | undefined;
+  let longPressTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Touch gesture mutable state
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let gesture: ActiveTouchGesture = "none";
+  let startX = 0;
+  let startY = 0;
+  let startPos = 0;
+  let startBrightness = 0.5;
+  let startVolume = 100;
+  let prevSpeedBeforeHold = 1.0;
+  let initialPinchDist = 0;
+  let pinchApplied = false;
+  let lastTapTime = 0;
+  let lastTapSide: "left" | "center" | "right" | null = null;
+  let doubleTapChainTotal = 0;
+  let doubleTapChainAt = 0;
+
+  const displayPos = () => scrubTime() ?? seekPreview()?.target ?? props.snapshot.position;
+  const duration = () => Math.max(0, props.snapshot.duration);
+
+  const playedPct = createMemo(() => {
+    const d = duration();
+    if (d <= 0) return 0;
+    return Math.min(100, Math.max(0, (displayPos() / d) * 100));
+  });
+
+  const bufferedPct = createMemo(() => {
+    const d = duration();
+    if (d <= 0) return 0;
+    return Math.min(100, Math.max(playedPct(), (props.snapshot.cacheTime / d) * 100));
+  });
+
+  const audioTracks = createMemo<MediaTrack[]>(() =>
+    props.snapshot.tracks.filter((t) => t.trackType === "audio"),
+  );
+  const nativeSubTracks = createMemo<MediaTrack[]>(() =>
+    props.snapshot.tracks.filter((t) => t.trackType === "sub"),
+  );
+
+  const activeExternalSubtitleText = createMemo(() => {
+    if (!props.snapshot.subVisible || !selectedExternalSubUrl()) return null;
+    return findActiveSubtitleText(externalCues(), props.snapshot.position, props.snapshot.subDelay);
+  });
+
+  function showToast(msg: string) {
+    clearTimeout(toastTimer);
+    setToast(msg);
+    toastTimer = setTimeout(() => setToast(null), 1400);
+  }
+
+  function scheduleAutoHide() {
+    clearTimeout(hideTimer);
+    if (props.snapshot.paused || sheet() !== "none" || scrubTime() !== null) return;
+    hideTimer = setTimeout(() => {
+      setHudVisible(false);
+    }, 3000);
+  }
+
+  // Keep HUD visible while paused or sheet open; auto-hide once playing resumes.
+  createEffect(() => {
+    const paused = props.snapshot.paused;
+    const openSheet = sheet();
+    if (paused || openSheet !== "none") {
+      clearTimeout(hideTimer);
+      setHudVisible(true);
+    } else if (hudVisible()) {
+      scheduleAutoHide();
+    }
+  });
+
+  // Auto-select default external subtitle if plugin marked one selected.
+  createEffect(() => {
+    const subs = props.externalSubtitles;
+    const preselected = subs.find((s) => s.selected);
+    if (preselected) {
+      void loadExternalSub(preselected.url);
+    } else {
+      setSelectedExternalSubUrl(null);
+      setExternalCues([]);
+    }
+  });
+
+  // Auto-landscape once video dimensions resolve for widescreen videos.
+  createEffect(() => {
+    const dims = props.snapshot.dimensions;
+    if (!dims || !props.autoLandscape || orientationMode() !== "auto") return;
+    if (dims.width > dims.height) {
+      void ipc.iosSetOrientation("landscape");
+      setOrientationMode("landscape");
+    }
+  });
+
+  onCleanup(() => {
+    clearTimeout(hideTimer);
+    clearTimeout(lockPromptTimer);
+    clearTimeout(toastTimer);
+    clearTimeout(doubleTapFeedbackTimer);
+    clearTimeout(singleTapTimer);
+    clearTimeout(longPressTimer);
+    void ipc.iosSetOrientation("portrait");
+    void ipc.iosSetVideoGravity("fit");
+  });
+
+  async function loadExternalSub(url: string | null) {
+    setSelectedExternalSubUrl(url);
+    if (!url) {
+      setExternalCues([]);
+      return;
+    }
+    try {
+      let text = "";
+      if (props.pluginId) {
+        const res = await ipc.pluginHttpFetch(props.pluginId, { url, method: "GET" });
+        if (res.status >= 200 && res.status < 300) {
+          text = res.body;
+        }
+      } else {
+        const resp = await fetch(url);
+        if (resp.ok) text = await resp.text();
+      }
+      setExternalCues(parseSubtitles(text));
+    } catch {
+      setExternalCues([]);
+    }
+  }
+
+  function pointerDistance(): number {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return Math.hypot(dx, dy);
+  }
+
+  function clearLongPress() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = undefined;
+    }
+  }
+
+  function handleCanvasPointerDown(e: PointerEvent) {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, .mobile-sheet, .mobile-seek-hit, .mobile-skip-pill")) {
+      return;
+    }
+
+    if (locked()) {
+      clearTimeout(lockPromptTimer);
+      setLockPromptVisible(true);
+      lockPromptTimer = setTimeout(() => setLockPromptVisible(false), 2500);
+      return;
+    }
+
+    if (sheet() !== "none") {
+      setSheet("none");
+      return;
+    }
+
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      clearLongPress();
+      clearTimeout(singleTapTimer);
+      gesture = "pinch";
+      initialPinchDist = pointerDistance();
+      pinchApplied = false;
+      return;
+    }
+
+    if (activePointers.size > 2) return;
+
+    const rect = canvasEl?.getBoundingClientRect();
+    const w = rect?.width ?? window.innerWidth;
+    const h = rect?.height ?? window.innerHeight;
+    if (isNearScreenEdge(e.clientX, e.clientY, w, h)) {
+      gesture = "none";
+      return;
+    }
+
+    gesture = "pending";
+    startX = e.clientX;
+    startY = e.clientY;
+    startPos = props.snapshot.position;
+    startVolume = props.snapshot.volume;
+    void ipc.iosGetBrightness().then((b) => {
+      startBrightness = b;
+    });
+
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      if (gesture !== "pending") return;
+      gesture = "longPress";
+      prevSpeedBeforeHold = props.snapshot.speed;
+      setTempSpeedActive(true);
+      void ipc.setSpeed(2.0);
+      void ipc.iosHaptic("medium");
+    }, DEFAULT_GESTURE_CONFIG.longPressMs);
+  }
+
+  function handleCanvasPointerMove(e: PointerEvent) {
+    if (!activePointers.has(e.pointerId)) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (gesture === "pinch" && activePointers.size >= 2 && initialPinchDist > 20 && !pinchApplied) {
+      const scale = pointerDistance() / initialPinchDist;
+      const decision = classifyPinchScale(scale);
+      if (decision) {
+        pinchApplied = true;
+        const fill = decision === "fill";
+        setVideoFill(fill);
+        void ipc.iosSetVideoGravity(decision);
+        void ipc.iosHaptic("light");
+        showToast(fill ? "Zoom to Fill" : "Original Aspect");
+      }
+      return;
+    }
+
+    if (gesture === "none" || gesture === "longPress") return;
+
+    const rect = canvasEl?.getBoundingClientRect();
+    const w = rect?.width ?? window.innerWidth;
+    const h = rect?.height ?? window.innerHeight;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (gesture === "pending") {
+      const axis = classifySwipeAxis(dx, dy, startX, w);
+      if (axis === "none") return;
+      clearLongPress();
+      clearTimeout(singleTapTimer);
+      gesture = axis;
+    }
+
+    if (gesture === "seek" && duration() > 0) {
+      const delta = computeSeekDeltaSeconds(dx, w);
+      const target = Math.max(0, Math.min(duration(), startPos + delta));
+      setSeekPreview({ target, delta: target - startPos });
+    } else if (gesture === "brightness") {
+      const delta = computeVerticalRatioDelta(dy, h);
+      const next = Math.max(0.05, Math.min(1.0, startBrightness + delta));
+      setMeterOverlay({ kind: "brightness", percent: Math.round(next * 100) });
+      void ipc.iosSetBrightness(next);
+    } else if (gesture === "volume") {
+      const delta = computeVerticalRatioDelta(dy, h);
+      const next = Math.max(0, Math.min(100, Math.round(startVolume + delta * 100)));
+      setMeterOverlay({ kind: "volume", percent: next });
+      void props.onSetVolume(next);
+    }
+  }
+
+  function handleCanvasPointerUp(e: PointerEvent) {
+    activePointers.delete(e.pointerId);
+    clearLongPress();
+
+    if (gesture === "longPress") {
+      setTempSpeedActive(false);
+      void props.onSetSpeed(prevSpeedBeforeHold);
+      gesture = "none";
+      return;
+    }
+
+    if (gesture === "seek") {
+      const preview = seekPreview();
+      setSeekPreview(null);
+      if (preview) {
+        void props.onSeekAbsolute(preview.target);
+      }
+      gesture = "none";
+      return;
+    }
+
+    if (gesture === "brightness" || gesture === "volume") {
+      setMeterOverlay(null);
+      gesture = "none";
+      return;
+    }
+
+    if (gesture === "pinch") {
+      if (activePointers.size === 0) gesture = "none";
+      return;
+    }
+
+    if (gesture !== "pending") return;
+    gesture = "none";
+
+    const now = Date.now();
+    const rect = canvasEl?.getBoundingClientRect();
+    const zone = classifyTouchZone(e.clientX, rect?.width ?? window.innerWidth);
+    const isDoubleTap =
+      now - lastTapTime <= DEFAULT_GESTURE_CONFIG.doubleTapWindowMs && lastTapSide === zone;
+
+    if (isDoubleTap) {
+      clearTimeout(singleTapTimer);
+      lastTapTime = 0;
+      if (zone === "center") {
+        props.onTogglePause();
+        void ipc.iosHaptic("light");
+      } else {
+        const step = props.doubleTapSeekSeconds;
+        const signed = zone === "right" ? step : -step;
+        if (
+          now - doubleTapChainAt <= DEFAULT_GESTURE_CONFIG.doubleTapSeekChainMs &&
+          Math.sign(doubleTapChainTotal) === Math.sign(signed)
+        ) {
+          doubleTapChainTotal += signed;
+        } else {
+          doubleTapChainTotal = signed;
+        }
+        doubleTapChainAt = now;
+        props.onSeekRelative(signed);
+        void ipc.iosHaptic("light");
+        setDoubleTapFeedback({ side: zone, totalSeconds: doubleTapChainTotal });
+        clearTimeout(doubleTapFeedbackTimer);
+        doubleTapFeedbackTimer = setTimeout(() => setDoubleTapFeedback(null), 650);
+      }
+      return;
+    }
+
+    lastTapTime = now;
+    lastTapSide = zone;
+    clearTimeout(singleTapTimer);
+    singleTapTimer = setTimeout(() => {
+      const next = !hudVisible();
+      setHudVisible(next);
+      if (next) scheduleAutoHide();
+    }, DEFAULT_GESTURE_CONFIG.doubleTapWindowMs);
+  }
+
+  function handleCanvasPointerCancel(e: PointerEvent) {
+    activePointers.delete(e.pointerId);
+    clearLongPress();
+    if (gesture === "longPress") {
+      setTempSpeedActive(false);
+      void props.onSetSpeed(prevSpeedBeforeHold);
+    }
+    setSeekPreview(null);
+    setMeterOverlay(null);
+    gesture = "none";
+  }
+
+  // Seek bar scrubbing
+  function seekRatio(clientX: number): number {
+    if (!seekEl) return 0;
+    const rect = seekEl.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  }
+
+  function handleSeekDown(e: PointerEvent) {
+    if (!seekEl || duration() <= 0) return;
+    e.stopPropagation();
+    seekEl.setPointerCapture(e.pointerId);
+    clearTimeout(hideTimer);
+    const target = seekRatio(e.clientX) * duration();
+    setScrubTime(target);
+  }
+
+  function handleSeekMove(e: PointerEvent) {
+    if (scrubTime() === null) return;
+    e.stopPropagation();
+    setScrubTime(seekRatio(e.clientX) * duration());
+  }
+
+  function handleSeekUp(e: PointerEvent) {
+    if (scrubTime() === null) return;
+    e.stopPropagation();
+    if (seekEl?.hasPointerCapture(e.pointerId)) {
+      seekEl.releasePointerCapture(e.pointerId);
+    }
+    const target = seekRatio(e.clientX) * duration();
+    setScrubTime(null);
+    props.onSeekAbsolute(target);
+    scheduleAutoHide();
+  }
+
+  function toggleOrientation() {
+    const next = orientationMode() === "landscape" ? "portrait" : "landscape";
+    setOrientationMode(next);
+    void ipc.iosSetOrientation(next);
+    void ipc.iosHaptic("light");
+  }
+
+  function toggleVideoFill() {
+    const next = !videoFill();
+    setVideoFill(next);
+    void ipc.iosSetVideoGravity(next ? "fill" : "fit");
+    void ipc.iosHaptic("light");
+    showToast(next ? "Zoom to Fill" : "Original Aspect");
+  }
+
+  return (
+    <div
+      ref={canvasEl}
+      class="mobile-play-canvas"
+      onPointerDown={handleCanvasPointerDown}
+      onPointerMove={handleCanvasPointerMove}
+      onPointerUp={handleCanvasPointerUp}
+      onPointerCancel={handleCanvasPointerCancel}
+    >
+      {/* Startup frosted backdrop */}
+      <div
+        class="play-startup-backdrop"
+        classList={{ "is-ready": props.streamReady }}
+        aria-hidden={props.streamReady}
+      >
+        <div class="play-startup-center">
+          <div class="play-startup-spinner" />
+          <div class="play-startup-title">{props.title || "Loading video…"}</div>
+          <div class="play-startup-sub">
+            {props.startupPhase === "buffering" ? "Starting playback…" : "Connecting…"}
+          </div>
+        </div>
+      </div>
+
+      {/* External SRT/VTT subtitle overlay */}
+      <Show when={activeExternalSubtitleText()}>
+        {(text) => (
+          <div class="mobile-sub-overlay" classList={{ "is-hud-up": hudVisible() && !locked() }}>
+            <span>{text()}</span>
+          </div>
+        )}
+      </Show>
+
+      {/* Gesture Feedback Overlays */}
+      <Show when={tempSpeedActive()}>
+        <div class="mobile-gesture-pill is-top tabular-nums">2.0x » Fast Forward</div>
+      </Show>
+
+      <Show when={seekPreview()}>
+        {(p) => (
+          <div class="mobile-gesture-pill is-center tabular-nums">
+            <span class="mobile-gesture-main">{formatTimecode(p().target)}</span>
+            <span class="mobile-gesture-sub">{formatSignedSeconds(Math.round(p().delta))}</span>
+          </div>
+        )}
+      </Show>
+
+      <Show when={meterOverlay()}>
+        {(m) => (
+          <div class="mobile-gesture-pill is-center tabular-nums">
+            <Show
+              when={m().kind === "brightness"}
+              fallback={<VolumeIcon size={18} level={m().percent} muted={m().percent === 0} />}
+            >
+              <BrightnessIcon size={18} />
+            </Show>
+            <div class="mobile-meter-rail">
+              <div class="mobile-meter-fill" style={{ width: `${m().percent}%` }} />
+            </div>
+            <span>{m().percent}%</span>
+          </div>
+        )}
+      </Show>
+
+      <Show when={doubleTapFeedback()}>
+        {(fb) => (
+          <div
+            class="mobile-dtap-badge tabular-nums"
+            classList={{ "is-left": fb().side === "left", "is-right": fb().side === "right" }}
+          >
+            {formatSignedSeconds(fb().totalSeconds)}
+          </div>
+        )}
+      </Show>
+
+      <Show when={toast()}>
+        {(msg) => <div class="mobile-gesture-pill is-top">{msg()}</div>}
+      </Show>
+
+      {/* Locked Screen Unlock Pill */}
+      <Show when={locked() && lockPromptVisible()}>
+        <button
+          type="button"
+          class="mobile-unlock-pill"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLocked(false);
+            setLockPromptVisible(false);
+            setHudVisible(true);
+            scheduleAutoHide();
+            void ipc.iosHaptic("light");
+          }}
+        >
+          <LockIcon size={16} locked />
+          <span>Tap to Unlock</span>
+        </button>
+      </Show>
+
+      {/* Main Touch HUD */}
+      <div class="mobile-hud" classList={{ "is-visible": hudVisible() && !locked() }}>
+        {/* Top bar */}
+        <header class="mobile-hud-top">
+          <button
+            type="button"
+            class="mobile-hud-btn"
+            aria-label="Close video"
+            onClick={props.onBack}
+          >
+            <BackIcon size={21} />
+          </button>
+          <div class="mobile-hud-titles">
+            <div class="mobile-hud-title">{props.title || "Video"}</div>
+            <Show when={props.subtitle}>
+              {(sub) => <div class="mobile-hud-subtitle">{sub()}</div>}
+            </Show>
+          </div>
+          <div class="mobile-hud-top-actions">
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              aria-label="Picture in Picture"
+              onClick={() => void ipc.iosStartPip()}
+            >
+              <PipIcon size={19} />
+            </button>
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              aria-label="AirPlay"
+              onClick={() => void ipc.iosShowAirplay()}
+            >
+              <AirplayIcon size={19} />
+            </button>
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              aria-label="Lock screen controls"
+              onClick={() => {
+                setLocked(true);
+                setHudVisible(false);
+                setSheet("none");
+                void ipc.iosHaptic("medium");
+              }}
+            >
+              <LockIcon size={18} />
+            </button>
+          </div>
+        </header>
+
+        {/* Center spacious transport cluster */}
+        <div class="mobile-hud-center">
+          <Show when={props.capabilities.canPrev}>
+            <button
+              type="button"
+              class="mobile-transport-btn"
+              aria-label="Previous episode"
+              onClick={props.onPrevEpisode}
+            >
+              <PrevTrackIcon size={22} />
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="mobile-transport-btn"
+            aria-label={`Rewind ${props.doubleTapSeekSeconds} seconds`}
+            onClick={() => props.onSeekRelative(-props.doubleTapSeekSeconds)}
+          >
+            <RewindIcon size={24} />
+          </button>
+          <button
+            type="button"
+            class="mobile-transport-primary"
+            aria-label={props.snapshot.paused ? "Play" : "Pause"}
+            onClick={() => {
+              props.onTogglePause();
+              void ipc.iosHaptic("light");
+            }}
+          >
+            {props.snapshot.paused || props.snapshot.eofReached ? (
+              <PlayIcon size={28} />
+            ) : (
+              <PauseIcon size={28} />
+            )}
+          </button>
+          <button
+            type="button"
+            class="mobile-transport-btn"
+            aria-label={`Forward ${props.doubleTapSeekSeconds} seconds`}
+            onClick={() => props.onSeekRelative(props.doubleTapSeekSeconds)}
+          >
+            <ForwardIcon size={24} />
+          </button>
+          <Show when={props.capabilities.canNext}>
+            <button
+              type="button"
+              class="mobile-transport-btn"
+              aria-label="Next episode"
+              onClick={props.onNextEpisode}
+            >
+              <NextTrackIcon size={22} />
+            </button>
+          </Show>
+        </div>
+
+        {/* Bottom seek & action bar */}
+        <footer class="mobile-hud-bottom">
+          <div class="mobile-seek-row">
+            <span class="mobile-time tabular-nums">{formatTimecode(displayPos())}</span>
+            <div
+              ref={seekEl}
+              class="mobile-seek-hit"
+              classList={{ "is-scrubbing": scrubTime() !== null }}
+              onPointerDown={handleSeekDown}
+              onPointerMove={handleSeekMove}
+              onPointerUp={handleSeekUp}
+              onPointerCancel={handleSeekUp}
+            >
+              <div class="mobile-seek-rail">
+                <div class="mobile-seek-buffered" style={{ width: `${bufferedPct()}%` }} />
+                <Show when={duration() > 0}>
+                  <For each={props.markers}>
+                    {(marker) => {
+                      const left = Math.min(100, Math.max(0, (marker.startSeconds / duration()) * 100));
+                      const width = Math.min(
+                        100 - left,
+                        Math.max(0.8, ((marker.endSeconds - marker.startSeconds) / duration()) * 100),
+                      );
+                      return (
+                        <div
+                          class="mobile-seek-marker"
+                          style={{ left: `${left}%`, width: `${width}%` }}
+                        />
+                      );
+                    }}
+                  </For>
+                </Show>
+                <div class="mobile-seek-played" style={{ width: `${playedPct()}%` }} />
+                <div class="mobile-seek-thumb" style={{ left: `${playedPct()}%` }} />
+              </div>
+            </div>
+            <button
+              type="button"
+              class="mobile-time tabular-nums"
+              onClick={() => setShowRemaining((v) => !v)}
+            >
+              {showRemaining()
+                ? formatRemainingTime(displayPos(), duration())
+                : formatTimecode(duration())}
+            </button>
+          </div>
+
+          <div class="mobile-hud-actions">
+            <button
+              type="button"
+              class="mobile-action-pill tabular-nums"
+              classList={{ "is-active": Math.abs(props.snapshot.speed - 1.0) > 0.01 }}
+              onClick={() => setSheet(sheet() === "speed" ? "none" : "speed")}
+            >
+              {formatSpeed(props.snapshot.speed)}
+            </button>
+            <button
+              type="button"
+              class="mobile-action-pill"
+              classList={{ "is-active": sheet() === "tracks" }}
+              onClick={() => setSheet(sheet() === "tracks" ? "none" : "tracks")}
+            >
+              <SubtitlesIcon size={16} />
+              <span>Tracks</span>
+            </button>
+            <button
+              type="button"
+              class="mobile-action-pill"
+              classList={{ "is-active": videoFill() }}
+              onClick={toggleVideoFill}
+            >
+              <AspectIcon size={16} fill={videoFill()} />
+              <span>{videoFill() ? "Fill" : "Fit"}</span>
+            </button>
+            <button
+              type="button"
+              class="mobile-action-pill"
+              onClick={toggleOrientation}
+            >
+              <RotateIcon size={16} />
+              <span>Rotate</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+
+      {/* Contextual Skip Intro / Next Episode pill */}
+      <Show when={!locked() ? props.activeSkipMarker : null}>
+        {(marker) => (
+          <button
+            type="button"
+            class="mobile-skip-pill"
+            classList={{ "is-hud-up": hudVisible() }}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onSkipMarker();
+            }}
+          >
+            {marker().kind === "outro"
+              ? props.capabilities.canNext
+                ? "Next Episode"
+                : "Skip Credits"
+              : "Skip Intro"}
+          </button>
+        )}
+      </Show>
+
+      {/* Bottom Sheet / Landscape Side Drawer: Speed & Tracks */}
+      <Show when={sheet() !== "none"}>
+        <div
+          class="mobile-sheet-backdrop"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSheet("none");
+          }}
+        >
+          <div class="mobile-sheet" onClick={(e) => e.stopPropagation()}>
+            <div class="mobile-sheet-handle" />
+
+            <Show when={sheet() === "speed"}>
+              <div class="mobile-sheet-header">Playback Speed</div>
+              <div class="mobile-speed-grid">
+                <For each={SPEED_PRESETS}>
+                  {(spd) => (
+                    <button
+                      type="button"
+                      class="mobile-sheet-chip tabular-nums"
+                      classList={{ "is-selected": Math.abs(props.snapshot.speed - spd) < 0.01 }}
+                      onClick={() => {
+                        props.onSetSpeed(spd);
+                        setSheet("none");
+                      }}
+                    >
+                      {formatSpeed(spd)}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            <Show when={sheet() === "tracks"}>
+              <div class="mobile-sheet-header-row">
+                <span class="mobile-sheet-header">Subtitles</span>
+                <button
+                  type="button"
+                  class="mobile-sheet-toggle"
+                  classList={{ "is-selected": props.snapshot.subVisible }}
+                  onClick={props.onToggleSubVisibility}
+                >
+                  {props.snapshot.subVisible ? "Shown" : "Hidden"}
+                </button>
+              </div>
+              <div class="mobile-sheet-list">
+                <button
+                  type="button"
+                  class="mobile-sheet-row"
+                  classList={{
+                    "is-selected":
+                      props.snapshot.activeSubId === null && selectedExternalSubUrl() === null,
+                  }}
+                  onClick={() => {
+                    props.onSelectSubTrack(null);
+                    void loadExternalSub(null);
+                  }}
+                >
+                  <span>Off</span>
+                  <Show
+                    when={
+                      props.snapshot.activeSubId === null && selectedExternalSubUrl() === null
+                    }
+                  >
+                    <CheckIcon size={16} />
+                  </Show>
+                </button>
+
+                <For each={nativeSubTracks()}>
+                  {(track) => (
+                    <button
+                      type="button"
+                      class="mobile-sheet-row"
+                      classList={{
+                        "is-selected":
+                          props.snapshot.activeSubId === track.id &&
+                          selectedExternalSubUrl() === null,
+                      }}
+                      onClick={() => {
+                        void loadExternalSub(null);
+                        props.onSelectSubTrack(track.id);
+                      }}
+                    >
+                      <span>{track.title || track.lang?.toUpperCase() || `Subtitle ${track.id}`}</span>
+                      <Show
+                        when={
+                          props.snapshot.activeSubId === track.id &&
+                          selectedExternalSubUrl() === null
+                        }
+                      >
+                        <CheckIcon size={16} />
+                      </Show>
+                    </button>
+                  )}
+                </For>
+
+                <For each={props.externalSubtitles}>
+                  {(sub) => (
+                    <button
+                      type="button"
+                      class="mobile-sheet-row"
+                      classList={{ "is-selected": selectedExternalSubUrl() === sub.url }}
+                      onClick={() => {
+                        props.onSelectSubTrack(null);
+                        void loadExternalSub(sub.url);
+                      }}
+                    >
+                      <span>
+                        {sub.title} · {sub.language.toUpperCase()}
+                      </span>
+                      <Show when={selectedExternalSubUrl() === sub.url}>
+                        <CheckIcon size={16} />
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </div>
+
+              <Show when={selectedExternalSubUrl() !== null}>
+                <div class="mobile-sheet-delay tabular-nums">
+                  <span>Subtitle Offset</span>
+                  <div class="mobile-delay-btns">
+                    <button type="button" onClick={() => props.onAddSubDelay(-0.1)}>
+                      -0.1s
+                    </button>
+                    <span>{props.snapshot.subDelay.toFixed(1)}s</span>
+                    <button type="button" onClick={() => props.onAddSubDelay(0.1)}>
+                      +0.1s
+                    </button>
+                  </div>
+                </div>
+              </Show>
+
+              <Show when={audioTracks().length > 0}>
+                <div class="mobile-sheet-divider" />
+                <div class="mobile-sheet-header">Audio Tracks</div>
+                <div class="mobile-sheet-list">
+                  <For each={audioTracks()}>
+                    {(track) => (
+                      <button
+                        type="button"
+                        class="mobile-sheet-row"
+                        classList={{ "is-selected": props.snapshot.activeAudioId === track.id }}
+                        onClick={() => props.onSelectAudioTrack(track.id)}
+                      >
+                        <span>
+                          {track.title || track.lang?.toUpperCase() || `Audio ${track.id}`}
+                        </span>
+                        <Show when={props.snapshot.activeAudioId === track.id}>
+                          <CheckIcon size={16} />
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </Show>
+          </div>
+        </div>
+      </Show>
+    </div>
+  );
+}

@@ -1,4 +1,10 @@
-import type { PlaySessionPayload, TimelineMarker } from "@zoet/plugin-sdk";
+import type {
+  HubOpenEvent,
+  HubPreviewItem,
+  PlaySessionPayload,
+  PluginHubSummary,
+  TimelineMarker,
+} from "@zoet/plugin-sdk";
 import {
   createEffect,
   createMemo,
@@ -10,6 +16,13 @@ import {
 } from "solid-js";
 import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
+import { MobilePlayerHud } from "./components/MobilePlayerHud";
+import {
+  MOBILE_HUB_TAB,
+  MOBILE_SETTINGS_TAB,
+  MobileShell,
+  type BackgroundAudioBanner,
+} from "./components/MobileShell";
 import { OsdPill, type OsdState } from "./components/OsdPill";
 import { PlayerContextMenu } from "./components/PlayerContextMenu";
 import { StatsPanel } from "./components/StatsPanel";
@@ -58,6 +71,7 @@ import {
   applyWindowOpacity,
   loadAppSettings,
   normalizeAppSettings,
+  saveAppSettings,
   SETTINGS_STORAGE_KEY,
   type AppSettings,
 } from "./lib/settingsStore";
@@ -113,10 +127,13 @@ export function App() {
   const [thumbnails, setThumbnails] = createSignal<Record<string, ThumbnailEntry>>({});
   const requestedThumbs = new Set<string>();
   const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
+  const [hubSummaries, setHubSummaries] = createSignal<Record<string, PluginHubSummary>>({});
   const [activeTab, setActiveTab] = createSignal<string>(HOME_TAB);
   const [mountedPluginIds, setMountedPluginIds] = createSignal<string[]>([]);
   const [busyPluginId, setBusyPluginId] = createSignal<string | null>(null);
   const [activeSession, setActiveSession] = createSignal<ActivePluginSession | null>(null);
+  const isIos = () => os() === "ios";
+  const pendingHubOpens = new Map<string, HubOpenEvent>();
   const [dragOver, setDragOver] = createSignal(false);
   const [fullscreen, setFullscreen] = createSignal(false);
   const [maximized, setMaximized] = createSignal(false);
@@ -213,6 +230,9 @@ export function App() {
         await ipc.setWindowMode("browse");
       }
       await ipc.stopPlayback();
+    },
+    onPluginHubSummary: (pluginId, summary) => {
+      setHubSummaries((prev) => ({ ...prev, [pluginId]: summary }));
     },
   });
 
@@ -542,23 +562,93 @@ export function App() {
   }
 
   function handleSelectTab(tabId: string) {
-    if (tabId === HOME_TAB || tabId === PLUGINS_TAB) {
+    if (
+      tabId === HOME_TAB ||
+      tabId === PLUGINS_TAB ||
+      tabId === MOBILE_HUB_TAB ||
+      tabId === MOBILE_SETTINGS_TAB
+    ) {
       setActiveTab(tabId);
+      if (isIos() && tabId === MOBILE_HUB_TAB) {
+        try {
+          localStorage.setItem("zoet.mobileLastTab.v1", tabId);
+        } catch {
+          // Ignore storage restrictions.
+        }
+      }
       return;
     }
     const plugin = plugins().find((p) => p.id === tabId);
     if (!plugin?.enabled) return;
     setActiveTab(tabId);
+    if (isIos()) {
+      try {
+        localStorage.setItem("zoet.mobileLastTab.v1", tabId);
+      } catch {
+        // Ignore storage restrictions.
+      }
+    }
     if (!mountedPluginIds().includes(tabId)) {
       setMountedPluginIds((prev) => [...prev, tabId]);
     }
   }
 
+  function handleRegisterPluginIframe(pluginId: string, iframe: HTMLIFrameElement, loaded = false) {
+    pluginBridge.registerIframe(pluginId, iframe);
+    if (loaded) {
+      const pending = pendingHubOpens.get(pluginId);
+      if (pending) {
+        pendingHubOpens.delete(pluginId);
+        pluginBridge.emitHubOpen(pluginId, pending);
+      }
+    }
+  }
+
+  function handleOpenHubItem(
+    pluginId: string,
+    item: HubPreviewItem,
+    actionOverride?: "open" | "play",
+  ) {
+    const actionKind = actionOverride ?? item.actionKind ?? "open";
+    const ev: HubOpenEvent = { itemId: item.id, actionKind };
+    if (actionKind === "open") {
+      handleSelectTab(pluginId);
+    } else if (!mountedPluginIds().includes(pluginId)) {
+      setMountedPluginIds((prev) => [...prev, pluginId]);
+    }
+    pendingHubOpens.set(pluginId, ev);
+    // Deliver immediately if the iframe is already mounted and listening; otherwise
+    // `handleRegisterPluginIframe(..., true)` flushes it on load.
+    if (mountedPluginIds().includes(pluginId)) {
+      pendingHubOpens.delete(pluginId);
+      pluginBridge.emitHubOpen(pluginId, ev);
+    }
+  }
+
+  function handleUpdateMobileSettings(patch: Partial<AppSettings>) {
+    const next = saveAppSettings({ ...appSettings(), ...patch });
+    applyExternalSettings(next);
+  }
+
+  const backgroundAudioBanner = createMemo<BackgroundAudioBanner | null>(() => {
+    const sess = activeSession();
+    if (!sess || sess.payload.presentation !== "background") return null;
+    return {
+      pluginId: sess.pluginId,
+      title: sess.payload.metadata.title,
+      subtitle: sess.payload.metadata.subtitle,
+      posterUrl: sess.payload.metadata.posterUrl,
+      paused: snapshot().paused,
+    };
+  });
+
   /** Tears down a plugin's iframe so its next open starts from a clean load. */
   function unmountPlugin(pluginId: string) {
     pluginBridge.unregisterIframe(pluginId);
     setMountedPluginIds((prev) => prev.filter((id) => id !== pluginId));
-    if (activeTab() === pluginId) setActiveTab(PLUGINS_TAB);
+    if (activeTab() === pluginId) {
+      setActiveTab(isIos() ? MOBILE_HUB_TAB : PLUGINS_TAB);
+    }
   }
 
   async function handleTogglePluginEnabled(pluginId: string, enabled: boolean) {
@@ -577,6 +667,11 @@ export function App() {
     setBusyPluginId(pluginId);
     try {
       await ipc.clearPluginData(pluginId);
+      setHubSummaries((prev) => {
+        const next = { ...prev };
+        delete next[pluginId];
+        return next;
+      });
       unmountPlugin(pluginId);
     } catch (err) {
       console.error("Failed to clear plugin data", err);
@@ -754,6 +849,8 @@ export function App() {
       url: payload.source.url,
       headers: payload.source.headers,
       title,
+      subtitle: payload.metadata.subtitle,
+      posterUrl: payload.metadata.posterUrl,
       startPosition: payload.startPosition,
       speed: payload.speed,
       audioOnly: isBackground,
@@ -1338,38 +1435,57 @@ export function App() {
     let unlistenUpscale: (() => void) | undefined;
     let unlistenMenu: (() => void) | undefined;
     let unlistenSettings: (() => void) | undefined;
+    let unlistenHubSummary: (() => void) | undefined;
+    let unlistenIosRemote: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
-      const [dropCleanup, progressCleanup, upscaleCleanup, menuCleanup, settingsCleanup] =
-        await Promise.all([
-          ipc.listenFileDrop(
-            (hovering) => setDragOver(hovering),
-            (paths) => {
-              if (paths[0]) void openPath(paths[0]);
-            },
-          ),
-          ipc.listenPluginProgress((progress) => {
-            const sess = activeSession();
-            if (!sess) return;
-            pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
-              sessionId: sess.payload.sessionId,
-              positionSeconds: progress.position,
-              durationSeconds: progress.duration,
-              paused: progress.paused,
-              volume: progress.volume,
-              speed: snapshot().speed,
-              audioTrackId: progress.activeAudioId,
-              subtitleTrackId: progress.activeSubId,
-            });
-          }),
-          ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
-          ipc.listenPlayerMenuActions((id) => {
-            const action = parsePlayerMenuAction(id);
-            if (action && mode() === "play") void runPlayerMenuAction(action);
-          }),
-          ipc.listenSettingsChanged((incoming) => applyExternalSettings(incoming)),
-        ]);
+      const [
+        dropCleanup,
+        progressCleanup,
+        upscaleCleanup,
+        menuCleanup,
+        settingsCleanup,
+        hubSummaryCleanup,
+        iosRemoteCleanup,
+      ] = await Promise.all([
+        ipc.listenFileDrop(
+          (hovering) => setDragOver(hovering),
+          (paths) => {
+            if (paths[0]) void openPath(paths[0]);
+          },
+        ),
+        ipc.listenPluginProgress((progress) => {
+          const sess = activeSession();
+          if (!sess) return;
+          pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:progress", {
+            sessionId: sess.payload.sessionId,
+            positionSeconds: progress.position,
+            durationSeconds: progress.duration,
+            paused: progress.paused,
+            volume: progress.volume,
+            speed: snapshot().speed,
+            audioTrackId: progress.activeAudioId,
+            subtitleTrackId: progress.activeSubId,
+          });
+        }),
+        ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
+        ipc.listenPlayerMenuActions((id) => {
+          const action = parsePlayerMenuAction(id);
+          if (action && mode() === "play") void runPlayerMenuAction(action);
+        }),
+        ipc.listenSettingsChanged((incoming) => applyExternalSettings(incoming)),
+        ipc.listenHubSummaryUpdated((pluginId, summary) => {
+          setHubSummaries((prev) => ({ ...prev, [pluginId]: summary }));
+        }),
+        ipc.listenIosRemoteCommand((command) => {
+          if (command === "next") triggerPluginEpisode("next");
+          else if (command === "prev") triggerPluginEpisode("prev");
+          else if (command === "togglePause") void ipc.togglePause();
+          else if (command === "play") void ipc.setPaused(false);
+          else if (command === "pause") void ipc.setPaused(true);
+        }),
+      ]);
 
       if (disposed) {
         dropCleanup();
@@ -1377,6 +1493,8 @@ export function App() {
         upscaleCleanup();
         menuCleanup();
         settingsCleanup();
+        hubSummaryCleanup();
+        iosRemoteCleanup();
         return;
       }
       unlistenMenu = menuCleanup;
@@ -1384,24 +1502,50 @@ export function App() {
       unlistenPluginProgress = progressCleanup;
       unlistenUpscale = upscaleCleanup;
       unlistenSettings = settingsCleanup;
+      unlistenHubSummary = hubSummaryCleanup;
+      unlistenIosRemote = iosRemoteCleanup;
 
-      const [info, pluginList, initialUpscale, initialSnap] = await Promise.all([
+      const [info, pluginList, initialSummaries, initialUpscale, initialSnap] = await Promise.all([
         ipc.getPlatformInfo(),
         ipc.listPlugins(),
+        ipc.listPluginHubSummaries(),
         ipc.getUpscaleStatus(),
         ipc.subscribePlayerEvents(handleHudEvent),
       ]);
       if (disposed) return;
 
       setOs(info.os);
-      if (info.os !== "macos") {
+      document.documentElement.dataset.platform = info.os;
+      if (info.os !== "macos" && info.os !== "ios") {
         void ipc.isWindowMaximized().then((m) => setMaximized(m));
       }
       setGlassMaterial(info.glassMaterial);
       document.documentElement.dataset.glass = info.glassMaterial;
       pluginBridge.pushTheme();
       setPlugins(pluginList);
+      setHubSummaries(initialSummaries);
       setUpscaleStatus(initialUpscale);
+
+      if (info.os === "ios") {
+        const enabledIds = pluginList.filter((p) => p.enabled).map((p) => p.id);
+        // Keep enabled plugins warm on iOS so Hub content summaries refresh automatically
+        // and tab switching between Hub, Emby, and Podcasts is instant.
+        setMountedPluginIds(enabledIds);
+        const pref = appSettings().mobileLaunchTarget;
+        if (pref === "last") {
+          let last: string | null = null;
+          try {
+            last = localStorage.getItem("zoet.mobileLastTab.v1");
+          } catch {
+            last = null;
+          }
+          setActiveTab(last && enabledIds.includes(last) ? last : MOBILE_HUB_TAB);
+        } else if (pref !== "hub" && enabledIds.includes(pref)) {
+          setActiveTab(pref);
+        } else {
+          setActiveTab(MOBILE_HUB_TAB);
+        }
+      }
       if (initialSnap) {
         setSnapshot(initialSnap);
       }
@@ -1432,6 +1576,8 @@ export function App() {
       unlistenUpscale?.();
       unlistenMenu?.();
       unlistenSettings?.();
+      unlistenHubSummary?.();
+      unlistenIosRemote?.();
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
@@ -1458,40 +1604,101 @@ export function App() {
         "cursor-hidden": mode() === "play" && !hudVisible(),
       }}
     >
-      {/* Keep BrowseView & mounted plugin iframes alive (hidden during Play Mode) per DESIGN.md §6.3 */}
-      <BrowseView
-        os={os()}
-        maximized={maximized()}
-        hidden={mode() === "play"}
-        plugins={plugins()}
-        activeTab={activeTab()}
-        mountedPluginIds={mountedPluginIds()}
-        busyPluginId={busyPluginId()}
-        recentItems={recentItems()}
-        thumbnails={thumbnails()}
-        dragOver={dragOver()}
-        miniActive={mode() === "miniPlayer"}
-        miniRect={miniRect()}
-        snapshot={snapshot()}
-        onOpenSettings={() => void ipc.openSettingsWindow()}
-        onSelectTab={handleSelectTab}
-        onRegisterPluginIframe={(id, iframe) => pluginBridge.registerIframe(id, iframe)}
-        onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
-        onClearPluginData={(id) => void handleClearPluginData(id)}
-        onOpenDialog={handleOpenDialog}
-        onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
-        onRemoveRecent={handleRemoveRecent}
-        onClearRecent={handleClearRecent}
-        onExpandMini={expandFromMiniPlayer}
-        onToggleMiniPause={() => void ipc.togglePause()}
-        onCloseMini={stopAndReturnToBrowse}
-        onStartDrag={() => void ipc.startWindowDragging()}
-        onMinimize={() => void ipc.minimizeWindow()}
-        onToggleMaximize={() => void handleToggleMaximize()}
-        onClose={() => void ipc.closeWindow()}
-      />
+      {/* Keep BrowseView / MobileShell & mounted plugin iframes alive across Play Mode */}
+      <Show
+        when={isIos()}
+        fallback={
+          <BrowseView
+            os={os()}
+            maximized={maximized()}
+            hidden={mode() === "play"}
+            plugins={plugins()}
+            activeTab={activeTab()}
+            mountedPluginIds={mountedPluginIds()}
+            busyPluginId={busyPluginId()}
+            recentItems={recentItems()}
+            thumbnails={thumbnails()}
+            dragOver={dragOver()}
+            miniActive={mode() === "miniPlayer"}
+            miniRect={miniRect()}
+            snapshot={snapshot()}
+            onOpenSettings={() => void ipc.openSettingsWindow()}
+            onSelectTab={handleSelectTab}
+            onRegisterPluginIframe={(id, iframe) => handleRegisterPluginIframe(id, iframe, true)}
+            onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
+            onClearPluginData={(id) => void handleClearPluginData(id)}
+            onOpenDialog={handleOpenDialog}
+            onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+            onRemoveRecent={handleRemoveRecent}
+            onClearRecent={handleClearRecent}
+            onExpandMini={expandFromMiniPlayer}
+            onToggleMiniPause={() => void ipc.togglePause()}
+            onCloseMini={stopAndReturnToBrowse}
+            onStartDrag={() => void ipc.startWindowDragging()}
+            onMinimize={() => void ipc.minimizeWindow()}
+            onToggleMaximize={() => void handleToggleMaximize()}
+            onClose={() => void ipc.closeWindow()}
+          />
+        }
+      >
+        <MobileShell
+          hidden={mode() === "play"}
+          plugins={plugins()}
+          hubSummaries={hubSummaries()}
+          activeTab={activeTab()}
+          mountedPluginIds={mountedPluginIds()}
+          busyPluginId={busyPluginId()}
+          recentItems={recentItems()}
+          backgroundAudio={backgroundAudioBanner()}
+          settings={appSettings()}
+          onSelectTab={handleSelectTab}
+          onOpenHubItem={handleOpenHubItem}
+          onRegisterPluginIframe={(id, iframe) => handleRegisterPluginIframe(id, iframe, true)}
+          onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
+          onClearPluginData={(id) => void handleClearPluginData(id)}
+          onOpenDialog={handleOpenDialog}
+          onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+          onRemoveRecent={handleRemoveRecent}
+          onClearRecent={handleClearRecent}
+          onUpdateSettings={handleUpdateMobileSettings}
+          onToggleBackgroundPause={() => void ipc.togglePause()}
+          onStopBackgroundAudio={() => void stopAndReturnToBrowse()}
+        />
+      </Show>
 
       <Show when={mode() === "play"}>
+        <Show
+          when={!isIos()}
+          fallback={
+            <MobilePlayerHud
+              title={activeSession()?.payload.metadata.title || displayTitle()}
+              subtitle={activeSession()?.payload.metadata.subtitle}
+              snapshot={snapshot()}
+              streamReady={streamReady()}
+              startupPhase={startupPhase()}
+              markers={activeMarkers()}
+              activeSkipMarker={activeSkipMarker()}
+              capabilities={activeCapabilities()}
+              externalSubtitles={activeSession()?.payload.externalSubtitles ?? []}
+              pluginId={activeSession()?.pluginId ?? null}
+              doubleTapSeekSeconds={appSettings().mobileSeekStepSeconds}
+              autoLandscape={appSettings().mobileAutoLandscape}
+              onBack={() => void stopAndReturnToBrowse()}
+              onTogglePause={() => void ipc.togglePause()}
+              onSeekAbsolute={(secs) => void ipc.seekAbsolute(secs)}
+              onSeekRelative={(delta) => void ipc.seekRelative(delta)}
+              onSetVolume={(v) => void ipc.setVolume(v)}
+              onSetSpeed={(spd) => void ipc.setSpeed(spd)}
+              onSelectAudioTrack={(id) => void ipc.setAudioTrack(id)}
+              onSelectSubTrack={(id) => void ipc.setSubTrack(id)}
+              onToggleSubVisibility={() => void ipc.toggleSubVisibility()}
+              onAddSubDelay={(delta) => void ipc.addSubDelay(delta)}
+              onPrevEpisode={() => triggerPluginEpisode("prev")}
+              onNextEpisode={() => triggerPluginEpisode("next")}
+              onSkipMarker={() => void skipActiveMarker()}
+            />
+          }
+        >
         <div
           ref={playCanvasEl}
           class="play-canvas"
@@ -1695,6 +1902,7 @@ export function App() {
             </div>
           </Show>
         </div>
+        </Show>
       </Show>
     </div>
   );

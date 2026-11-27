@@ -284,3 +284,76 @@ export function ChevronRightIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function PipIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="5" width="18" height="14" rx="2.2" />
+      <rect x="11.5" y="11" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function AirplayIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M5 17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-1" />
+      <path d="M12 14.5 16.5 20h-9L12 14.5z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function LockIcon(props: IconProps & { locked?: boolean }): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2.2" />
+      {props.locked ? (
+        <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+      ) : (
+        <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.6-1.6" />
+      )}
+    </svg>
+  );
+}
+
+export function RotateIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="4" y="7" width="12" height="10" rx="2" />
+      <path d="M18.5 5.5a5 5 0 0 1 1.5 3.5v1" />
+      <path d="m17.5 8 2.5 2 2-2.5" />
+    </svg>
+  );
+}
+
+export function AspectIcon(props: IconProps & { fill?: boolean }): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+      {props.fill ? (
+        <rect x="6" y="8" width="12" height="8" rx="1" fill="currentColor" stroke="none" />
+      ) : (
+        <path d="M8 9.5H6.5V11M16 9.5h1.5V11M8 14.5H6.5V13M16 14.5h1.5V13" />
+      )}
+    </svg>
+  );
+}
+
+export function BrightnessIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
+    </svg>
+  );
+}
+
+export function MoreIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

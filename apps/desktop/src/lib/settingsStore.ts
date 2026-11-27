@@ -2,10 +2,13 @@ import { isThemePreference, loadThemePreference, saveThemePreference, type Theme
 import type { UpscalePreset } from "./types";
 
 export type SeekStepSeconds = 3 | 5 | 10;
+export type MobileSeekStepSeconds = 10 | 15 | 30;
 export type HudAutoHideMs = 1500 | 2000 | 3000 | 0;
 export type DefaultSpeedOption = 1 | 1.25 | 1.5 | 2;
+export type MobileLaunchTarget = "hub" | "last" | string;
 
 export const SEEK_STEP_OPTIONS: readonly SeekStepSeconds[] = [3, 5, 10];
+export const MOBILE_SEEK_STEP_OPTIONS: readonly MobileSeekStepSeconds[] = [10, 15, 30];
 export const HUD_AUTO_HIDE_OPTIONS: readonly HudAutoHideMs[] = [1500, 2000, 3000, 0];
 export const DEFAULT_SPEED_OPTIONS: readonly DefaultSpeedOption[] = [1, 1.25, 1.5, 2];
 export const DEFAULT_UPSCALE_OPTIONS: readonly UpscalePreset[] = [
@@ -29,6 +32,12 @@ export interface AppSettings {
   defaultUpscale: UpscalePreset;
   /** Disabled by default so opening a video or stream never jumps/resizes the window. */
   autoFitWindow: boolean;
+  /** iOS startup destination: `"hub"` (Plugin Hub), `"last"`, or a specific plugin ID. */
+  mobileLaunchTarget: MobileLaunchTarget;
+  /** iOS double-tap seek increment in seconds. */
+  mobileSeekStepSeconds: MobileSeekStepSeconds;
+  /** Automatically rotate to landscape when playing landscape video on iOS. */
+  mobileAutoLandscape: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -40,12 +49,19 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   rememberRecent: true,
   defaultUpscale: "off",
   autoFitWindow: false,
+  mobileLaunchTarget: "hub",
+  mobileSeekStepSeconds: 10,
+  mobileAutoLandscape: true,
 };
 
 export const SETTINGS_STORAGE_KEY = "zoet.settings.v1";
 
 function isSeekStep(v: unknown): v is SeekStepSeconds {
   return typeof v === "number" && (SEEK_STEP_OPTIONS as readonly number[]).includes(v);
+}
+
+function isMobileSeekStep(v: unknown): v is MobileSeekStepSeconds {
+  return typeof v === "number" && (MOBILE_SEEK_STEP_OPTIONS as readonly number[]).includes(v);
 }
 
 function isHudAutoHide(v: unknown): v is HudAutoHideMs {
@@ -113,6 +129,17 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       typeof obj.autoFitWindow === "boolean"
         ? obj.autoFitWindow
         : DEFAULT_APP_SETTINGS.autoFitWindow,
+    mobileLaunchTarget:
+      typeof obj.mobileLaunchTarget === "string" && obj.mobileLaunchTarget.trim().length > 0
+        ? obj.mobileLaunchTarget.trim()
+        : DEFAULT_APP_SETTINGS.mobileLaunchTarget,
+    mobileSeekStepSeconds: isMobileSeekStep(obj.mobileSeekStepSeconds)
+      ? obj.mobileSeekStepSeconds
+      : DEFAULT_APP_SETTINGS.mobileSeekStepSeconds,
+    mobileAutoLandscape:
+      typeof obj.mobileAutoLandscape === "boolean"
+        ? obj.mobileAutoLandscape
+        : DEFAULT_APP_SETTINGS.mobileAutoLandscape,
   };
 }
 

@@ -6,6 +6,7 @@ import type {
   ExternalSubtitle,
   HostHttpRequest,
   HostHttpResponse,
+  PluginHubSummary,
 } from "@zoet/plugin-sdk";
 import type {
   HudEvent,
@@ -431,6 +432,8 @@ export async function pluginPlayMedia(
     url: string;
     headers?: Record<string, string>;
     title?: string;
+    subtitle?: string;
+    posterUrl?: string;
     startPosition?: number;
     speed?: number;
     audioOnly?: boolean;
@@ -440,6 +443,97 @@ export async function pluginPlayMedia(
   },
 ): Promise<void> {
   await invoke("plugin_play_media", { pluginId, request });
+}
+
+export async function pluginHubSetSummary(
+  pluginId: string,
+  summary: PluginHubSummary,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("plugin_hub_set_summary", { pluginId, summary });
+}
+
+export async function listPluginHubSummaries(): Promise<Record<string, PluginHubSummary>> {
+  if (!isTauriRuntime()) return {};
+  return invoke<Record<string, PluginHubSummary>>("list_plugin_hub_summaries");
+}
+
+export async function listenHubSummaryUpdated(
+  onUpdate: (pluginId: string, summary: PluginHubSummary) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<{ pluginId: string; summary: PluginHubSummary }>(
+    "zoet://hub-summary-updated",
+    (ev) => {
+      onUpdate(ev.payload.pluginId, ev.payload.summary);
+    },
+  );
+}
+
+// ---------- iOS Native Controls & Events ----------
+
+export async function iosStartPip(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_start_pip");
+}
+
+export async function iosShowAirplay(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_show_airplay");
+}
+
+export async function iosSetOrientation(
+  mode: "auto" | "portrait" | "landscape",
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_set_orientation", { mode });
+}
+
+export async function iosSetBrightness(value: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_set_brightness", { value });
+}
+
+export async function iosGetBrightness(): Promise<number> {
+  if (!isTauriRuntime()) return 0.5;
+  return invoke<number>("ios_get_brightness");
+}
+
+export async function iosSetVideoGravity(mode: "fit" | "fill"): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_set_video_gravity", { mode });
+}
+
+export async function iosHaptic(style: "light" | "medium" | "selection" = "light"): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_haptic", { style });
+}
+
+export async function iosSetNowPlayingMeta(
+  title: string,
+  subtitle?: string,
+  artworkUrl?: string,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("ios_set_now_playing_meta", {
+    title,
+    subtitle: subtitle ?? null,
+    artworkUrl: artworkUrl ?? null,
+  });
+}
+
+export async function listenIosRemoteCommand(
+  onCommand: (command: string) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string>("zoet://ios-remote-command", (ev) => onCommand(ev.payload));
+}
+
+export async function listenIosPipChanged(
+  onPipChanged: (active: boolean) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<boolean>("zoet://ios-pip-changed", (ev) => onPipChanged(ev.payload));
 }
 
 // ---------- Native Window Helpers ----------

@@ -4,10 +4,12 @@
   "description": "Cross-platform modular video player built with Tauri v2 and libmpv",
   "scripts": {
     "dev": "pnpm --filter @zoet/desktop dev",
-    "build": "pnpm --filter @zoet/desktop build",
+    "build": "pnpm --filter @zoet/plugin-emby build && pnpm --filter @zoet/plugin-podcasts build && pnpm --filter @zoet/desktop build",
     "icons": "node assets/icon/generate.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs",
-    "install:mac": "bash scripts/install-macos.sh"
+    "install:mac": "bash scripts/install-macos.sh",
+    "ios:build:sim": "pnpm build && pnpm --filter @zoet/desktop exec tauri ios build --debug -t aarch64-sim --no-sign --ci",
+    "ios:open": "open apps/desktop/src-tauri/gen/apple/zoet-desktop.xcodeproj"
   }
 }

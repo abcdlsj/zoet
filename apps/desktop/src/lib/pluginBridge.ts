@@ -4,7 +4,9 @@ import {
   type HostRpcEventMessage,
   type HostRpcRequestMessage,
   type HostRpcResponseMessage,
+  type HubOpenEvent,
   type PlaybackEventMap,
+  type PluginHubSummary,
   type PlaySessionPayload,
 } from "@zoet/plugin-sdk";
 import * as ipc from "./ipc";
@@ -17,6 +19,7 @@ export interface PluginBridgeCallbacks {
   onPluginSeekRelative?: (pluginId: string, deltaSeconds: number) => Promise<void>;
   onPluginSetSpeed?: (pluginId: string, speed: number) => Promise<void>;
   onPluginStop?: (pluginId: string) => Promise<void>;
+  onPluginHubSummary?: (pluginId: string, summary: PluginHubSummary) => void;
 }
 
 function resolvePluginBackground(
@@ -63,6 +66,11 @@ export function collectHostThemeVars(): Record<string, string> {
     "--zoet-font-sans": pick("--font-sans"),
     "--zoet-radius-card": "12px",
     "--zoet-radius-btn": "8px",
+    "--zoet-platform": root.dataset.platform || "desktop",
+    "--zoet-safe-top": pick("--safe-top") || "0px",
+    "--zoet-safe-bottom": pick("--safe-bottom") || "0px",
+    "--zoet-safe-left": pick("--safe-left") || "0px",
+    "--zoet-safe-right": pick("--safe-right") || "0px",
   };
 }
 
@@ -107,6 +115,10 @@ export class PluginHostBridge {
     payload: PlaybackEventMap[K],
   ): void {
     this.sendEvent(pluginId, event, payload);
+  }
+
+  emitHubOpen(pluginId: string, payload: HubOpenEvent): void {
+    this.sendEvent(pluginId, "hub:open", payload);
   }
 
   dispose(): void {
@@ -227,6 +239,12 @@ export class PluginHostBridge {
       case "secrets.delete":
         await ipc.pluginSecretDelete(pluginId, String(obj.key ?? ""));
         return null;
+      case "hub.publishSummary": {
+        const summary = params as PluginHubSummary;
+        this.callbacks.onPluginHubSummary?.(pluginId, summary);
+        await ipc.pluginHubSetSummary(pluginId, summary);
+        return null;
+      }
       default:
         throw new Error(`Unsupported plugin RPC method: ${String(method)}`);
     }

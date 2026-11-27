@@ -121,6 +121,9 @@ describe("app settings normalization", () => {
         rememberRecent: false,
         defaultUpscale: "animeClean",
         autoFitWindow: true,
+        mobileLaunchTarget: "media.emby",
+        mobileSeekStepSeconds: 15,
+        mobileAutoLandscape: false,
       }),
     ).toEqual({
       theme: "dark",
@@ -131,6 +134,9 @@ describe("app settings normalization", () => {
       rememberRecent: false,
       defaultUpscale: "animeClean",
       autoFitWindow: true,
+      mobileLaunchTarget: "media.emby",
+      mobileSeekStepSeconds: 15,
+      mobileAutoLandscape: false,
     });
     expect(
       normalizeAppSettings({
@@ -142,6 +148,9 @@ describe("app settings normalization", () => {
         rememberRecent: "yes",
         defaultUpscale: "unknown",
         autoFitWindow: 1,
+        mobileLaunchTarget: "   ",
+        mobileSeekStepSeconds: 42,
+        mobileAutoLandscape: "yes",
       }),
     ).toEqual(DEFAULT_APP_SETTINGS);
   });
