@@ -1004,6 +1004,12 @@ input:focus-visible {
   color: var(--browse-text);
 }
 
+:root[data-window-opaque="true"] .browse-root,
+:root[data-window-opaque="true"] .settings-window-shell {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .settings-window-bar {
   height: 44px;
   flex-shrink: 0;
@@ -1094,6 +1100,48 @@ input:focus-visible {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.settings-slider-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.settings-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 132px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--browse-surface-hover);
+  border: 1px solid var(--browse-border);
+  outline: none;
+  cursor: pointer;
+}
+
+.settings-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--browse-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 110ms ease-out;
+}
+
+.settings-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+.settings-slider-value {
+  min-width: 36px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--browse-text-secondary);
 }
 
 .settings-footer {
@@ -1404,7 +1452,7 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   border: none;
-  background: var(--browse-bg);
+  background: transparent;
 }
 
 /* ---------- Seek Marker Notches, Upscale Popover & Contextual Pills ---------- */

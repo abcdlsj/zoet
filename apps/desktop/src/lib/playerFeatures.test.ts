@@ -7,7 +7,13 @@ import {
 } from "./playerContextMenuModel";
 import { parsePlayerMenuAction } from "./playerMenu";
 import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./recentStore";
-import { DEFAULT_APP_SETTINGS, normalizeAppSettings } from "./settingsStore";
+import {
+  DEFAULT_APP_SETTINGS,
+  MAX_WINDOW_OPACITY,
+  MIN_WINDOW_OPACITY,
+  normalizeAppSettings,
+  normalizeWindowOpacity,
+} from "./settingsStore";
 import { resolveShortcut } from "./shortcuts";
 import {
   buildStatsRows,
@@ -103,6 +109,7 @@ describe("app settings normalization", () => {
     expect(
       normalizeAppSettings({
         theme: "dark",
+        windowOpacity: 100,
         hudAutoHideMs: 3000,
         seekStepSeconds: 10,
         defaultSpeed: 1.5,
@@ -112,6 +119,7 @@ describe("app settings normalization", () => {
       }),
     ).toEqual({
       theme: "dark",
+      windowOpacity: 100,
       hudAutoHideMs: 3000,
       seekStepSeconds: 10,
       defaultSpeed: 1.5,
@@ -122,6 +130,7 @@ describe("app settings normalization", () => {
     expect(
       normalizeAppSettings({
         theme: "neon",
+        windowOpacity: "opaque",
         hudAutoHideMs: 999,
         seekStepSeconds: 99,
         defaultSpeed: 5,
@@ -130,6 +139,14 @@ describe("app settings normalization", () => {
         autoFitWindow: 1,
       }),
     ).toEqual(DEFAULT_APP_SETTINGS);
+  });
+
+  it("clamps and rounds window opacity within the supported range", () => {
+    expect(normalizeWindowOpacity(100)).toBe(MAX_WINDOW_OPACITY);
+    expect(normalizeWindowOpacity(120)).toBe(MAX_WINDOW_OPACITY);
+    expect(normalizeWindowOpacity(10)).toBe(MIN_WINDOW_OPACITY);
+    expect(normalizeWindowOpacity(84.6)).toBe(85);
+    expect(normalizeWindowOpacity(Number.NaN)).toBe(DEFAULT_APP_SETTINGS.windowOpacity);
   });
 });
 

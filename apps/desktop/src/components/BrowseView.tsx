@@ -275,6 +275,7 @@ export function BrowseView(props: BrowseViewProps) {
                   src={plugin.entryUrl}
                   title={plugin.name}
                   sandbox="allow-scripts allow-forms"
+                  ref={(el) => props.onRegisterPluginIframe(plugin.id, el)}
                   onLoad={(e) => props.onRegisterPluginIframe(plugin.id, e.currentTarget)}
                 />
               </Show>

@@ -19,6 +19,27 @@ export interface PluginBridgeCallbacks {
   onPluginStop?: (pluginId: string) => Promise<void>;
 }
 
+function resolvePluginBackground(
+  root: HTMLElement,
+  style: CSSStyleDeclaration,
+): string {
+  const rgb = style.getPropertyValue("--browse-bg-rgb").trim();
+  const opacityRaw = style.getPropertyValue("--window-opacity").trim();
+  const opacity = opacityRaw ? Number(opacityRaw) : Number.NaN;
+  const isOpaque =
+    root.dataset.windowOpaque === "true" || (Number.isFinite(opacity) && opacity >= 1);
+
+  // When the window is translucent, let `.browse-root` own the single translucent backdrop
+  // so plugins never stack multiple semi-transparent fills on top of each other.
+  if (!isOpaque && Number.isFinite(opacity) && opacity < 1) {
+    return "transparent";
+  }
+  if (rgb) {
+    return `rgb(${rgb})`;
+  }
+  return style.getPropertyValue("--browse-bg").trim() || "#111114";
+}
+
 /**
  * Reads semantic Browse Mode CSS variables from the host document so sandboxed
  * plugins inherit Zoet's minimalist theme automatically (`docs/DESIGN.md` §6.3).
@@ -27,10 +48,11 @@ export function collectHostThemeVars(): Record<string, string> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return {};
   }
-  const style = getComputedStyle(document.documentElement);
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
   const pick = (name: string) => style.getPropertyValue(name).trim();
   return {
-    "--zoet-bg": pick("--browse-bg") || "#111114",
+    "--zoet-bg": resolvePluginBackground(root, style),
     "--zoet-surface": pick("--browse-surface") || "#18181c",
     "--zoet-surface-hover": pick("--browse-surface-hover") || "#212127",
     "--zoet-border": pick("--browse-border") || "rgba(255, 255, 255, 0.08)",

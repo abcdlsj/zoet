@@ -138,10 +138,13 @@ fn resolve_thumbnail_cache_dir(app: &tauri::App) -> PathBuf {
 }
 
 fn parse_plugin_uri(uri: &tauri::http::Uri) -> Option<(String, String)> {
-    // Handles both `plugin://<id>/<path>` (macOS/Linux) and `http://plugin.localhost/<id>/<path>`.
+    // Handles:
+    // - `plugin://<id>/<path>` (macOS/Linux native custom URI scheme)
+    // - `plugin://localhost/<id>/<path>` (Windows WebView2 after wry reverts `http(s)://plugin.localhost/...`)
+    // - `http(s)://plugin.localhost/<id>/<path>` (direct localhost workaround URI)
     let host = uri.host().unwrap_or_default();
     let path = uri.path();
-    if !host.is_empty() && host != "plugin.localhost" {
+    if !host.is_empty() && host != "plugin.localhost" && host != "localhost" {
         return Some((host.to_string(), path.to_string()));
     }
     let trimmed = path.trim_start_matches('/');
@@ -431,7 +434,9 @@ mod tests {
 
         for raw_uri in [
             "plugin://media.sample/dist/app.js",
+            "plugin://localhost/media.sample/dist/app.js",
             "http://plugin.localhost/media.sample/dist/app.js",
+            "https://plugin.localhost/media.sample/dist/app.js",
         ] {
             let uri: tauri::http::Uri = raw_uri.parse().unwrap();
             let resp = handle_plugin_protocol_request(Some(&catalog), Some(&storage), &uri);

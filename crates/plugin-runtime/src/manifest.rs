@@ -88,15 +88,36 @@ pub struct PluginDescriptor {
     pub enabled: bool,
 }
 
+/// Builds the webview-loadable entry URL for a plugin.
+///
+/// Windows WebView2 (and Android) cannot intercept arbitrary non-HTTP custom schemes directly;
+/// `wry` maps `plugin://` to `http://plugin.localhost/...` and rewrites incoming requests back
+/// to `plugin://localhost/...`. macOS and Linux load `plugin://<id>/<entry>` natively.
+pub fn format_plugin_entry_url(plugin_id: &str, entry: &str, use_localhost_origin: bool) -> String {
+    let entry = entry.trim_start_matches('/');
+    if use_localhost_origin {
+        format!("http://plugin.localhost/{plugin_id}/{entry}")
+    } else {
+        format!("plugin://{plugin_id}/{entry}")
+    }
+}
+
+pub fn plugin_entry_url(plugin_id: &str, entry: &str) -> String {
+    format_plugin_entry_url(
+        plugin_id,
+        entry,
+        cfg!(any(target_os = "windows", target_os = "android")),
+    )
+}
+
 impl InstalledPlugin {
     pub fn to_descriptor(&self, enabled: bool) -> PluginDescriptor {
-        let entry = self.manifest.entry.trim_start_matches('/');
         PluginDescriptor {
             id: self.manifest.id.clone(),
             name: self.manifest.name.clone(),
             version: self.manifest.version.clone(),
             description: self.manifest.description.clone(),
-            entry_url: format!("plugin://{}/{}", self.manifest.id, entry),
+            entry_url: plugin_entry_url(&self.manifest.id, &self.manifest.entry),
             sidebar_label: self
                 .manifest
                 .sidebar
@@ -195,7 +216,12 @@ pub fn is_url_permitted(permissions: &PluginPermissions, target: &Url) -> bool {
 }
 
 fn is_valid_plugin_id(id: &str) -> bool {
-    if id.len() < 2 || id.len() > 64 || id.contains("..") {
+    if id.len() < 2
+        || id.len() > 64
+        || id.contains("..")
+        || id == "localhost"
+        || id == "plugin.localhost"
+    {
         return false;
     }
     let bytes = id.as_bytes();
@@ -478,6 +504,22 @@ mod tests {
         let mut future_host = valid_manifest();
         future_host.min_host_version = "2.0.0".into();
         assert!(validate_manifest(&future_host, "0.1.0").is_err());
+
+        let mut reserved_id = valid_manifest();
+        reserved_id.id = "localhost".into();
+        assert!(validate_manifest(&reserved_id, "0.1.0").is_err());
+    }
+
+    #[test]
+    fn formats_plugin_entry_urls_for_native_and_windows_webview2() {
+        assert_eq!(
+            format_plugin_entry_url("media.emby", "/index.html", false),
+            "plugin://media.emby/index.html"
+        );
+        assert_eq!(
+            format_plugin_entry_url("media.emby", "index.html", true),
+            "http://plugin.localhost/media.emby/index.html"
+        );
     }
 
     #[test]

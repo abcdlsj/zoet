@@ -14,9 +14,14 @@ export const DEFAULT_UPSCALE_OPTIONS: readonly UpscalePreset[] = [
   "animeDenoise",
   "cinemaSharp",
 ];
+export const MIN_WINDOW_OPACITY = 50;
+export const MAX_WINDOW_OPACITY = 100;
+export const DEFAULT_WINDOW_OPACITY = 90;
 
 export interface AppSettings {
   theme: ThemePreference;
+  /** Browse / Settings / Plugin window background opacity percentage (`50`–`100`; `100` = solid). */
+  windowOpacity: number;
   hudAutoHideMs: HudAutoHideMs;
   seekStepSeconds: SeekStepSeconds;
   defaultSpeed: DefaultSpeedOption;
@@ -28,6 +33,7 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: "system",
+  windowOpacity: DEFAULT_WINDOW_OPACITY,
   hudAutoHideMs: 2000,
   seekStepSeconds: 5,
   defaultSpeed: 1,
@@ -54,6 +60,30 @@ function isUpscalePreset(v: unknown): v is UpscalePreset {
   return typeof v === "string" && (DEFAULT_UPSCALE_OPTIONS as readonly string[]).includes(v);
 }
 
+export function normalizeWindowOpacity(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    return DEFAULT_APP_SETTINGS.windowOpacity;
+  }
+  return Math.min(MAX_WINDOW_OPACITY, Math.max(MIN_WINDOW_OPACITY, Math.round(v)));
+}
+
+/** Applies the user's window opacity setting onto the document root CSS tokens. */
+export function applyWindowOpacity(
+  opacityPercent: number,
+  root: HTMLElement | undefined = typeof document !== "undefined"
+    ? document.documentElement
+    : undefined,
+): void {
+  if (!root) return;
+  const normalized = normalizeWindowOpacity(opacityPercent);
+  root.style.setProperty("--window-opacity", String(normalized / 100));
+  if (normalized >= MAX_WINDOW_OPACITY) {
+    root.dataset.windowOpaque = "true";
+  } else {
+    delete root.dataset.windowOpaque;
+  }
+}
+
 /** Validates and normalizes an untrusted partial settings object against defaults. */
 export function normalizeAppSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== "object") {
@@ -62,6 +92,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
   const obj = raw as Record<string, unknown>;
   return {
     theme: isThemePreference(obj.theme) ? obj.theme : DEFAULT_APP_SETTINGS.theme,
+    windowOpacity: normalizeWindowOpacity(obj.windowOpacity),
     hudAutoHideMs: isHudAutoHide(obj.hudAutoHideMs)
       ? obj.hudAutoHideMs
       : DEFAULT_APP_SETTINGS.hudAutoHideMs,

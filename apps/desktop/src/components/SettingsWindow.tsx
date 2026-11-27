@@ -1,12 +1,15 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import * as ipc from "../lib/ipc";
 import { clearRecentMedia } from "../lib/recentStore";
 import {
+  applyWindowOpacity,
   DEFAULT_APP_SETTINGS,
   DEFAULT_SPEED_OPTIONS,
   DEFAULT_UPSCALE_OPTIONS,
   HUD_AUTO_HIDE_OPTIONS,
   loadAppSettings,
+  MAX_WINDOW_OPACITY,
+  MIN_WINDOW_OPACITY,
   normalizeAppSettings,
   saveAppSettings,
   SEEK_STEP_OPTIONS,
@@ -48,11 +51,20 @@ export function SettingsWindow() {
   const [clearedNotice, setClearedNotice] = createSignal(false);
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
 
+  createEffect(() => {
+    applyWindowOpacity(settings().windowOpacity);
+  });
+
   function applyUpdate(patch: Partial<AppSettings>) {
-    const next = saveAppSettings({ ...settings(), ...patch });
+    const prev = settings();
+    const next = saveAppSettings({ ...prev, ...patch });
     setSettings(next);
-    void ipc.setWindowTheme(next.theme);
-    void ipc.setAutoFitWindow(next.autoFitWindow);
+    if (next.theme !== prev.theme) {
+      void ipc.setWindowTheme(next.theme);
+    }
+    if (next.autoFitWindow !== prev.autoFitWindow) {
+      void ipc.setAutoFitWindow(next.autoFitWindow);
+    }
     void ipc.broadcastSettings(next);
   }
 
@@ -162,6 +174,29 @@ export function SettingsWindow() {
                     </button>
                   )}
                 </For>
+              </div>
+            </div>
+
+            <div class="settings-item">
+              <div class="settings-item-copy">
+                <span class="settings-item-label">Window Opacity</span>
+                <span class="settings-item-desc">
+                  Adjust background translucency. Set to 100% for a solid window.
+                </span>
+              </div>
+              <div class="settings-slider-group">
+                <input
+                  type="range"
+                  class="settings-slider"
+                  min={MIN_WINDOW_OPACITY}
+                  max={MAX_WINDOW_OPACITY}
+                  step={1}
+                  value={settings().windowOpacity}
+                  aria-label="Window opacity"
+                  aria-valuetext={`${settings().windowOpacity}%`}
+                  onInput={(e) => applyUpdate({ windowOpacity: Number(e.currentTarget.value) })}
+                />
+                <span class="settings-slider-value tabular-nums">{settings().windowOpacity}%</span>
               </div>
             </div>
 

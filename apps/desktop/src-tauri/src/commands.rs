@@ -784,7 +784,7 @@ pub async fn open_settings_window(app: AppHandle) -> Result<(), String> {
         WebviewUrl::App("index.html?window=settings".into()),
     )
     .title("Settings")
-    .inner_size(580.0, 610.0)
+    .inner_size(580.0, 660.0)
     .min_inner_size(500.0, 480.0)
     .resizable(true)
     .center()

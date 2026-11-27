@@ -49,6 +49,7 @@ import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
 import { isLocalMediaPath, loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
 import {
+  applyWindowOpacity,
   loadAppSettings,
   normalizeAppSettings,
   SETTINGS_STORAGE_KEY,
@@ -374,6 +375,11 @@ export function App() {
   const isPlaybackPaused = createMemo(() => snapshot().paused || snapshot().eofReached);
   createEffect(() => {
     applyHudLockPatch({ paused: isPlaybackPaused() });
+  });
+
+  createEffect(() => {
+    applyWindowOpacity(appSettings().windowOpacity);
+    pluginBridge.pushTheme();
   });
 
   // Briefly announce super-resolution pipeline changes (preset, auto-bypass, overload) as OSD;
