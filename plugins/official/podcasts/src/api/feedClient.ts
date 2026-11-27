@@ -26,6 +26,18 @@ function headerIgnoreCase(headers: Record<string, string>, name: string): string
   return undefined;
 }
 
+const HOST_ERROR_PREFIX = /^plugin network proxy error:\s*/i;
+
+/** Strips host-internal prefixes so network errors read well in the UI. */
+export function describeFetchError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const clean = raw.replace(HOST_ERROR_PREFIX, "").trim();
+  if (/Zoet host RPC timed out/i.test(clean)) {
+    return "The feed took too long to download";
+  }
+  return clean || "Network request failed";
+}
+
 export class PodcastFeedClient {
   private readonly host: HostBridge;
 
@@ -57,11 +69,16 @@ export class PodcastFeedClient {
       headers["If-Modified-Since"] = cache.lastModified;
     }
 
-    const resp = await this.host.http.fetch({
-      url: feedUrl,
-      method: "GET",
-      headers,
-    });
+    let resp;
+    try {
+      resp = await this.host.http.fetch({
+        url: feedUrl,
+        method: "GET",
+        headers,
+      });
+    } catch (err) {
+      throw new Error(describeFetchError(err));
+    }
 
     const etag = headerIgnoreCase(resp.headers, "etag") ?? cache?.etag;
     const lastModified = headerIgnoreCase(resp.headers, "last-modified") ?? cache?.lastModified;

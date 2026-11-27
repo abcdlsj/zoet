@@ -1425,6 +1425,39 @@ body,
   animation: pod-spin 700ms linear infinite;
 }
 
+.btn-spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: pod-spin 700ms linear infinite;
+}
+
+.discover-result-status,
+.discover-result-error {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.discover-result-status {
+  color: var(--zoet-text-secondary);
+}
+
+.discover-result-error {
+  color: var(--pod-danger);
+}
+
+.discover-result-card.has-error {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
 .is-spinning {
   animation: pod-spin 800ms linear infinite;
 }

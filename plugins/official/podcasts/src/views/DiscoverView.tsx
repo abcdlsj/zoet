@@ -23,6 +23,7 @@ export function DiscoverView(props: DiscoverViewProps) {
   const [searching, setSearching] = createSignal(false);
   const [searchError, setSearchError] = createSignal("");
   const [busyFeeds, setBusyFeeds] = createSignal<Set<string>>(new Set());
+  const [feedErrors, setFeedErrors] = createSignal<Record<string, string>>({});
 
   let searchSeq = 0;
   let searchInputEl: HTMLInputElement | undefined;
@@ -78,10 +79,22 @@ export function DiscoverView(props: DiscoverViewProps) {
     }
   };
 
+  const setFeedError = (feedUrl: string, message: string) => {
+    setFeedErrors((prev) => {
+      const next = { ...prev };
+      if (message) next[feedUrl] = message;
+      else delete next[feedUrl];
+      return next;
+    });
+  };
+
   const handleSubscribeResult = async (item: ItunesSearchResult) => {
     setBusyFeeds((prev) => new Set([...prev, item.feedUrl]));
+    setFeedError(item.feedUrl, "");
     try {
       await props.onSubscribeUrl(item.feedUrl);
+    } catch (err) {
+      setFeedError(item.feedUrl, err instanceof Error ? err.message : String(err));
     } finally {
       setBusyFeeds((prev) => {
         const next = new Set(prev);
@@ -109,8 +122,15 @@ export function DiscoverView(props: DiscoverViewProps) {
             onInput={(e) => setRssUrl(e.currentTarget.value)}
             required
           />
-          <button type="submit" class="btn btn-primary" disabled={rssBusy()}>
-            <PlusIcon size={14} />
+          <button
+            type="submit"
+            class="btn btn-primary"
+            disabled={rssBusy()}
+            aria-busy={rssBusy()}
+          >
+            <Show when={rssBusy()} fallback={<PlusIcon size={14} />}>
+              <span class="btn-spinner" aria-hidden="true" />
+            </Show>
             <span>{rssBusy() ? "Subscribing…" : "Subscribe"}</span>
           </button>
         </form>
@@ -185,8 +205,12 @@ export function DiscoverView(props: DiscoverViewProps) {
                 {(item) => {
                   const isSub = () => props.subscribedUrls.has(item.feedUrl);
                   const isBusy = () => busyFeeds().has(item.feedUrl);
+                  const error = () => feedErrors()[item.feedUrl] ?? "";
                   return (
-                    <div class="discover-result-card">
+                    <div
+                      class="discover-result-card"
+                      classList={{ "is-busy": isBusy(), "has-error": Boolean(error()) }}
+                    >
                       <div class="discover-result-art">
                         <Artwork src={item.artworkUrl} alt={item.title} />
                       </div>
@@ -200,6 +224,16 @@ export function DiscoverView(props: DiscoverViewProps) {
                             <span>{item.episodeCount} episodes</span>
                           </Show>
                         </div>
+                        <Show when={isBusy()}>
+                          <div class="discover-result-status" role="status">
+                            Downloading feed…
+                          </div>
+                        </Show>
+                        <Show when={!isBusy() && error()}>
+                          <div class="discover-result-error" role="alert" title={error()}>
+                            {error()}
+                          </div>
+                        </Show>
                       </div>
                       <Show
                         when={!isSub()}
@@ -218,10 +252,13 @@ export function DiscoverView(props: DiscoverViewProps) {
                           type="button"
                           class="btn btn-primary btn-sm"
                           disabled={isBusy()}
+                          aria-busy={isBusy()}
                           onClick={() => void handleSubscribeResult(item)}
                         >
-                          <PlusIcon size={13} />
-                          <span>{isBusy() ? "Adding…" : "Subscribe"}</span>
+                          <Show when={isBusy()} fallback={<PlusIcon size={13} />}>
+                            <span class="btn-spinner" aria-hidden="true" />
+                          </Show>
+                          <span>{isBusy() ? "Adding…" : error() ? "Retry" : "Subscribe"}</span>
                         </button>
                       </Show>
                     </div>
