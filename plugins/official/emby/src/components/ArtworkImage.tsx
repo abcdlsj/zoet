@@ -1,7 +1,11 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { ImageRef } from "../api/types.ts";
 import { blurHashToDataUrl } from "../lib/blurhash.ts";
-import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import {
+  markOriginNeedsProxy,
+  originNeedsProxy,
+  type ProxiedImageCache,
+} from "../lib/imageLoader.ts";
 import { FilmIcon } from "./Icons.tsx";
 
 interface ArtworkImageProps {
@@ -30,6 +34,9 @@ export function ArtworkImage(props: ArtworkImageProps) {
   const [loaded, setLoaded] = createSignal(Boolean(props.image?.url && loadedImageUrls.has(props.image.url)));
   const [failed, setFailed] = createSignal(false);
   const [resolvedSrc, setResolvedSrc] = createSignal<string | undefined>(undefined);
+  const [nearViewport, setNearViewport] = createSignal(Boolean(props.eager));
+  let frameEl: HTMLDivElement | undefined;
+  let cancelProxy: (() => void) | undefined;
 
   const blurUrl = createMemo(() => {
     const hash = props.image?.blurHash;
@@ -38,8 +45,57 @@ export function ArtworkImage(props: ArtworkImageProps) {
     return blurHashToDataUrl(hash, isPortrait ? 16 : 24, isPortrait ? 24 : 16);
   });
 
+  // Proxied downloads bypass the browser's native `loading="lazy"`, so start them
+  // only once the card is close to the viewport.
+  onMount(() => {
+    if (nearViewport() || !frameEl || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "600px" },
+    );
+    observer.observe(frameEl);
+    onCleanup(() => observer.disconnect());
+  });
+
+  const canProxy = () => Boolean(props.useProxy && props.proxyCache);
+
+  const loadViaProxy = (url: string) => {
+    const cache = props.proxyCache;
+    if (!cache) {
+      setFailed(true);
+      return;
+    }
+    const cached = cache.peek(url);
+    if (cached) {
+      setResolvedSrc(cached);
+      return;
+    }
+    if (!nearViewport()) return; // Re-run by the effect once visible.
+    let cancelled = false;
+    cancelProxy?.();
+    cancelProxy = () => {
+      cancelled = true;
+    };
+    void cache.resolve(url, props.proxyHeaders).then((blobUrl) => {
+      if (cancelled) return;
+      if (blobUrl) setResolvedSrc(blobUrl);
+      else setFailed(true);
+    });
+  };
+
   createEffect(() => {
     const url = props.image?.url;
+    nearViewport();
+    cancelProxy?.();
+    cancelProxy = undefined;
     setFailed(false);
 
     if (!url) {
@@ -49,39 +105,29 @@ export function ArtworkImage(props: ArtworkImageProps) {
       return;
     }
 
-    if (props.useProxy && props.proxyCache) {
+    // Load directly by default: it is faster than the IPC proxy and the web view
+    // caches the image on disk. Only origins that already failed go via the proxy.
+    if (canProxy() && originNeedsProxy(url)) {
       setLoaded(false);
       setResolvedSrc(undefined);
-      let cancelled = false;
-      void props.proxyCache.resolve(url, props.proxyHeaders).then((blobUrl) => {
-        if (cancelled) return;
-        if (blobUrl) {
-          setResolvedSrc(blobUrl);
-        } else {
-          setFailed(true);
-        }
-      });
-      return () => {
-        cancelled = true;
-      };
+      loadViaProxy(url);
+      return;
     }
 
     setLoaded(loadedImageUrls.has(url));
     setResolvedSrc(url);
   });
 
+  onCleanup(() => cancelProxy?.());
+
   const handleError = () => {
-    // If direct HTTPS image load failed and proxy cache is available, try proxied load once.
     const url = props.image?.url;
-    if (!props.useProxy && props.proxyCache && url && url.startsWith("https://") && resolvedSrc() === url) {
-      void props.proxyCache.resolve(url, props.proxyHeaders).then((blobUrl) => {
-        if (blobUrl) {
-          setResolvedSrc(blobUrl);
-          setFailed(false);
-        } else {
-          setFailed(true);
-        }
-      });
+    // A direct load failed: when the user trusts this server's certificate, retry
+    // through the host proxy and route later images from this origin there too.
+    if (canProxy() && url && url.startsWith("https://") && resolvedSrc() === url) {
+      markOriginNeedsProxy(url);
+      setResolvedSrc(undefined);
+      loadViaProxy(url);
       return;
     }
     setFailed(true);
@@ -89,6 +135,7 @@ export function ArtworkImage(props: ArtworkImageProps) {
 
   return (
     <div
+      ref={frameEl}
       class={`artwork-frame ${props.class ?? ""}`}
       classList={{
         "is-loading": !loaded() && !failed() && !blurUrl(),
@@ -107,6 +154,7 @@ export function ArtworkImage(props: ArtworkImageProps) {
             src={src()}
             alt={props.alt}
             loading={props.eager ? "eager" : "lazy"}
+            fetchpriority={props.eager ? "high" : "auto"}
             decoding="async"
             ref={(el) => {
               if (el.complete && el.naturalWidth > 0) {

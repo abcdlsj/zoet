@@ -314,7 +314,7 @@ export function DetailView(props: DetailViewProps) {
 
                 <div class="detail-hero-content">
                   <Show
-                    when={detail().logo && !logoFailed() && !props.useProxy}
+                    when={detail().logo && !logoFailed()}
                     fallback={<h1 class="detail-title">{detail().name}</h1>}
                   >
                     <img
