@@ -6,10 +6,12 @@ import {
   MiniPlayerIcon,
   MinimizeIcon,
   PinIcon,
+  RestoreIcon,
 } from "./Icons";
 
 interface TopBarProps {
   os: string;
+  maximized: boolean;
   title: string;
   visible: boolean;
   pinned: boolean;
@@ -38,8 +40,12 @@ export function TopBar(props: TopBarProps) {
       onMouseEnter={() => props.onHoverChange(true)}
       onMouseLeave={() => props.onHoverChange(false)}
       onMouseDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) return;
+        if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
         props.onStartDrag();
+      }}
+      onDblClick={(e) => {
+        if (isMac() || (e.target as HTMLElement).closest("button")) return;
+        props.onToggleMaximize();
       }}
     >
       <div class="top-bar-left">
@@ -65,7 +71,7 @@ export function TopBar(props: TopBarProps) {
           type="button"
           class="icon-btn"
           classList={{ "is-active": props.pinned }}
-          title="Always on Top (Cmd/Ctrl+Shift+P)"
+          title={isMac() ? "Always on Top (⌘⇧P)" : "Always on Top (Ctrl+Shift+P)"}
           aria-label="Toggle always on top"
           onClick={props.onTogglePin}
         >
@@ -85,7 +91,8 @@ export function TopBar(props: TopBarProps) {
           <div class="win-controls">
             <button
               type="button"
-              class="icon-btn"
+              class="icon-btn win-ctrl-btn"
+              title="Minimize"
               aria-label="Minimize"
               onClick={props.onMinimize}
             >
@@ -93,15 +100,19 @@ export function TopBar(props: TopBarProps) {
             </button>
             <button
               type="button"
-              class="icon-btn"
-              aria-label="Maximize"
+              class="icon-btn win-ctrl-btn"
+              title={props.maximized ? "Restore" : "Maximize"}
+              aria-label={props.maximized ? "Restore" : "Maximize"}
               onClick={props.onToggleMaximize}
             >
-              <MaximizeIcon size={13} />
+              <Show when={props.maximized} fallback={<MaximizeIcon size={13} />}>
+                <RestoreIcon size={13} />
+              </Show>
             </button>
             <button
               type="button"
-              class="icon-btn win-close-btn"
+              class="icon-btn win-ctrl-btn win-close-btn"
+              title="Close"
               aria-label="Close"
               onClick={props.onClose}
             >

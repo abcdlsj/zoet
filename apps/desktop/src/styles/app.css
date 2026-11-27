@@ -310,8 +310,30 @@ input:focus-visible {
   border-left: 1px solid var(--glass-border);
 }
 
-.win-close-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
+.win-controls.is-browse {
+  border-left-color: var(--browse-border);
+}
+
+.win-controls.is-browse .win-ctrl-btn {
+  color: var(--browse-text-secondary);
+}
+
+.win-controls.is-browse .win-ctrl-btn:hover {
+  background: var(--browse-surface-hover);
+  color: var(--browse-text);
+}
+
+.win-ctrl-btn {
+  width: 34px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.win-close-btn:hover,
+.win-controls.is-browse .win-close-btn:hover,
+.browse-settings-btn.win-close-btn:hover {
+  background: #e81123;
+  color: #ffffff;
 }
 
 /* ---------- Top-Left Transient OSD Pill ---------- */

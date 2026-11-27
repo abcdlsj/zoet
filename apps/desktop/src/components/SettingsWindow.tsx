@@ -128,7 +128,8 @@ export function SettingsWindow() {
         <Show when={!isMac()}>
           <button
             type="button"
-            class="icon-btn browse-settings-btn"
+            class="icon-btn browse-settings-btn win-ctrl-btn win-close-btn"
+            title="Close"
             aria-label="Close settings"
             onClick={() => void ipc.closeWindow()}
           >

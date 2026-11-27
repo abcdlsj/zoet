@@ -100,6 +100,8 @@ export function resolveShortcut(
       return { type: "skipIntro" };
     case "Escape":
       return { type: "escape" };
+    case "F11":
+      return { type: "toggleFullscreen" };
     case "#":
       return { type: "cycleAudioTrack", forward: true };
     default:

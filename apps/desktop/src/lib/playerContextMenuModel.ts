@@ -66,7 +66,10 @@ function isLocalPath(path: string | null): boolean {
 export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMenuNode[] {
   const { snapshot: snap, upscale } = input;
   const hasMedia = Boolean(snap.path);
-  const mod = input.os === "macos" ? "⌘" : "Ctrl+";
+  const isMac = input.os === "macos";
+  const mod = isMac ? "⌘" : "Ctrl+";
+  const shift = isMac ? "⇧" : "Shift+";
+  const backspace = isMac ? "⌫" : "Backspace";
   const step = input.seekStepSeconds;
 
   const audioTracks = snap.tracks.filter((t) => t.trackType === "audio");
@@ -112,14 +115,14 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
           kind: "action",
           id: "seek:+1",
           label: "Forward 1s",
-          shortcut: "⇧→",
+          shortcut: `${shift}→`,
           action: { type: "seek", delta: 1 },
         },
         {
           kind: "action",
           id: "seek:-1",
           label: "Back 1s",
-          shortcut: "⇧←",
+          shortcut: `${shift}←`,
           action: { type: "seek", delta: -1 },
         },
         { kind: "separator", id: "sep-seek" },
@@ -171,7 +174,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
           kind: "action",
           id: "resetSpeed",
           label: "Reset Speed",
-          shortcut: "⌫",
+          shortcut: backspace,
           action: { type: "resetSpeed" },
         },
       ],
@@ -419,7 +422,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
           kind: "action",
           id: "pin",
           label: "Float on Top",
-          shortcut: `${mod}⇧P`,
+          shortcut: `${mod}${shift}P`,
           checked: input.pinned,
           action: { type: "pin" },
         },

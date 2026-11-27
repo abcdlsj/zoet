@@ -17,7 +17,12 @@ import {
   sparklineGeometry,
   statsToText,
 } from "./statsFormat";
-import { INITIAL_UPSCALE_STATUS, type PlaybackStats, type UpscaleStatus } from "./types";
+import {
+  INITIAL_SNAPSHOT,
+  INITIAL_UPSCALE_STATUS,
+  type PlaybackStats,
+  type UpscaleStatus,
+} from "./types";
 import { upscaleBadge } from "./upscaleBadge";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({
@@ -400,5 +405,42 @@ describe("stats formatting", () => {
     expect(bars[1].hot).toBe(true);
     expect(bars[1].height).toBeGreaterThan(bars[0].height);
     expect(bars[1].x).toBeCloseTo(63);
+  });
+});
+
+describe("Windows platform ergonomics", () => {
+  it("binds F11 to fullscreen toggle in Play Mode", () => {
+    expect(resolveShortcut(key("F11"), true)).toEqual({ type: "toggleFullscreen" });
+    expect(resolveShortcut(key("F11"), false)).toBeNull();
+  });
+
+  it("formats context menu shortcuts using Windows Shift+/Ctrl+/Backspace conventions", () => {
+    const nodes = buildPlayerContextMenu({
+      snapshot: {
+        ...INITIAL_SNAPSHOT,
+        state: "playing",
+        path: "C:\\Videos\\demo.mkv",
+        title: "demo",
+        position: 10,
+        duration: 120,
+      },
+      upscale: INITIAL_UPSCALE_STATUS,
+      fullscreen: false,
+      pinned: false,
+      statsVisible: false,
+      aspectOverride: null,
+      seekStepSeconds: 5,
+      os: "windows",
+    });
+
+    const flat = nodes.flatMap((n) => (n.kind === "submenu" ? n.children : [n]));
+    const byId = Object.fromEntries(
+      flat.filter((n) => n.kind === "action").map((n) => [n.id, n.shortcut]),
+    );
+    expect(byId["seek:+1"]).toBe("Shift+→");
+    expect(byId["seek:-1"]).toBe("Shift+←");
+    expect(byId.resetSpeed).toBe("Backspace");
+    expect(byId["scale:1"]).toBe("Ctrl+2");
+    expect(byId.pin).toBe("Ctrl+Shift+P");
   });
 });

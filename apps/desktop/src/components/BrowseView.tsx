@@ -11,9 +11,12 @@ import {
   CloseIcon,
   ExpandIcon,
   FolderOpenIcon,
+  MaximizeIcon,
+  MinimizeIcon,
   PauseIcon,
   PlayIcon,
   PluginsIcon,
+  RestoreIcon,
   SettingsIcon,
 } from "./Icons";
 import { PluginsView } from "./PluginsView";
@@ -30,6 +33,7 @@ export interface ThumbnailEntry {
 
 interface BrowseViewProps {
   os: string;
+  maximized: boolean;
   hidden: boolean;
   plugins: PluginDescriptor[];
   activeTab: string; // HOME_TAB, PLUGINS_TAB, or an opened plugin's id
@@ -52,6 +56,9 @@ interface BrowseViewProps {
   onToggleMiniPause: () => void;
   onCloseMini: () => void;
   onStartDrag: () => void;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
+  onClose: () => void;
 }
 
 /**
@@ -83,10 +90,16 @@ export function BrowseView(props: BrowseViewProps) {
         class="browse-drag-strip"
         classList={{ "is-macos": props.os === "macos" }}
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).closest("button")) {
+          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) {
             return;
           }
           props.onStartDrag();
+        }}
+        onDblClick={(e) => {
+          if (props.os === "macos" || (e.target as HTMLElement).closest("button")) {
+            return;
+          }
+          props.onToggleMaximize();
         }}
       >
         <Show
@@ -125,6 +138,39 @@ export function BrowseView(props: BrowseViewProps) {
           >
             <SettingsIcon size={16} />
           </button>
+          <Show when={props.os !== "macos"}>
+            <div class="win-controls is-browse">
+              <button
+                type="button"
+                class="icon-btn win-ctrl-btn"
+                title="Minimize"
+                aria-label="Minimize"
+                onClick={props.onMinimize}
+              >
+                <MinimizeIcon size={14} />
+              </button>
+              <button
+                type="button"
+                class="icon-btn win-ctrl-btn"
+                title={props.maximized ? "Restore" : "Maximize"}
+                aria-label={props.maximized ? "Restore" : "Maximize"}
+                onClick={props.onToggleMaximize}
+              >
+                <Show when={props.maximized} fallback={<MaximizeIcon size={13} />}>
+                  <RestoreIcon size={13} />
+                </Show>
+              </button>
+              <button
+                type="button"
+                class="icon-btn win-ctrl-btn win-close-btn"
+                title="Close"
+                aria-label="Close"
+                onClick={props.onClose}
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+          </Show>
         </div>
       </div>
 

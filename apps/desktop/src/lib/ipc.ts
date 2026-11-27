@@ -478,9 +478,16 @@ export async function minimizeWindow(): Promise<void> {
   await getCurrentWebviewWindow().minimize();
 }
 
-export async function toggleMaximizeWindow(): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await getCurrentWebviewWindow().toggleMaximize();
+export async function isWindowMaximized(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return getCurrentWebviewWindow().isMaximized();
+}
+
+export async function toggleMaximizeWindow(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const win = getCurrentWebviewWindow();
+  await win.toggleMaximize();
+  return win.isMaximized();
 }
 
 export async function closeWindow(): Promise<void> {

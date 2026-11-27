@@ -105,6 +105,7 @@ export function App() {
   const [activeSession, setActiveSession] = createSignal<ActivePluginSession | null>(null);
   const [dragOver, setDragOver] = createSignal(false);
   const [fullscreen, setFullscreen] = createSignal(false);
+  const [maximized, setMaximized] = createSignal(false);
   const [pinned, setPinned] = createSignal(false);
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
   const [contextMenu, setContextMenu] = createSignal<{ x: number; y: number } | null>(null);
@@ -1179,13 +1180,22 @@ export function App() {
     }
   }
 
+  async function handleToggleMaximize() {
+    const next = await ipc.toggleMaximizeWindow();
+    setMaximized(next);
+  }
+
   function handleKeyUp(e: KeyboardEvent) {
     longPressCtrl.handleKeyUp(e.key, mode() === "play");
   }
 
   onMount(() => {
-    const onResize = () =>
+    const onResize = () => {
       setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+      if (os() !== "macos") {
+        void ipc.isWindowMaximized().then((m) => setMaximized(m));
+      }
+    };
     const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     const onThemeChange = () => pluginBridge.pushTheme();
 
@@ -1300,6 +1310,9 @@ export function App() {
       if (disposed) return;
 
       setOs(info.os);
+      if (info.os !== "macos") {
+        void ipc.isWindowMaximized().then((m) => setMaximized(m));
+      }
       setGlassMaterial(info.glassMaterial);
       document.documentElement.dataset.glass = info.glassMaterial;
       pluginBridge.pushTheme();
@@ -1362,6 +1375,7 @@ export function App() {
       {/* Keep BrowseView & mounted plugin iframes alive (hidden during Play Mode) per DESIGN.md §6.3 */}
       <BrowseView
         os={os()}
+        maximized={maximized()}
         hidden={mode() === "play"}
         plugins={plugins()}
         activeTab={activeTab()}
@@ -1384,6 +1398,9 @@ export function App() {
         onToggleMiniPause={() => void ipc.togglePause()}
         onCloseMini={stopAndReturnToBrowse}
         onStartDrag={() => void ipc.startWindowDragging()}
+        onMinimize={() => void ipc.minimizeWindow()}
+        onToggleMaximize={() => void handleToggleMaximize()}
+        onClose={() => void ipc.closeWindow()}
       />
 
       <Show when={mode() === "play"}>
@@ -1419,6 +1436,7 @@ export function App() {
           />
           <TopBar
             os={os()}
+            maximized={maximized()}
             title={displayTitle()}
             visible={hudVisible()}
             pinned={pinned()}
@@ -1427,7 +1445,7 @@ export function App() {
             onEnterMiniPlayer={() => void enterMiniPlayer()}
             onStartDrag={() => void ipc.startWindowDragging()}
             onMinimize={() => void ipc.minimizeWindow()}
-            onToggleMaximize={() => void ipc.toggleMaximizeWindow()}
+            onToggleMaximize={() => void handleToggleMaximize()}
             onClose={() => void ipc.closeWindow()}
             onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
           />

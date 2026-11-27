@@ -2,8 +2,8 @@
 
 :root {
   /* Typography */
-  --font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", -apple-system,
-    BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", "Segoe UI", -apple-system,
+    BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
 
   /* Dark Vibrancy Glass (mandatory for Play Mode HUD) */
   --glass-bg: rgba(20, 20, 22, 0.72);

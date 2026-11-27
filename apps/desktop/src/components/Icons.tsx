@@ -162,6 +162,15 @@ export function MaximizeIcon(props: IconProps): JSX.Element {
   );
 }
 
+export function RestoreIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="5" y="8" width="11" height="11" rx="1.4" />
+      <path d="M8.5 8V6.5A1.5 1.5 0 0 1 10 5h7.5A1.5 1.5 0 0 1 19 6.5V14a1.5 1.5 0 0 1-1.5 1.5H16" />
+    </svg>
+  );
+}
+
 export function ExpandIcon(props: IconProps): JSX.Element {
   return (
     <svg {...baseProps(props.size)} class={props.class}>
