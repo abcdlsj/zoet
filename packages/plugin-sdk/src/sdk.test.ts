@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   createZoetHost,
+  handleContextMenu,
   HTTP_FETCH_RPC_TIMEOUT_MS,
   ZOET_RPC_NAMESPACE,
   type HostRpcEventMessage,
@@ -209,5 +210,29 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     }
     await Promise.all([p1, p2, p3, p4, p5]);
     host.dispose();
+  });
+});
+
+describe("handleContextMenu", () => {
+  const fakeElement = (matches: string[], isContentEditable = false) => ({
+    isContentEditable,
+    closest: (selector: string) =>
+      matches.some((m) => selector.includes(m)) ? {} : null,
+  });
+  const run = (target: unknown) => {
+    let prevented = false;
+    handleContextMenu({ target, preventDefault: () => (prevented = true) });
+    return prevented;
+  };
+
+  it("hides the web view menu on ordinary elements", () => {
+    assert.equal(run(fakeElement([])), true);
+    assert.equal(run(null), true);
+  });
+
+  it("keeps the system menu in text fields and opted-out elements", () => {
+    assert.equal(run(fakeElement(["textarea"])), false);
+    assert.equal(run(fakeElement([], true)), false);
+    assert.equal(run(fakeElement(["[data-native-contextmenu]"])), false);
   });
 });

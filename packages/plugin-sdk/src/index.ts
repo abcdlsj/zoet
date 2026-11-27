@@ -205,6 +205,51 @@ export function applyHostThemeVars(vars: Record<string, string>): void {
   }
 }
 
+/** Minimal shape of a `contextmenu` event, so the helper is testable without a DOM. */
+export interface ContextMenuEventLike {
+  target: unknown;
+  preventDefault(): void;
+}
+
+function isEditableTarget(target: unknown): boolean {
+  const el = target as {
+    closest?: (selector: string) => unknown;
+    isContentEditable?: boolean;
+  } | null;
+  if (!el || typeof el.closest !== "function") return false;
+  if (el.isContentEditable) return true;
+  return Boolean(
+    el.closest(
+      'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="password"], input[type="number"], input[type="tel"]',
+    ),
+  );
+}
+
+/**
+ * Hides the web view's built-in context menu (Reload, Inspect Element, ...) so
+ * the app does not feel like a web page. Text fields keep the system menu for
+ * cut / copy / paste. Elements can opt out with `data-native-contextmenu`.
+ */
+export function handleContextMenu(event: ContextMenuEventLike): void {
+  if (isEditableTarget(event.target)) return;
+  const el = event.target as { closest?: (selector: string) => unknown } | null;
+  if (el && typeof el.closest === "function" && el.closest("[data-native-contextmenu]")) return;
+  event.preventDefault();
+}
+
+/** Installs {@link handleContextMenu} on a window; returns an uninstall function. */
+export function suppressWebContextMenu(
+  target: Pick<Window, "addEventListener" | "removeEventListener"> | undefined = typeof window !==
+  "undefined"
+    ? window
+    : undefined,
+): () => void {
+  if (!target) return () => {};
+  const listener = (e: Event) => handleContextMenu(e);
+  target.addEventListener("contextmenu", listener);
+  return () => target.removeEventListener("contextmenu", listener);
+}
+
 /** RPC timeout for `http.fetch`; slightly above the host's 180 s per-request cap. */
 export const HTTP_FETCH_RPC_TIMEOUT_MS = 190_000;
 
@@ -268,6 +313,10 @@ export function createZoetHost(options?: {
   };
 
   selfWin?.addEventListener("message", handleMessage);
+  // Plugin pages run in their own iframe, which the host's listener cannot reach.
+  if (!options?.selfWindow) {
+    suppressWebContextMenu();
+  }
 
   function call<T>(
     method: HostRpcRequestMessage["method"],
