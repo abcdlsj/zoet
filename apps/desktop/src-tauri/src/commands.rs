@@ -5,11 +5,12 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::ipc::Channel;
-use tauri::{Emitter, State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow};
 use url::Url;
 use zoet_player_core::{
-    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlayerController, ThumbnailCache,
-    UpscaleManager, UpscalePreset, UpscaleStatus, VideoDimensions, ViewportRect, WindowMode,
+    libmpv_api_version, HudEvent, LoadOptions, PlaybackSnapshot, PlaybackStats, PlayerController,
+    ThumbnailCache, UpscaleManager, UpscalePreset, UpscaleStatus, VideoDimensions, ViewportRect,
+    WindowMode,
 };
 use zoet_plugin_runtime::{
     is_url_permitted, self_signed_allowed, HttpProxyRequest, HttpProxyResponse, PluginCatalog,
@@ -17,6 +18,7 @@ use zoet_plugin_runtime::{
 };
 
 use crate::compositor::{GlassMaterial, HudGlassSurface, NativeCompositor};
+use crate::player_menu::{self, PlayerMenuContext, PlayerMenuUiState};
 use crate::window_geometry;
 
 /// Minimal host-window operations needed by IPC command handlers.
@@ -293,6 +295,40 @@ impl CommandCore {
             .unwrap_or_default()
     }
 
+    pub fn player_menu_context(&self, ui: PlayerMenuUiState) -> PlayerMenuContext {
+        PlayerMenuContext {
+            snapshot: self.engine.snapshot(),
+            upscale: self.get_upscale_status(),
+            ui,
+            aspect_override: self
+                .engine
+                .get_property_string("video-aspect-override")
+                .and_then(|v| v.trim().parse::<f64>().ok()),
+        }
+    }
+
+    /// `aspect` is `None`/`"auto"` or a ratio such as `"16:9"` / `"2.35:1"` / `"1.85"`.
+    pub fn set_aspect_override(&self, aspect: Option<&str>) -> Result<(), String> {
+        let value = match aspect.map(str::trim) {
+            None | Some("") | Some("auto") => None,
+            Some(v) if is_valid_aspect(v) => Some(v),
+            Some(v) => return Err(format!("invalid aspect ratio '{v}'")),
+        };
+        self.engine
+            .set_aspect_override(value)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Loads a local subtitle file and selects it.
+    pub fn add_subtitle_file(&self, path: &str) -> Result<(), String> {
+        if !std::path::Path::new(path).is_file() {
+            return Err(format!("subtitle file not found: {path}"));
+        }
+        self.engine
+            .add_external_sub(path, None, None, true)
+            .map_err(|e| e.to_string())
+    }
+
     fn apply_upscale_chain(&self, shaders: &[String], deband: bool) -> Result<(), String> {
         self.engine
             .set_glsl_shaders(shaders)
@@ -366,6 +402,87 @@ impl CommandCore {
         }
         vec![event]
     }
+}
+
+/// Stats overlay payload: engine diagnostics plus the upscale pipeline state.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackStatsReport {
+    pub stats: PlaybackStats,
+    pub upscale: UpscaleStatus,
+}
+
+/// Blocking stats read (≈20 one-shot property gets); call from a worker thread.
+pub fn playback_stats_report(
+    engine: &dyn PlayerController,
+    upscale: UpscaleStatus,
+) -> PlaybackStatsReport {
+    PlaybackStatsReport {
+        stats: engine.playback_stats(),
+        upscale,
+    }
+}
+
+fn is_valid_aspect(value: &str) -> bool {
+    let parts: Vec<&str> = value.split(':').collect();
+    let positive = |p: &str| p.parse::<f64>().is_ok_and(|v| v.is_finite() && v > 0.0);
+    match parts.as_slice() {
+        [single] => positive(single),
+        [w, h] => positive(w) && positive(h),
+        _ => false,
+    }
+}
+
+/// Saves the current frame (with subtitles) as PNG into `dir` and returns the file path.
+/// Blocks on libmpv while the image is encoded; call from a worker thread.
+pub fn save_screenshot(
+    engine: &dyn PlayerController,
+    dir: &std::path::Path,
+) -> Result<String, String> {
+    let snap = engine.snapshot();
+    if snap.path.is_none() {
+        return Err("nothing is playing".to_string());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let target = screenshot_path(dir, &snap.title, snap.position);
+    let target_str = target.to_string_lossy().into_owned();
+    engine
+        .screenshot_to_file(&target_str)
+        .map_err(|e| e.to_string())?;
+    Ok(target_str)
+}
+
+/// `<dir>/<title> <hh-mm-ss>.png`, adding ` (n)` when the name is taken.
+fn screenshot_path(dir: &std::path::Path, title: &str, position: f64) -> std::path::PathBuf {
+    let cleaned: String = title
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let mut stem = cleaned.trim().trim_start_matches('.').to_string();
+    if stem.is_empty() {
+        stem = "Zoet".to_string();
+    }
+    if stem.chars().count() > 80 {
+        stem = stem.chars().take(80).collect();
+    }
+    let secs = position.max(0.0).floor() as u64;
+    let stamp = format!(
+        "{:02}-{:02}-{:02}",
+        secs / 3600,
+        (secs / 60) % 60,
+        secs % 60
+    );
+    let mut candidate = dir.join(format!("{stem} {stamp}.png"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = dir.join(format!("{stem} {stamp} ({n}).png"));
+        n += 1;
+    }
+    candidate
 }
 
 pub struct AppState {
@@ -697,6 +814,96 @@ pub async fn dismiss_upscale_overload(state: State<'_, AppState>) -> Result<Upsc
     Ok(state.core.dismiss_upscale_overload())
 }
 
+// ---------- Player Context Menu, Stats & Tools ----------
+
+/// Pops up the native Play Mode context menu at the cursor. Blocks (off the UI thread) until
+/// the menu closes; the chosen item arrives as a `zoet://player-menu-action` event.
+#[tauri::command]
+pub async fn show_player_context_menu(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    ui: PlayerMenuUiState,
+) -> Result<(), String> {
+    let nodes = player_menu::build_player_menu(&state.core.player_menu_context(ui));
+    let menu =
+        player_menu::to_tauri_menu(window.app_handle(), &nodes).map_err(|e| e.to_string())?;
+    window.popup_menu(&menu).map_err(|e| e.to_string())
+}
+
+/// One-shot diagnostics for the stats overlay; polled (~1 Hz) only while it is open.
+#[tauri::command]
+pub async fn get_playback_stats(state: State<'_, AppState>) -> Result<PlaybackStatsReport, String> {
+    let engine = Arc::clone(&state.core.engine);
+    let upscale = state.core.get_upscale_status();
+    tauri::async_runtime::spawn_blocking(move || playback_stats_report(engine.as_ref(), upscale))
+        .await
+        .map_err(|e| format!("stats worker join error: {e}"))
+}
+
+#[tauri::command]
+pub async fn take_screenshot(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let paths = window.path();
+    let dir = paths
+        .picture_dir()
+        .or_else(|_| paths.download_dir())
+        .or_else(|_| paths.home_dir())
+        .map_err(|e| format!("no screenshot directory: {e}"))?;
+    let engine = Arc::clone(&state.core.engine);
+    tauri::async_runtime::spawn_blocking(move || save_screenshot(engine.as_ref(), &dir))
+        .await
+        .map_err(|e| format!("screenshot worker join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn add_subtitle_file(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state.core.add_subtitle_file(&path)
+}
+
+#[tauri::command]
+pub async fn set_sub_delay(state: State<'_, AppState>, seconds: f64) -> Result<(), String> {
+    state
+        .core
+        .engine
+        .set_sub_delay(seconds)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_audio_delay(state: State<'_, AppState>, seconds: f64) -> Result<(), String> {
+    state
+        .core
+        .engine
+        .set_audio_delay(seconds)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn add_audio_delay(state: State<'_, AppState>, delta: f64) -> Result<(), String> {
+    state
+        .core
+        .engine
+        .add_audio_delay(delta)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_aspect_override(
+    state: State<'_, AppState>,
+    aspect: Option<String>,
+) -> Result<(), String> {
+    state.core.set_aspect_override(aspect.as_deref())
+}
+
+/// Writes plain text to the system clipboard. Menu-triggered copies have no web user
+/// activation, so `navigator.clipboard` is not reliable inside WKWebView.
+#[tauri::command]
+pub async fn copy_text_to_clipboard(window: WebviewWindow, text: String) -> Result<(), String> {
+    crate::clipboard::write_text(&window, text)
+}
+
 // ---------- Source-Agnostic Plugin Runtime Commands ----------
 
 #[tauri::command]
@@ -938,6 +1145,9 @@ mod tests {
         shaders_applied: Mutex<Vec<Vec<String>>>,
         deband_applied: Mutex<Vec<bool>>,
         tls_verify_applied: Mutex<Vec<bool>>,
+        aspect_applied: Mutex<Vec<Option<String>>>,
+        properties: Mutex<HashMap<String, String>>,
+        subs_added: Mutex<Vec<(String, bool)>>,
     }
 
     impl PlayerController for FakePlayer {
@@ -1011,11 +1221,15 @@ mod tests {
         }
         fn add_external_sub(
             &self,
-            _url_or_path: &str,
+            url_or_path: &str,
             _title: Option<&str>,
             _lang: Option<&str>,
-            _select: bool,
+            select: bool,
         ) -> CoreResult<()> {
+            self.subs_added
+                .lock()
+                .unwrap()
+                .push((url_or_path.to_string(), select));
             Ok(())
         }
         fn set_audio_track(&self, _id: Option<i64>) -> CoreResult<()> {
@@ -1023,6 +1237,25 @@ mod tests {
         }
         fn cycle_audio_track(&self, _forward: bool) -> CoreResult<()> {
             Ok(())
+        }
+        fn set_audio_delay(&self, _delay_seconds: f64) -> CoreResult<()> {
+            Ok(())
+        }
+        fn add_audio_delay(&self, _delta_seconds: f64) -> CoreResult<()> {
+            Ok(())
+        }
+        fn set_aspect_override(&self, aspect: Option<&str>) -> CoreResult<()> {
+            self.aspect_applied
+                .lock()
+                .unwrap()
+                .push(aspect.map(str::to_string));
+            Ok(())
+        }
+        fn screenshot_to_file(&self, path: &str) -> CoreResult<()> {
+            std::fs::write(path, b"png").map_err(|e| PlayerError::InvalidArgument(e.to_string()))
+        }
+        fn get_property_string(&self, name: &str) -> Option<String> {
+            self.properties.lock().unwrap().get(name).cloned()
         }
         fn set_glsl_shaders(&self, shader_paths: &[String]) -> CoreResult<()> {
             self.shaders_applied
@@ -1300,5 +1533,93 @@ mod tests {
         assert_eq!(opts.speed, Some(1.5));
         assert_eq!(opts.audio_track_id, Some(2));
         assert_eq!(opts.subtitle_track_id, Some(0));
+    }
+
+    #[test]
+    fn stats_report_and_menu_context_read_engine_properties_and_upscale_state() {
+        let player = Arc::new(FakePlayer::default());
+        player.properties.lock().unwrap().extend([
+            ("video-aspect-override".to_string(), "1.777778".to_string()),
+            ("hwdec-current".to_string(), "videotoolbox".to_string()),
+            ("container-fps".to_string(), "23.976024".to_string()),
+        ]);
+        player.snapshot.lock().unwrap().path = Some("/videos/clip.mkv".into());
+        let core = make_core(player.clone());
+        core.set_upscale_preset(UpscalePreset::AnimeClean).unwrap();
+
+        let report = playback_stats_report(player.as_ref(), core.get_upscale_status());
+        assert_eq!(report.stats.hwdec.as_deref(), Some("videotoolbox"));
+        assert_eq!(report.stats.container_fps, Some(23.976024));
+        assert_eq!(report.upscale.selected_preset, UpscalePreset::AnimeClean);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["stats"]["hwdec"], "videotoolbox");
+        assert_eq!(json["upscale"]["selectedPreset"], "animeClean");
+
+        let ctx = core.player_menu_context(PlayerMenuUiState {
+            stats_visible: true,
+            ..PlayerMenuUiState::default()
+        });
+        assert!((ctx.aspect_override.unwrap() - 16.0 / 9.0).abs() < 1e-3);
+        assert!(ctx.ui.stats_visible);
+        assert_eq!(ctx.upscale.selected_preset, UpscalePreset::AnimeClean);
+    }
+
+    #[test]
+    fn aspect_override_validation_and_subtitle_file_loading() {
+        let player = Arc::new(FakePlayer::default());
+        let core = make_core(player.clone());
+
+        core.set_aspect_override(Some("16:9")).unwrap();
+        core.set_aspect_override(Some("2.35:1")).unwrap();
+        core.set_aspect_override(Some("1.85")).unwrap();
+        core.set_aspect_override(Some("auto")).unwrap();
+        core.set_aspect_override(None).unwrap();
+        assert!(core.set_aspect_override(Some("16:9; quit")).is_err());
+        assert!(core.set_aspect_override(Some("0:9")).is_err());
+        assert_eq!(
+            *player.aspect_applied.lock().unwrap(),
+            vec![
+                Some("16:9".to_string()),
+                Some("2.35:1".to_string()),
+                Some("1.85".to_string()),
+                None,
+                None
+            ]
+        );
+
+        assert!(core.add_subtitle_file("/definitely/missing.srt").is_err());
+        let tmp = std::env::temp_dir().join(format!("zoet-sub-{}.srt", std::process::id()));
+        std::fs::write(&tmp, "1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+        core.add_subtitle_file(tmp.to_str().unwrap()).unwrap();
+        assert_eq!(
+            *player.subs_added.lock().unwrap(),
+            vec![(tmp.to_string_lossy().into_owned(), true)]
+        );
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn screenshots_use_sanitized_unique_names_and_require_media() {
+        let player = Arc::new(FakePlayer::default());
+        let dir = std::env::temp_dir().join(format!("zoet-shots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(save_screenshot(player.as_ref(), &dir).is_err());
+
+        {
+            let mut snap = player.snapshot.lock().unwrap();
+            snap.path = Some("/videos/a.mkv".into());
+            snap.title = "Show: S01/E02?".into();
+            snap.position = 3725.6;
+        }
+        let first = save_screenshot(player.as_ref(), &dir).unwrap();
+        let second = save_screenshot(player.as_ref(), &dir).unwrap();
+        assert!(first.ends_with("Show_ S01_E02_ 01-02-05.png"), "{first}");
+        assert!(
+            second.ends_with("Show_ S01_E02_ 01-02-05 (2).png"),
+            "{second}"
+        );
+        assert!(std::path::Path::new(&second).is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

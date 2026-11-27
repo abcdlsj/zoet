@@ -41,6 +41,7 @@ objc2-app-kit = { version = "0.3", features = [
     "NSAppearance",
     "NSApplication",
     "NSButton",
+    "NSPasteboard",
     "NSColor",
     "NSControl",
     "NSResponder",

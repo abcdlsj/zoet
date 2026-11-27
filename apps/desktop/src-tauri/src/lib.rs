@@ -1,5 +1,7 @@
+mod clipboard;
 mod commands;
 mod compositor;
+mod player_menu;
 mod window_geometry;
 
 use std::path::PathBuf;
@@ -221,6 +223,17 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_menu_event(|app, event| {
+            // Forward Play Mode context-menu selections to the web view, which runs them
+            // through the same handlers as keyboard shortcuts.
+            if let Some(action) = event
+                .id()
+                .as_ref()
+                .strip_prefix(player_menu::MENU_ID_PREFIX)
+            {
+                let _ = app.emit_to("main", player_menu::MENU_ACTION_EVENT, action.to_string());
+            }
+        })
         .register_uri_scheme_protocol("plugin", move |_ctx, request| {
             let catalog_guard = catalog_for_proto.lock().ok();
             let storage_guard = storage_for_proto.lock().ok();
@@ -345,6 +358,15 @@ pub fn run() {
             commands::set_upscale_split_compare,
             commands::downgrade_upscale,
             commands::dismiss_upscale_overload,
+            commands::show_player_context_menu,
+            commands::get_playback_stats,
+            commands::take_screenshot,
+            commands::add_subtitle_file,
+            commands::set_sub_delay,
+            commands::set_audio_delay,
+            commands::add_audio_delay,
+            commands::set_aspect_override,
+            commands::copy_text_to_clipboard,
             commands::list_plugins,
             commands::set_plugin_enabled,
             commands::clear_plugin_data,
