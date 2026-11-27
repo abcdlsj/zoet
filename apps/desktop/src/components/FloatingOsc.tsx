@@ -1,5 +1,5 @@
 import type { PlaybackCapabilities, TimelineMarker } from "@zoet/plugin-sdk";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatRemainingTime, formatSpeed, formatTimecode } from "../lib/format";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "../lib/types";
 import {
@@ -69,6 +69,11 @@ export function FloatingOsc(props: FloatingOscProps) {
 
   let trackEl: HTMLDivElement | undefined;
   let capsuleEl: HTMLDivElement | undefined;
+  let endOscDrag: (() => void) | undefined;
+
+  onCleanup(() => {
+    endOscDrag?.();
+  });
 
   const displayPos = () => scrubTime() ?? props.snapshot.position;
   const duration = () => Math.max(0, props.snapshot.duration);
@@ -156,11 +161,17 @@ export function FloatingOsc(props: FloatingOscProps) {
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onUp);
+      endOscDrag = undefined;
       props.onDraggingOscChange(false);
     };
 
+    endOscDrag = onUp;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
   }
 
   function togglePopover(target: ActivePopover) {
@@ -190,6 +201,7 @@ export function FloatingOsc(props: FloatingOscProps) {
       onMouseLeave={() => props.onHoverChange(false)}
       onPointerDown={handleCapsulePointerDown}
       onDblClick={(e) => {
+        e.stopPropagation();
         if ((e.target as HTMLElement).closest("button, input, .seek-track-hit, .osc-popover")) {
           return;
         }
@@ -375,6 +387,7 @@ export function FloatingOsc(props: FloatingOscProps) {
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
           onPointerUp={handleTrackPointerUp}
+          onPointerCancel={handleTrackPointerUp}
           onPointerLeave={() => {
             if (scrubTime() === null) setHoverTime(null);
           }}

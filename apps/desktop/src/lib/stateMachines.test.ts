@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ACTIVATION_CLICK_MS,
+  classifyPlayWheel,
   createDragGuardState,
+  dragGuardCancel,
   dragGuardPointerDown,
   dragGuardPointerMove,
   dragGuardPointerUp,
+  isActivationClick,
 } from "./dragGuard";
 import {
   formatRemainingTime,
@@ -124,6 +128,91 @@ describe("anti-accidental-click drag guard", () => {
     s = dragGuardPointerDown(second.next, 100, 100);
     const third = dragGuardPointerUp(s, 1600);
     expect(third.result).toBe("pending-single-click");
+  });
+
+  it("suppresses window-activation clicks without breaking subsequent clicks or double-clicks", () => {
+    expect(isActivationClick(false, 500)).toBe(true);
+    expect(isActivationClick(true, 0)).toBe(true);
+    expect(isActivationClick(true, ACTIVATION_CLICK_MS - 1)).toBe(true);
+    expect(isActivationClick(true, ACTIVATION_CLICK_MS)).toBe(false);
+    expect(isActivationClick(true, Number.POSITIVE_INFINITY)).toBe(false);
+
+    // Activation click neither toggles pause nor primes a double click.
+    let s = createDragGuardState();
+    s = dragGuardPointerDown(s, 120, 120, true);
+    const activation = dragGuardPointerUp(s, 1000);
+    expect(activation.result).toBe("none");
+    expect(activation.next.lastClickAt).toBe(0);
+
+    // Immediate real click after activation is a normal single click, not a double click.
+    s = dragGuardPointerDown(activation.next, 120, 120, false);
+    const followUp = dragGuardPointerUp(s, 1100);
+    expect(followUp.result).toBe("pending-single-click");
+
+    // Cancelling (e.g. pointercancel, window blur, or overlay click) prevents stray release clicks.
+    s = dragGuardPointerDown(followUp.next, 100, 100, false);
+    s = dragGuardCancel(s);
+    expect(dragGuardPointerUp(s, 1150).result).toBe("none");
+  });
+});
+
+describe("Play Mode wheel and gesture guard", () => {
+  it("never alters volume or seeks on vertical/horizontal wheel and keeps panel scrolling contained", () => {
+    // Bare canvas vertical or horizontal wheel is consumed (blocks overscroll / swipe nav, no volume or seek).
+    expect(
+      classifyPlayWheel({
+        inPlayMode: true,
+        insideScrollablePanel: false,
+        popoverOpen: false,
+        statsOpen: false,
+        deltaX: 0,
+        deltaY: -120,
+      }),
+    ).toBe("consume");
+    expect(
+      classifyPlayWheel({
+        inPlayMode: true,
+        insideScrollablePanel: false,
+        popoverOpen: false,
+        statsOpen: false,
+        deltaX: 80,
+        deltaY: 0,
+      }),
+    ).toBe("consume");
+
+    // Inside popovers or stats panel, scrolling scrolls only the panel (never consumed by player).
+    expect(
+      classifyPlayWheel({
+        inPlayMode: true,
+        insideScrollablePanel: true,
+        popoverOpen: true,
+        statsOpen: false,
+        deltaX: 0,
+        deltaY: 60,
+      }),
+    ).toBe("allow-panel-scroll");
+    expect(
+      classifyPlayWheel({
+        inPlayMode: true,
+        insideScrollablePanel: true,
+        popoverOpen: false,
+        statsOpen: true,
+        deltaX: 15,
+        deltaY: 45,
+      }),
+    ).toBe("allow-panel-scroll");
+
+    // Outside Play Mode, wheel passes through normally.
+    expect(
+      classifyPlayWheel({
+        inPlayMode: false,
+        insideScrollablePanel: false,
+        popoverOpen: false,
+        statsOpen: false,
+        deltaX: 0,
+        deltaY: 100,
+      }),
+    ).toBe("allow-panel-scroll");
   });
 });
 

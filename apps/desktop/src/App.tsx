@@ -15,11 +15,16 @@ import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
 import { UpscaleBadge } from "./components/UpscaleBadge";
 import {
+  classifyPlayWheel,
   createDragGuardState,
   DOUBLE_CLICK_WINDOW_MS,
+  dragGuardCancel,
   dragGuardPointerDown,
   dragGuardPointerMove,
   dragGuardPointerUp,
+  isActivationClick,
+  PLAY_CHROME_SELECTOR,
+  SCROLLABLE_PANEL_SELECTOR,
 } from "./lib/dragGuard";
 import {
   deriveFilename,
@@ -142,9 +147,8 @@ export function App() {
     },
   });
 
-  // Horizontal two-finger trackpad seek accumulator.
-  let wheelSeekAccum = 0;
-  let wheelSeekFlushTimer: ReturnType<typeof setTimeout> | undefined;
+  // The click that activates an inactive window must not also toggle pause (IINA behaviour).
+  let windowFocusedAt = -Infinity;
 
   function ensureActivePluginSession(pluginId: string): ActivePluginSession {
     const sess = activeSession();
@@ -715,6 +719,7 @@ export function App() {
     if (!marker) return;
     const key = `${activeSession()?.payload.sessionId ?? "local"}:${marker.kind}:${marker.startSeconds}:${marker.endSeconds}`;
     setDismissedIntroKey(key);
+    applyHudLockPatch({ hoveringChrome: false });
     if (marker.kind === "outro" && activeCapabilities().canNext) {
       triggerPluginEpisode("next");
       return;
@@ -746,12 +751,14 @@ export function App() {
   }
 
   async function handleDowngradeUpscale() {
+    applyHudLockPatch({ hoveringChrome: false });
     const next = await ipc.downgradeUpscale();
     setUpscaleStatus(next);
     showOsd("Super-Resolution Downgraded", PRESET_LABELS[next.selectedPreset]);
   }
 
   async function handleDismissOverload() {
+    applyHudLockPatch({ hoveringChrome: false });
     const next = await ipc.dismissUpscaleOverload();
     setUpscaleStatus(next);
   }
@@ -906,6 +913,7 @@ export function App() {
   async function handleCanvasContextMenu(e: MouseEvent) {
     e.preventDefault();
     if (mode() !== "play") return;
+    dragGuard = dragGuardCancel(dragGuard);
     if (activePopover() !== "none") {
       setActivePopover("none");
       applyHudLockPatch({ popoverOpen: false });
@@ -939,29 +947,39 @@ export function App() {
         clearTimeout(singleClickTimer);
         singleClickTimer = undefined;
       }
+      // Native window dragging absorbs the OS mouseup on macOS, so clear local drag state.
+      dragGuard = dragGuardCancel(dragGuard);
       void ipc.startWindowDragging();
     }
   }
 
   function handleCanvasPointerDown(e: PointerEvent) {
     if (e.button !== 0) return;
-    if (
-      (e.target as HTMLElement).closest(
-        ".top-bar, .osc-anchor, .skip-intro-pill, .overload-banner, .stats-panel",
-      )
-    ) {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(PLAY_CHROME_SELECTOR)) {
+      dragGuard = dragGuardCancel(dragGuard);
       return;
     }
     if (activePopover() !== "none") {
+      dragGuard = dragGuardCancel(dragGuard);
       setActivePopover("none");
       applyHudLockPatch({ popoverOpen: false });
       return;
     }
-    dragGuard = dragGuardPointerDown(dragGuard, e.clientX, e.clientY);
+    const suppressClick = isActivationClick(
+      document.hasFocus(),
+      performance.now() - windowFocusedAt,
+    );
+    dragGuard = dragGuardPointerDown(dragGuard, e.clientX, e.clientY, suppressClick);
   }
 
   function handleCanvasPointerUp(e: PointerEvent) {
     if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(PLAY_CHROME_SELECTOR)) {
+      dragGuard = dragGuardCancel(dragGuard);
+      return;
+    }
     const { next, result } = dragGuardPointerUp(dragGuard, Date.now());
     dragGuard = next;
 
@@ -980,30 +998,20 @@ export function App() {
     }
   }
 
-  function handleCanvasWheel(e: WheelEvent) {
-    if (mode() !== "play") return;
-    if ((e.target as HTMLElement).closest(".osc-popover")) return;
-    e.preventDefault();
+  function handleCanvasPointerCancel() {
+    dragGuard = dragGuardCancel(dragGuard);
+  }
 
-    if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-      const step = -Math.sign(e.deltaY) * Math.min(5, Math.max(1, Math.abs(e.deltaY) / 16));
-      if (Math.abs(step) >= 0.5) {
-        void adjustVolume(Math.round(step));
-      }
-    } else {
-      wheelSeekAccum += e.deltaX * 0.04;
-      if (!wheelSeekFlushTimer) {
-        wheelSeekFlushTimer = setTimeout(() => {
-          const delta = Math.round(wheelSeekAccum * 10) / 10;
-          wheelSeekAccum = 0;
-          wheelSeekFlushTimer = undefined;
-          if (Math.abs(delta) >= 0.2) {
-            void ipc.seekRelative(delta);
-            const target = Math.max(0, snapshot().position + delta);
-            showOsd(formatSignedSeconds(delta), formatTimecode(target));
-          }
-        }, 60);
-      }
+  /**
+   * Buttons and the volume slider keep keyboard focus after a pointer click, so Space would
+   * re-activate the last clicked button and arrows would move the slider instead of seeking.
+   * Drop pointer-acquired focus inside the player so shortcuts always reach the player.
+   */
+  function releasePointerFocus() {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || !playCanvasEl?.contains(el)) return;
+    if (el.tagName === "BUTTON" || (el instanceof HTMLInputElement && el.type === "range")) {
+      el.blur();
     }
   }
 
@@ -1122,6 +1130,37 @@ export function App() {
     const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     const onThemeChange = () => pluginBridge.pushTheme();
 
+    const onWindowFocus = () => {
+      windowFocusedAt = performance.now();
+    };
+    const onWindowBlur = () => {
+      dragGuard = dragGuardCancel(dragGuard);
+      if (singleClickTimer) {
+        clearTimeout(singleClickTimer);
+        singleClickTimer = undefined;
+      }
+      longPressCtrl.handleKeyUp("ArrowRight", mode() === "play");
+    };
+    const onWindowWheel = (e: WheelEvent) => {
+      if (mode() !== "play") return;
+      const target = e.target as HTMLElement | null;
+      const decision = classifyPlayWheel({
+        inPlayMode: true,
+        insideScrollablePanel: Boolean(target?.closest(SCROLLABLE_PANEL_SELECTOR)),
+        popoverOpen: activePopover() !== "none",
+        statsOpen: statsOpen(),
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+      });
+      if (decision === "consume") {
+        e.preventDefault();
+      }
+    };
+    const onAnyPointerUp = () => setTimeout(releasePointerFocus, 0);
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("wheel", onWindowWheel, { passive: false });
+    window.addEventListener("pointerup", onAnyPointerUp, true);
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", executeShortcut);
     window.addEventListener("keyup", handleKeyUp);
@@ -1222,7 +1261,10 @@ export function App() {
       if (singleClickTimer) clearTimeout(singleClickTimer);
       if (glassSyncRaf !== undefined) cancelAnimationFrame(glassSyncRaf);
       longPressCtrl.dispose();
-      if (wheelSeekFlushTimer) clearTimeout(wheelSeekFlushTimer);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("wheel", onWindowWheel);
+      window.removeEventListener("pointerup", onAnyPointerUp, true);
     });
   });
 
@@ -1272,8 +1314,13 @@ export function App() {
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
           onPointerUp={handleCanvasPointerUp}
-          onWheel={handleCanvasWheel}
+          onPointerCancel={handleCanvasPointerCancel}
         >
+          <div
+            class="hud-scrim"
+            classList={{ "is-visible": hudVisible() }}
+            aria-hidden="true"
+          />
           <TopBar
             os={os()}
             title={displayTitle()}
