@@ -24,6 +24,8 @@ export type ShortcutAction =
   | { type: "openFile" }
   | { type: "toggleAlwaysOnTop" }
   | { type: "skipIntro" }
+  | { type: "toggleStats" }
+  | { type: "screenshot" }
   | { type: "escape" };
 
 export interface KeyEventLike {
@@ -117,6 +119,11 @@ export function resolveShortcut(
       return { type: "subDelayDelta", delta: 0.1 };
     case "f":
       return { type: "toggleFullscreen" };
+    case "i":
+      // mpv binds `i`/`I` to its stats overlay; both toggle ours.
+      return { type: "toggleStats" };
+    case "s":
+      return { type: "screenshot" };
     default:
       return null;
   }

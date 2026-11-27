@@ -1351,3 +1351,133 @@
   transform: translateX(14px);
   background: var(--browse-accent-fg);
 }
+
+/* ---------- Super-Resolution HUD Badge ---------- */
+
+.upscale-badge {
+  position: absolute;
+  top: 52px;
+  right: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+  z-index: 26;
+}
+
+.upscale-badge.is-visible {
+  opacity: 1;
+}
+
+.upscale-badge.tone-bypassed {
+  color: var(--text-secondary);
+}
+
+.upscale-badge.tone-overload {
+  color: #ffcf70;
+}
+
+/* ---------- Stats for Nerds Overlay ---------- */
+
+.play-canvas {
+  --stats-width: 380px;
+}
+
+.stats-panel {
+  position: absolute;
+  top: 48px;
+  left: 24px;
+  width: var(--stats-width);
+  max-height: calc(100% - 180px);
+  overflow: auto;
+  padding: 8px 10px 10px;
+  border-radius: 10px;
+  background: rgba(10, 10, 12, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  line-height: 1.45;
+  z-index: 34;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.stats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.stats-title {
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 10.5px;
+}
+
+.stats-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.stats-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.stats-btn:hover {
+  background: var(--control-hover);
+  color: var(--text-primary);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 12px;
+  row-gap: 1px;
+  margin: 0;
+}
+
+.stats-grid dt {
+  color: var(--text-secondary);
+}
+
+.stats-grid dd {
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.stats-empty,
+.stats-error {
+  color: var(--text-secondary);
+  padding: 4px 0;
+}
+
+.stats-error {
+  color: #ffb4a8;
+}
+
+/* Keep transient feedback readable beside the open stats panel. */
+.play-canvas.stats-open .osd-pill,
+.play-canvas.stats-open .overload-banner {
+  left: calc(24px + var(--stats-width) + 12px);
+}

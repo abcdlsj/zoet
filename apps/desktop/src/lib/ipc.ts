@@ -12,6 +12,8 @@ import type {
   HudGlassSurface,
   PlatformInfo,
   PlaybackSnapshot,
+  PlaybackStatsReport,
+  PlayerMenuUiState,
   PluginDescriptor,
   PluginProgressSnapshot,
   UpscalePreset,
@@ -241,6 +243,85 @@ export async function downgradeUpscale(): Promise<UpscaleStatus> {
 export async function dismissUpscaleOverload(): Promise<UpscaleStatus> {
   if (!isTauriRuntime()) return INITIAL_UPSCALE_STATUS;
   return invoke<UpscaleStatus>("dismiss_upscale_overload");
+}
+
+// ---------- Player Context Menu, Stats & Tools ----------
+
+export const SUBTITLE_EXTENSIONS = ["srt", "ass", "ssa", "vtt", "sub", "sup", "idx", "smi", "lrc"];
+
+/** Pops up the native context menu at the cursor; resolves when the menu closes. */
+export async function showPlayerContextMenu(ui: PlayerMenuUiState): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("show_player_context_menu", { ui });
+}
+
+/** Native context-menu selections (action ids such as `seek:5`, `upscale:animeClean`). */
+export async function listenPlayerMenuActions(
+  onAction: (actionId: string) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string>("zoet://player-menu-action", (ev) => onAction(ev.payload));
+}
+
+export async function getPlaybackStats(): Promise<PlaybackStatsReport | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<PlaybackStatsReport>("get_playback_stats");
+}
+
+/** Saves the current frame as PNG and returns the written path. */
+export async function takeScreenshot(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string>("take_screenshot");
+}
+
+export async function pickSubtitleFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    title: "Load Subtitle",
+    filters: [{ name: "Subtitle Files", extensions: SUBTITLE_EXTENSIONS }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function addSubtitleFile(path: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("add_subtitle_file", { path });
+}
+
+export async function setSubDelay(seconds: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_sub_delay", { seconds });
+}
+
+export async function setAudioDelay(seconds: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_audio_delay", { seconds });
+}
+
+export async function addAudioDelay(delta: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("add_audio_delay", { delta });
+}
+
+/** `null` restores the stream aspect ratio. */
+export async function setAspectOverride(aspect: string | null): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_aspect_override", { aspect });
+}
+
+/** Copies text via the native pasteboard, falling back to `navigator.clipboard`. */
+export async function copyText(text: string): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke("copy_text_to_clipboard", { text });
+      return;
+    } catch {
+      // Fall through to the web clipboard on platforms without a native writer.
+    }
+  }
+  await navigator.clipboard.writeText(text);
 }
 
 // ---------- Source-Agnostic Plugin Runtime ----------

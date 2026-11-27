@@ -11,7 +11,9 @@ import {
 import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
 import { OsdPill, type OsdState } from "./components/OsdPill";
+import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
+import { UpscaleBadge } from "./components/UpscaleBadge";
 import {
   createDragGuardState,
   DOUBLE_CLICK_WINDOW_MS,
@@ -33,18 +35,21 @@ import {
   updateHudLocks,
 } from "./lib/hudStateMachine";
 import * as ipc from "./lib/ipc";
+import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
 import { PluginHostBridge } from "./lib/pluginBridge";
 import { loadRecentMedia, upsertRecentMedia } from "./lib/recentStore";
 import {
   LongPressSpeedController,
   resolveShortcut,
   shouldIgnoreKeyTarget,
+  type ShortcutAction,
 } from "./lib/shortcuts";
 import {
   loadThemePreference,
   saveThemePreference,
   type ThemePreference,
 } from "./lib/themePreference";
+import { upscaleBadge } from "./lib/upscaleBadge";
 import {
   INITIAL_SNAPSHOT,
   INITIAL_UPSCALE_STATUS,
@@ -96,6 +101,7 @@ export function App() {
   const [fullscreen, setFullscreen] = createSignal(false);
   const [pinned, setPinned] = createSignal(false);
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
+  const [statsOpen, setStatsOpen] = createSignal(false);
   const [dismissedIntroKey, setDismissedIntroKey] = createSignal<string | null>(null);
   const [windowSize, setWindowSize] = createSignal({
     width: window.innerWidth,
@@ -312,6 +318,19 @@ export function App() {
     applyHudLockPatch({ paused });
   });
 
+  // Briefly announce super-resolution pipeline changes (preset, auto-bypass, overload) as OSD;
+  // the persistent badge only shows alongside the OSC.
+  let lastUpscaleKey: string | null = null;
+  createEffect(() => {
+    const status = upscaleStatus();
+    const key = `${status.selectedPreset}|${status.autoBypassed}|${status.overloadAlert !== null}`;
+    const prev = lastUpscaleKey;
+    lastUpscaleKey = key;
+    if (prev === null || prev === key || untrack(mode) !== "play") return;
+    const badge = upscaleBadge(status);
+    showOsd("Super-Resolution", badge?.text ?? "Off");
+  });
+
   createEffect(() => {
     if (mode() === "miniPlayer") {
       void ipc.setWindowMode("miniPlayer", miniRect());
@@ -335,7 +354,7 @@ export function App() {
         const id = el.dataset.glassId;
         if (!id) continue;
         let visible = true;
-        if (id === "osc" || id === "popover") {
+        if (id === "osc" || id === "popover" || id === "upscale-badge") {
           visible = hudVisible();
         } else if (id === "osd") {
           visible = osd().visible;
@@ -370,6 +389,7 @@ export function App() {
     void dragOver();
     void windowSize();
     void oscLayoutTick();
+    void statsOpen();
     scheduleGlassSync();
   });
 
@@ -708,12 +728,8 @@ export function App() {
 
   async function selectUpscalePreset(preset: UpscalePreset) {
     try {
-      const next = await ipc.setUpscalePreset(preset);
-      setUpscaleStatus(next);
-      showOsd(
-        "Super-Resolution",
-        next.autoBypassed ? `${PRESET_LABELS[preset]} (Bypassed)` : PRESET_LABELS[preset],
-      );
+      // The upscale-status effect announces the change as OSD.
+      setUpscaleStatus(await ipc.setUpscalePreset(preset));
     } catch (err) {
       showOsd("Upscale Error", String(err));
     }
@@ -776,6 +792,139 @@ export function App() {
     showOsd("Volume", `${next}%`);
   }
 
+  function toggleStats() {
+    setStatsOpen((open) => !open);
+  }
+
+  async function captureScreenshot() {
+    if (!snapshot().path) return;
+    try {
+      const path = await ipc.takeScreenshot();
+      if (path) showOsd("Screenshot Saved", deriveFilename(path));
+    } catch (err) {
+      showOsd("Screenshot Failed", String(err));
+    }
+  }
+
+  async function loadExternalSubtitle() {
+    const picked = await ipc.pickSubtitleFile();
+    if (!picked) return;
+    try {
+      await ipc.addSubtitleFile(picked);
+      showOsd("Subtitle Loaded", deriveFilename(picked));
+    } catch (err) {
+      showOsd("Subtitle Error", String(err));
+    }
+  }
+
+  async function copyToClipboard(label: string, text: string) {
+    try {
+      await ipc.copyText(text);
+      showOsd(label, text.length > 48 ? `${text.slice(0, 45)}…` : text);
+    } catch (err) {
+      showOsd("Copy Failed", String(err));
+    }
+  }
+
+  /** Runs a native context-menu selection, reusing shortcut handlers where they exist. */
+  async function runPlayerMenuAction(action: PlayerMenuAction) {
+    const snap = snapshot();
+    switch (action.type) {
+      case "togglePause":
+        return runShortcutAction({ type: "togglePause" });
+      case "stop":
+        return stopAndReturnToBrowse();
+      case "seek":
+        return runShortcutAction({ type: "seekRelative", delta: action.delta });
+      case "frameStep":
+      case "frameBackStep":
+      case "resetSpeed":
+        return runShortcutAction({ type: action.type });
+      case "speed":
+        await ipc.setSpeed(action.speed);
+        return showOsd("Speed", formatSpeed(action.speed));
+      case "speedDelta":
+        return adjustSpeed(action.delta);
+      case "audioTrack":
+        await ipc.setAudioTrack(action.id);
+        return showOsd("Audio", action.id === null ? "Off" : `Track ${action.id}`);
+      case "cycleAudio":
+        return runShortcutAction({ type: "cycleAudioTrack", forward: true });
+      case "mute":
+        return runShortcutAction({ type: "toggleMute" });
+      case "volume":
+        return adjustVolume(action.delta);
+      case "audioDelay": {
+        const next = Math.round((snap.audioDelay + action.delta) * 10) / 10;
+        await ipc.addAudioDelay(action.delta);
+        return showOsd("Audio Delay", formatSignedSeconds(next));
+      }
+      case "audioDelayReset":
+        await ipc.setAudioDelay(0);
+        return showOsd("Audio Delay", formatSignedSeconds(0));
+      case "subTrack":
+        await ipc.setSubTrack(action.id);
+        return showOsd("Subtitles", action.id === null ? "Off" : `Track ${action.id}`);
+      case "subVisibility":
+        return runShortcutAction({ type: "toggleSubVisibility" });
+      case "cycleSub":
+        return runShortcutAction({ type: "cycleSubTrack", forward: true });
+      case "subLoad":
+        return loadExternalSubtitle();
+      case "subDelay":
+        return runShortcutAction({ type: "subDelayDelta", delta: action.delta });
+      case "subDelayReset":
+        await ipc.setSubDelay(0);
+        return showOsd("Subtitle Delay", formatSignedSeconds(0));
+      case "aspect":
+        await ipc.setAspectOverride(action.aspect);
+        return showOsd("Aspect Ratio", action.aspect ?? "Default");
+      case "scale":
+        return runShortcutAction({ type: "scaleWindow", multiplier: action.multiplier });
+      case "screenshot":
+        return captureScreenshot();
+      case "upscale":
+        return selectUpscalePreset(action.preset);
+      case "splitCompare":
+        return toggleSplitCompare(!upscaleStatus().splitCompare);
+      case "fullscreen":
+        return toggleFullscreen();
+      case "pin":
+        return togglePin();
+      case "miniPlayer":
+        return enterMiniPlayer();
+      case "stats":
+        return toggleStats();
+      case "copyTimestamp":
+        return copyToClipboard("Copied Timestamp", formatTimecode(snap.position));
+      case "copyPath":
+        if (snap.path) return copyToClipboard("Copied Path", snap.path);
+        return;
+    }
+  }
+
+  async function handleCanvasContextMenu(e: MouseEvent) {
+    e.preventDefault();
+    if (mode() !== "play") return;
+    if (activePopover() !== "none") {
+      setActivePopover("none");
+      applyHudLockPatch({ popoverOpen: false });
+    }
+    // Keep the HUD awake while the native menu tracks the pointer.
+    cancelHideTimer();
+    try {
+      await ipc.showPlayerContextMenu({
+        fullscreen: fullscreen(),
+        pinned: pinned(),
+        statsVisible: statsOpen(),
+      });
+    } catch (err) {
+      console.error("Failed to show the player context menu", err);
+    } finally {
+      scheduleHideTimer();
+    }
+  }
+
   function handleCanvasPointerMove(e: PointerEvent) {
     const hudRes = onHudPointerMove(hudMachine(), e.clientX, e.clientY);
     setHudMachine(hudRes.next);
@@ -798,7 +947,7 @@ export function App() {
     if (e.button !== 0) return;
     if (
       (e.target as HTMLElement).closest(
-        ".top-bar, .osc-anchor, .skip-intro-pill, .overload-banner",
+        ".top-bar, .osc-anchor, .skip-intro-pill, .overload-banner, .stats-panel",
       )
     ) {
       return;
@@ -870,7 +1019,10 @@ export function App() {
     const action = resolveShortcut(e, mode() === "play");
     if (!action) return;
     e.preventDefault();
+    await runShortcutAction(action);
+  }
 
+  async function runShortcutAction(action: ShortcutAction) {
     switch (action.type) {
       case "openFile":
         await handleOpenDialog();
@@ -939,10 +1091,18 @@ export function App() {
       case "skipIntro":
         await skipActiveMarker();
         break;
+      case "toggleStats":
+        toggleStats();
+        break;
+      case "screenshot":
+        await captureScreenshot();
+        break;
       case "escape":
         if (activePopover() !== "none") {
           setActivePopover("none");
           applyHudLockPatch({ popoverOpen: false });
+        } else if (statsOpen()) {
+          setStatsOpen(false);
         } else if (fullscreen()) {
           await toggleFullscreen();
         } else {
@@ -971,10 +1131,11 @@ export function App() {
     let unlistenDrop: (() => void) | undefined;
     let unlistenPluginProgress: (() => void) | undefined;
     let unlistenUpscale: (() => void) | undefined;
+    let unlistenMenu: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
-      const [dropCleanup, progressCleanup, upscaleCleanup] = await Promise.all([
+      const [dropCleanup, progressCleanup, upscaleCleanup, menuCleanup] = await Promise.all([
         ipc.listenFileDrop(
           (hovering) => setDragOver(hovering),
           (paths) => {
@@ -996,14 +1157,20 @@ export function App() {
           });
         }),
         ipc.listenUpscaleStatus((status) => setUpscaleStatus(status)),
+        ipc.listenPlayerMenuActions((id) => {
+          const action = parsePlayerMenuAction(id);
+          if (action && mode() === "play") void runPlayerMenuAction(action);
+        }),
       ]);
 
       if (disposed) {
         dropCleanup();
         progressCleanup();
         upscaleCleanup();
+        menuCleanup();
         return;
       }
+      unlistenMenu = menuCleanup;
       unlistenDrop = dropCleanup;
       unlistenPluginProgress = progressCleanup;
       unlistenUpscale = upscaleCleanup;
@@ -1047,6 +1214,7 @@ export function App() {
       unlistenDrop?.();
       unlistenPluginProgress?.();
       unlistenUpscale?.();
+      unlistenMenu?.();
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);
@@ -1099,6 +1267,8 @@ export function App() {
         <div
           ref={playCanvasEl}
           class="play-canvas"
+          classList={{ "stats-open": statsOpen() }}
+          onContextMenu={(e) => void handleCanvasContextMenu(e)}
           onPointerMove={handleCanvasPointerMove}
           onPointerDown={handleCanvasPointerDown}
           onPointerUp={handleCanvasPointerUp}
@@ -1120,6 +1290,16 @@ export function App() {
           />
 
           <OsdPill osd={osd()} />
+
+          <UpscaleBadge status={upscaleStatus()} visible={hudVisible()} />
+
+          <Show when={statsOpen()}>
+            <StatsPanel
+              title={displayTitle()}
+              onClose={() => setStatsOpen(false)}
+              onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
+            />
+          </Show>
 
           {/* Dropped-Frame Circuit-Breaker Alert (DESIGN.md §4.1) */}
           <Show when={upscaleStatus().overloadAlert}>
