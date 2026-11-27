@@ -1,6 +1,6 @@
 import { handleSidebarKeyDown, type SidebarMode } from "@zoet/plugin-sdk/sidebar";
 import { createSignal, For, type JSX, Show } from "solid-js";
-import type { LibraryCollectionType, MediaLibrary, PluginPreferences, ServerProfile } from "../api/types.ts";
+import type { LibraryCollectionType, PluginPreferences, ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
 import type { Route } from "../state/router.ts";
 import {
@@ -12,6 +12,7 @@ import {
   HeartIcon,
   HomeIcon,
   LogOutIcon,
+  MediaLibraryIcon,
   MusicIcon,
   PlusIcon,
   RefreshIcon,
@@ -25,7 +26,7 @@ interface SidebarProps {
   mode: SidebarMode;
   /** The sidebar section of the current page (detail pages pass their parent). */
   section: Route;
-  libraries: MediaLibrary[];
+  hasLibraries: boolean;
   activeServer: ServerProfile;
   servers: ServerProfile[];
   connectionStatus: "online" | "offline";
@@ -33,7 +34,7 @@ interface SidebarProps {
   onToggleSidebar: () => void;
   onSelectHome: () => void;
   onSelectFavorites: () => void;
-  onSelectLibrary: (lib: MediaLibrary) => void;
+  onSelectMedia: () => void;
   onSwitchServer: (serverId: string) => void;
   onAddServer: () => void;
   onRefresh: () => void;
@@ -50,20 +51,20 @@ const BITRATE_OPTIONS = [
   { label: "4 Mbps", value: 4_000_000 },
 ];
 
-export function libraryIcon(collectionType: LibraryCollectionType): JSX.Element {
+export function libraryIcon(collectionType: LibraryCollectionType, size = 15): JSX.Element {
   switch (String(collectionType ?? "").toLowerCase()) {
     case "movies":
-      return <FilmIcon size={16} />;
+      return <FilmIcon size={size} />;
     case "tvshows":
-      return <TvIcon />;
+      return <TvIcon size={size} />;
     case "boxsets":
-      return <CollectionIcon />;
+      return <CollectionIcon size={size} />;
     case "homevideos":
-      return <VideoIcon />;
+      return <VideoIcon size={size} />;
     case "musicvideos":
-      return <MusicIcon />;
+      return <MusicIcon size={size} />;
     default:
-      return <FolderIcon />;
+      return <FolderIcon size={size} />;
   }
 }
 
@@ -95,9 +96,6 @@ export function Sidebar(props: SidebarProps) {
   const rail = () => props.mode === "rail";
   const offline = () => props.connectionStatus === "offline";
   const initial = () => (props.activeServer.name.trim()[0] ?? "E").toUpperCase();
-
-  const isLibrarySelected = (lib: MediaLibrary) =>
-    props.section.kind === "library" && props.section.libraryId === lib.id;
 
   return (
     <aside class="zs-sidebar emby-sidebar" aria-label="Emby navigation">
@@ -316,24 +314,16 @@ export function Sidebar(props: SidebarProps) {
             rail={rail()}
             onSelect={props.onSelectFavorites}
           />
+          <Show when={props.hasLibraries}>
+            <SidebarItem
+              label="Media"
+              icon={<MediaLibraryIcon size={16} />}
+              selected={props.section.kind === "library"}
+              rail={rail()}
+              onSelect={props.onSelectMedia}
+            />
+          </Show>
         </nav>
-
-        <Show when={props.libraries.length > 0}>
-          <nav class="zs-section" aria-label="Libraries">
-            <div class="zs-section-label">Libraries</div>
-            <For each={props.libraries}>
-              {(lib) => (
-                <SidebarItem
-                  label={lib.name}
-                  icon={libraryIcon(lib.collectionType)}
-                  selected={isLibrarySelected(lib)}
-                  rail={rail()}
-                  onSelect={() => props.onSelectLibrary(lib)}
-                />
-              )}
-            </For>
-          </nav>
-        </Show>
       </div>
     </aside>
   );

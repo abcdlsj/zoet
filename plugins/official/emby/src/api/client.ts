@@ -647,9 +647,11 @@ export class EmbyApiClient {
 
   async getLibraryItems(query: LibraryQuery = {}): Promise<PagedResult<MediaItem>> {
     const { userId } = this.requireUser();
+    const sortBy = query.sortBy ?? "SortName";
+    const sortByParam = sortBy === "CommunityRating" ? "CommunityRating,SortName" : sortBy;
     const params = new URLSearchParams({
       Recursive: "true",
-      SortBy: query.sortBy ?? "SortName",
+      SortBy: sortByParam,
       SortOrder: query.sortOrder ?? "Ascending",
       StartIndex: String(Math.max(0, query.startIndex ?? 0)),
       Limit: String(query.limit ?? 60),
@@ -672,6 +674,9 @@ export class EmbyApiClient {
 
     if (query.genre) {
       params.set("Genres", query.genre);
+    }
+    if (typeof query.minCommunityRating === "number" && query.minCommunityRating > 0) {
+      params.set("MinCommunityRating", String(query.minCommunityRating));
     }
     const term = query.searchTerm?.trim();
     if (term) {

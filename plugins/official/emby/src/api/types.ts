@@ -164,6 +164,7 @@ export interface LibraryQuery {
   sortOrder?: SortOrder;
   filter?: LibraryFilterMode;
   genre?: string;
+  minCommunityRating?: number;
   startIndex?: number;
   limit?: number;
 }

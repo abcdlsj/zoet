@@ -43,6 +43,7 @@ export function App() {
   const [section, setSection] = createSignal<Route>(nav.section());
   const [backRoute, setBackRoute] = createSignal<Route | null>(null);
   const [libraries, setLibraries] = createSignal<MediaLibrary[]>([]);
+  const [lastLibraryId, setLastLibraryId] = createSignal<string | null>(null);
   const [homeData, setHomeData] = createSignal<HomeData | null>(null);
   const [homeLoading, setHomeLoading] = createSignal(false);
   const [homeError, setHomeError] = createSignal("");
@@ -177,13 +178,34 @@ export function App() {
 
   const resetToHome = () => selectSection({ kind: "home" });
 
-  const selectLibrary = (lib: MediaLibrary) =>
+  const selectLibrary = (lib: MediaLibrary) => {
+    setLastLibraryId(lib.id);
     selectSection({
       kind: "library",
       libraryId: lib.id,
       title: lib.name,
       collectionType: lib.collectionType,
     });
+  };
+
+  /** Switches between libraries inside Media without piling entries onto the back stack. */
+  const switchLibraryTab = (lib: MediaLibrary) => {
+    setLastLibraryId(lib.id);
+    nav.replaceTop({
+      kind: "library",
+      libraryId: lib.id,
+      title: lib.name,
+      collectionType: lib.collectionType,
+    });
+    syncRouteState(0);
+  };
+
+  const selectMedia = () => {
+    const libs = libraries();
+    if (libs.length === 0) return;
+    const target = libs.find((l) => l.id === lastLibraryId()) ?? libs[0];
+    selectLibrary(target);
+  };
 
   const backLabel = createMemo(() => {
     const prev = backRoute();
@@ -215,6 +237,7 @@ export function App() {
     setSession(nextSession);
     setAddingServer(false);
     setLoginPrefill({});
+    setLastLibraryId(null);
     setHomeData(null);
     resetToHome();
     await loadWorkspaceData();
@@ -230,6 +253,7 @@ export function App() {
     }
     setSession(nextSession);
     setAddingServer(false);
+    setLastLibraryId(null);
     setHomeData(null);
     resetToHome();
     await loadWorkspaceData();
@@ -241,6 +265,7 @@ export function App() {
     setServers(sessionStore.getServers());
     setHomeData(null);
     setLibraries([]);
+    setLastLibraryId(null);
     setSession(fallbackSession);
     if (fallbackSession) {
       resetToHome();
@@ -427,7 +452,7 @@ export function App() {
             <Sidebar
               mode={sidebar.mode()}
               section={section()}
-              libraries={libraries()}
+              hasLibraries={libraries().length > 0}
               activeServer={session()!.profile}
               servers={servers()}
               connectionStatus={connectionStatus()}
@@ -435,7 +460,7 @@ export function App() {
               onToggleSidebar={sidebar.toggle}
               onSelectHome={resetToHome}
               onSelectFavorites={() => selectSection({ kind: "favorites" })}
-              onSelectLibrary={selectLibrary}
+              onSelectMedia={selectMedia}
               onSwitchServer={(id) => void handleSwitchServer(id)}
               onAddServer={() => {
                 setLoginPrefill({});
@@ -498,6 +523,8 @@ export function App() {
                           libraryId={r().libraryId}
                           title={r().title}
                           collectionType={r().collectionType}
+                          libraries={libraries()}
+                          onSelectLibrary={switchLibraryTab}
                           refreshToken={refreshToken()}
                           searchInputRef={(el) => {
                             librarySearchEl = el;

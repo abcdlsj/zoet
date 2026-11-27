@@ -224,11 +224,17 @@ describe("EmbyApiClient HTTP operations", () => {
       parentId: "lib-shows",
       collectionType: "tvshows",
       searchTerm: "frieren",
+      sortBy: "CommunityRating",
+      sortOrder: "Descending",
+      minCommunityRating: 8,
     });
     const showsUrl = new URL(requests[1].url);
     expect(showsUrl.searchParams.get("ParentId")).toBe("lib-shows");
     expect(showsUrl.searchParams.get("IncludeItemTypes")).toBe("Series");
     expect(showsUrl.searchParams.get("SearchTerm")).toBe("frieren");
+    expect(showsUrl.searchParams.get("SortBy")).toBe("CommunityRating,SortName");
+    expect(showsUrl.searchParams.get("SortOrder")).toBe("Descending");
+    expect(showsUrl.searchParams.get("MinCommunityRating")).toBe("8");
   });
 
   it("falls back to legacy POST .../Delete when DELETE Played/Favorite returns 405", async () => {

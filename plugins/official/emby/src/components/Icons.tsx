@@ -254,3 +254,24 @@ export function SidebarIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function MediaLibraryIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 16, props.class)}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
+    </svg>
+  );
+}
+
+export function FilterIcon(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 14, props.class)}>
+      <path d="M4 6h16" />
+      <path d="M7 12h10" />
+      <path d="M10 18h4" />
+    </svg>
+  );
+}
