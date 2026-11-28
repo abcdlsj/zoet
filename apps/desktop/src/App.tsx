@@ -96,6 +96,7 @@ import {
   type ShortcutAction,
 } from "./lib/shortcuts";
 import { upscaleBadge } from "./lib/upscaleBadge";
+import { useAutoUpdate } from "./lib/useAutoUpdate";
 import {
   INITIAL_SNAPSHOT,
   INITIAL_UPSCALE_STATUS,
@@ -111,6 +112,7 @@ import {
   type UpscaleStatus,
   type ViewportRect,
   type WindowMode,
+  type ZoetHandoffState,
 } from "./lib/types";
 
 const OSD_HOLD_MS = 1200;
@@ -207,6 +209,8 @@ export function App() {
   let pendingTrackOsd: "audio" | "sub" | null = null;
   // Subtitle files dropped alongside a video file, attached once `fileLoaded` arrives.
   let pendingDropSubtitles: string[] = [];
+  // Re-apply paused state once `fileLoaded` arrives after an auto-update handoff restore.
+  let pendingRestorePaused = false;
   let miniSyncRaf: number | undefined;
   let browseToastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -411,6 +415,49 @@ export function App() {
     setBrowseToast(message);
     browseToastTimer = setTimeout(() => setBrowseToast(null), 2000);
   }
+
+  function captureHandoffState(): Record<string, unknown> {
+    const snap = snapshot();
+    const up = upscaleStatus();
+    const sess = activeSession();
+    const payload: ZoetHandoffState = {
+      mode: mode(),
+      activeTab: activeTab(),
+      mediaPath: snap.path,
+      mediaTitle: displayPrimaryTitle() || snap.title || null,
+      timePos: Number.isFinite(snap.position) ? snap.position : 0,
+      paused: snap.paused,
+      volume: Number.isFinite(snap.volume) ? snap.volume : 100,
+      muted: snap.muted,
+      speed: Number.isFinite(snap.speed) && snap.speed > 0 ? snap.speed : 1,
+      upscalePreset: up.selectedPreset,
+      splitCompare: up.splitCompare,
+      pinned: pinned(),
+      pluginSession: sess,
+    };
+    return payload as unknown as Record<string, unknown>;
+  }
+
+  const autoUpdate = useAutoUpdate({
+    isActivelyPlaying: () => {
+      const m = mode();
+      const snap = snapshot();
+      return (
+        (m === "play" || m === "miniPlayer") &&
+        Boolean(snap.path) &&
+        !snap.paused &&
+        !snap.eofReached
+      );
+    },
+    flushBeforeRestart: () => {
+      persistRecent(snapshot());
+    },
+    captureHandoffState,
+    onToast: (message) => {
+      if (mode() === "play") showOsd(message);
+      else showBrowseToast(message);
+    },
+  });
 
   function showOsd(label: string, detail?: string, persistent = false, meter?: OsdMeter) {
     if (osdTimer) clearTimeout(osdTimer);
@@ -878,6 +925,10 @@ export function App() {
           pendingDropSubtitles = [];
           void attachDroppedSubtitles(subs);
         }
+        if (pendingRestorePaused) {
+          pendingRestorePaused = false;
+          void ipc.setPaused(true);
+        }
         if (sess) {
           pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:started", {
             sessionId: sess.payload.sessionId,
@@ -945,7 +996,7 @@ export function App() {
     }
   }
 
-  async function openPath(path: string, startPosition?: number) {
+  async function openPath(path: string, startPosition?: number, speedOverride?: number) {
     const title = deriveFilename(path);
     setActiveSession(null);
     setDismissedIntroKey(null);
@@ -958,9 +1009,9 @@ export function App() {
     scheduleHideTimer();
     try {
       await ipc.openMedia(path, { startPosition, title });
-      const defaultSpeed = appSettings().defaultSpeed;
-      if (Math.abs(defaultSpeed - 1) > 0.01) {
-        await ipc.setSpeed(defaultSpeed);
+      const targetSpeed = speedOverride ?? appSettings().defaultSpeed;
+      if (Math.abs(targetSpeed - 1) > 0.01) {
+        await ipc.setSpeed(targetSpeed);
       }
       if (appSettings().rememberRecent && isLocalMediaPath(path)) {
         setRecentItems((prev) =>
@@ -2250,19 +2301,74 @@ export function App() {
       if (initialSnap) {
         setSnapshot(initialSnap);
       }
+      const handoff =
+        !info.startupFile && info.os !== "ios"
+          ? await ipc.updaterTakeHandoff().catch(() => null)
+          : null;
+      const handoffState = (handoff?.app_state ?? null) as Partial<ZoetHandoffState> | null;
+
+      if (handoffState?.activeTab && info.os !== "ios") {
+        handleSelectTab(handoffState.activeTab);
+      }
       const initialPreset =
         info.startupUpscale ??
+        handoffState?.upscalePreset ??
         (appSettings().defaultUpscale !== "off" ? appSettings().defaultUpscale : null);
       if (initialPreset) {
         const st = await ipc.setUpscalePreset(initialPreset);
         setUpscaleStatus(st);
       }
-      if (info.startupSplitCompare) {
+      if (info.startupSplitCompare || handoffState?.splitCompare) {
         const st = await ipc.setUpscaleSplitCompare(true);
         setUpscaleStatus(st);
       }
+      if (handoffState?.pinned && info.os !== "ios") {
+        setPinned(true);
+        await ipc.setWindowAlwaysOnTop(true);
+      }
       if (info.startupFile) {
         await openPath(info.startupFile);
+      } else if (
+        handoffState?.mediaPath &&
+        (handoffState.mode === "play" || handoffState.mode === "miniPlayer")
+      ) {
+        const restorePos =
+          typeof handoffState.timePos === "number" && Number.isFinite(handoffState.timePos)
+            ? Math.max(0, handoffState.timePos)
+            : 0;
+        const restoreSpeed =
+          typeof handoffState.speed === "number" &&
+          Number.isFinite(handoffState.speed) &&
+          handoffState.speed > 0
+            ? handoffState.speed
+            : 1;
+        pendingRestorePaused = Boolean(handoffState.paused);
+        if (typeof handoffState.volume === "number" && Number.isFinite(handoffState.volume)) {
+          await ipc.setVolume(handoffState.volume);
+        }
+        if (handoffState.muted) {
+          await ipc.toggleMute();
+        }
+        const sess = handoffState.pluginSession;
+        if (sess && pluginList.some((p) => p.id === sess.pluginId && p.enabled)) {
+          await openPluginSession(sess.pluginId, {
+            ...sess.payload,
+            startPosition: restorePos,
+            speed: restoreSpeed,
+          });
+        } else {
+          await openPath(handoffState.mediaPath, restorePos, restoreSpeed);
+        }
+        if (handoffState.paused) {
+          await ipc.setPaused(true);
+        }
+        if (handoffState.mode === "miniPlayer") {
+          setMode("miniPlayer");
+          await ipc.setWindowMode("miniPlayer", miniRect());
+        }
+      }
+      if (info.os !== "ios") {
+        void ipc.isWindowFullscreen().then((fs) => setFullscreen(fs));
       }
       // Reveal the hidden desktop window only after glass chrome, theme, and initial UI have painted.
       requestAnimationFrame(() => {
@@ -2332,6 +2438,8 @@ export function App() {
             miniTitle={displayTitle()}
             toastMessage={browseToast()}
             snapshot={snapshot()}
+            updateStatus={autoUpdate.status()}
+            onActivateUpdate={() => void autoUpdate.triggerUpdate()}
             onOpenSettings={() => void ipc.openSettingsWindow()}
             onOpenCommandPalette={openCommandPalette}
             onOpenUrlDialog={openUrlModal}
@@ -2457,12 +2565,15 @@ export function App() {
           <TopBar
             os={os()}
             maximized={maximized()}
+            fullscreen={fullscreen()}
             title={displayPrimaryTitle()}
             subtitle={displaySubtitle()}
             backLabel={activePluginName()}
             loading={!streamReady()}
             visible={hudVisible()}
             pinned={pinned()}
+            updateStatus={autoUpdate.status()}
+            onActivateUpdate={() => void autoUpdate.triggerUpdate()}
             onBack={() => void stopAndReturnToBrowse()}
             onTogglePin={() => void togglePin()}
             onEnterMiniPlayer={() => void enterMiniPlayer()}

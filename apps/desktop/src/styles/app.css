@@ -3275,3 +3275,69 @@ input:focus-visible {
   color: var(--browse-text);
   white-space: nowrap;
 }
+
+/* ---------- Minimalist Seamless Auto-Update Pill ---------- */
+
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--browse-border);
+  border-radius: var(--radius-pill);
+  background: var(--browse-surface);
+  color: var(--browse-text);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.update-pill:hover:not(:disabled) {
+  background: var(--browse-surface-hover);
+  border-color: var(--browse-text-secondary);
+}
+
+.update-pill--busy {
+  opacity: 0.78;
+  cursor: default;
+}
+
+.update-pill--ready {
+  border-color: var(--browse-accent);
+}
+
+.update-pill--error {
+  border-color: #d9534f;
+  color: #d9534f;
+}
+
+.update-pill--compact {
+  height: 20px;
+  padding: 0 7px;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--text-primary);
+}
+
+.update-pill--compact:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.update-pill--compact.update-pill--ready {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.update-pill--compact.update-pill--error {
+  border-color: #f87171;
+  color: #f87171;
+}

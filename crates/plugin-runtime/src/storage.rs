@@ -373,6 +373,14 @@ impl PluginStorage {
         .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
         Ok(())
     }
+
+    /// Flushes WAL pages into the main SQLite database file before clean shutdown/restart.
+    pub fn checkpoint(&self) -> Result<(), PluginRuntimeError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| PluginRuntimeError::StorageError(e.to_string()))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

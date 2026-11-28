@@ -4,6 +4,7 @@ mod compositor;
 mod default_handler;
 mod ios_player;
 mod player_menu;
+mod updater;
 mod window_geometry;
 
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
 #[cfg(target_os = "ios")]
 use crate::ios_player::IosPlayerEngine;
+use crate::updater::UpdateManager;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -270,6 +272,22 @@ pub fn run() {
             let shader_dir = resolve_shader_dir(app);
             let plugin_dirs = resolve_plugin_dirs(app);
             let plugin_db = resolve_plugin_db_path(app);
+            let app_data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("zoet"));
+            let app_cache_dir = app
+                .path()
+                .app_cache_dir()
+                .or_else(|_| app.path().app_data_dir())
+                .unwrap_or_else(|_| std::env::temp_dir().join("zoet"));
+            let updater = Arc::new(UpdateManager::new(HOST_VERSION, app_data_dir, app_cache_dir));
+
+            // Restore window geometry before reveal when relaunched from an auto-update.
+            #[cfg(desktop)]
+            if let Some(geom) = updater.peek_startup_handoff().and_then(|h| h.window) {
+                updater::apply_window_geometry(app.handle(), &geom);
+            }
 
             let plugins = Arc::new(PluginCatalog::load_from_sources(&plugin_dirs, HOST_VERSION));
             if let Ok(mut guard) = shared_catalog.lock() {
@@ -395,7 +413,11 @@ pub fn run() {
                 settings_open_requested,
                 settings_prewarm_started,
                 app_exiting,
+                updater: Arc::clone(&updater),
             });
+
+            #[cfg(desktop)]
+            updater.start_background(app.handle().clone());
 
             // Safety fallback: if frontend JS takes unusually long to call `reveal_main_window`,
             // reveal and focus the main window after 350ms so the app never stays invisible.
@@ -484,6 +506,13 @@ pub fn run() {
             commands::ios_set_video_gravity,
             commands::ios_haptic,
             commands::ios_set_now_playing_meta,
+            commands::updater_get_status,
+            commands::updater_check_now,
+            commands::updater_download_update,
+            commands::updater_commit_restart,
+            commands::updater_take_handoff,
+            commands::updater_request_restart,
+            commands::open_external_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Zoet desktop application")

@@ -12,6 +12,7 @@ import type {
   PlaybackSnapshot,
   PluginDescriptor,
   RecentMediaItem,
+  UpdateStatus,
   ViewportRect,
 } from "../lib/types";
 import {
@@ -31,6 +32,7 @@ import {
   VolumeIcon,
 } from "./Icons";
 import { PluginsView } from "./PluginsView";
+import { UpdatePill } from "./UpdatePill";
 
 /** Zoet's own home view (local files & recent). */
 export const HOME_TAB = "local";
@@ -58,6 +60,8 @@ interface BrowseViewProps {
   miniTitle: string;
   toastMessage?: string | null;
   snapshot: PlaybackSnapshot;
+  updateStatus?: UpdateStatus;
+  onActivateUpdate?: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
   onOpenUrlDialog: () => void;
@@ -259,6 +263,12 @@ export function BrowseView(props: BrowseViewProps) {
           <span class="strip-title">{openedPlugin()?.name ?? t("common.plugins")}</span>
         </Show>
         <div class="browse-strip-actions">
+          <Show when={props.updateStatus && props.onActivateUpdate}>
+            <UpdatePill
+              status={props.updateStatus!}
+              onActivate={() => props.onActivateUpdate?.()}
+            />
+          </Show>
           <button
             type="button"
             class="icon-btn browse-settings-btn"

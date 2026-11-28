@@ -25,6 +25,7 @@ use crate::default_handler::{self, DefaultMediaHandlerStatus};
 #[cfg(desktop)]
 use crate::player_menu;
 use crate::player_menu::{PlayerMenuContext, PlayerMenuUiState};
+use crate::updater::{self, UpdateHandoffPayload, UpdateManager, UpdateStatus};
 use crate::window_geometry;
 
 /// Minimal host-window operations needed by IPC command handlers.
@@ -566,6 +567,7 @@ pub struct AppState {
     #[cfg_attr(not(desktop), allow(dead_code))]
     pub settings_prewarm_started: Arc<AtomicBool>,
     pub app_exiting: Arc<AtomicBool>,
+    pub updater: Arc<UpdateManager>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1532,6 +1534,114 @@ pub async fn ios_set_now_playing_meta(
     );
     #[cfg(not(target_os = "ios"))]
     let _ = (title, subtitle, artwork_url);
+    Ok(())
+}
+
+// ---------- Seamless Auto-Update ----------
+
+#[tauri::command]
+pub fn updater_get_status(state: State<'_, AppState>) -> UpdateStatus {
+    state.updater.status()
+}
+
+#[tauri::command]
+pub async fn updater_check_now(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UpdateStatus, String> {
+    let mgr = Arc::clone(&state.updater);
+    tauri::async_runtime::spawn_blocking(move || mgr.check_manual(&app))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn updater_download_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UpdateStatus, String> {
+    state.updater.start_download(app)
+}
+
+#[tauri::command]
+pub fn updater_take_handoff(state: State<'_, AppState>) -> Option<UpdateHandoffPayload> {
+    state.updater.take_startup_handoff()
+}
+
+#[tauri::command]
+pub fn updater_request_restart(app: AppHandle) {
+    let _ = app.emit_to("main", "zoet://updater-request-restart", ());
+}
+
+#[tauri::command]
+pub async fn updater_commit_restart(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    app_state: Value,
+) -> Result<(), String> {
+    state.app_exiting.store(true, Ordering::Release);
+
+    // 1. Capture native window geometry before shutdown.
+    let window_geom = updater::capture_window_geometry(&app);
+
+    // 2. Close auxiliary settings window if open.
+    if let Some(settings_win) = app.get_webview_window("settings") {
+        let _ = settings_win.destroy();
+    }
+
+    // 3. Cleanly stop/shutdown libmpv, checkpoint SQLite WAL, write handoff, and spawn helper.
+    let engine = Arc::clone(&state.core.engine);
+    let plugin_storage = Arc::clone(&state.plugin_storage);
+    let mgr = Arc::clone(&state.updater);
+    let app_for_commit = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = engine.stop();
+        engine.shutdown();
+        let _ = plugin_storage.checkpoint();
+        mgr.commit_restart(&app_for_commit, app_state, window_geom)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    // 4. Exit cleanly so the detached helper applies the update and relaunches Zoet.
+    app.exit(0);
+    Ok(())
+}
+
+/// Opens a trusted https:// release URL in the system browser when in-place self-update
+/// is unavailable (e.g. DMG mount or unbundled dev build).
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = Url::parse(url.trim()).map_err(|e| format!("invalid URL: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("only https:// URLs may be opened externally".to_string());
+    }
+    let normalized = parsed.as_str().to_string();
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg(&normalized)
+            .spawn()
+            .map_err(|e| format!("open URL failed: {e}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &normalized])
+            .spawn()
+            .map_err(|e| format!("open URL failed: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&normalized)
+            .spawn()
+            .map_err(|e| format!("open URL failed: {e}"))?;
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = normalized;
+    }
     Ok(())
 }
 

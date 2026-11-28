@@ -254,3 +254,70 @@ export interface PlayerMenuUiState {
   pinned: boolean;
   statsVisible: boolean;
 }
+
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "verifying"
+  | "ready_to_restart"
+  | "flushing"
+  | "installing"
+  | "error";
+
+export interface UpdateStatus {
+  current: string;
+  latest?: string;
+  available: boolean;
+  state: UpdatePhase;
+  progress: number;
+  can_apply: boolean;
+  release_url?: string;
+  notes?: string;
+  error?: string;
+}
+
+export interface WindowGeometry {
+  visible: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+  fullscreen: boolean;
+}
+
+export interface UpdateHandoffPayload {
+  schema_version: number;
+  from_version: string;
+  to_version: string;
+  created_at_ms: number;
+  ttl_ms: number;
+  window?: WindowGeometry;
+  app_state: Record<string, unknown>;
+}
+
+export interface ZoetHandoffState {
+  mode: WindowMode;
+  activeTab: string;
+  mediaPath: string | null;
+  mediaTitle: string | null;
+  timePos: number;
+  paused: boolean;
+  volume: number;
+  muted: boolean;
+  speed: number;
+  upscalePreset: UpscalePreset;
+  splitCompare: boolean;
+  pinned: boolean;
+  pluginSession?: ActivePluginSession | null;
+}
+
+export const INITIAL_UPDATE_STATUS: UpdateStatus = {
+  current: "0.0.0",
+  available: false,
+  state: "idle",
+  progress: 0,
+  can_apply: false,
+};

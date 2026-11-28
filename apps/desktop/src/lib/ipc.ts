@@ -17,6 +17,8 @@ import type {
   PlayerMenuUiState,
   PluginDescriptor,
   PluginProgressSnapshot,
+  UpdateHandoffPayload,
+  UpdateStatus,
   UpscalePreset,
   UpscaleStatus,
   ViewportRect,
@@ -24,7 +26,7 @@ import type {
 } from "./types";
 import type { AppSettings } from "./settingsStore";
 import type { ThemePreference } from "./themePreference";
-import { INITIAL_UPSCALE_STATUS } from "./types";
+import { INITIAL_UPDATE_STATUS, INITIAL_UPSCALE_STATUS } from "./types";
 
 export const VIDEO_EXTENSIONS = [
   "mp4",
@@ -658,4 +660,60 @@ export async function listenFileDrop(
       }
     }
   });
+}
+
+// ---------- Seamless Auto-Update ----------
+
+export async function updaterGetStatus(): Promise<UpdateStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPDATE_STATUS;
+  return invoke<UpdateStatus>("updater_get_status");
+}
+
+export async function updaterCheckNow(): Promise<UpdateStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPDATE_STATUS;
+  return invoke<UpdateStatus>("updater_check_now");
+}
+
+export async function updaterDownloadUpdate(): Promise<UpdateStatus> {
+  if (!isTauriRuntime()) return INITIAL_UPDATE_STATUS;
+  return invoke<UpdateStatus>("updater_download_update");
+}
+
+export async function updaterCommitRestart(appState: Record<string, unknown>): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("updater_commit_restart", { appState });
+}
+
+export async function updaterTakeHandoff(): Promise<UpdateHandoffPayload | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<UpdateHandoffPayload | null>("updater_take_handoff");
+}
+
+export async function updaterRequestRestart(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("updater_request_restart");
+}
+
+export async function listenUpdaterStatus(
+  onStatus: (status: UpdateStatus) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<UpdateStatus>("updater-status", (ev) => {
+    onStatus(ev.payload);
+  });
+}
+
+export async function listenUpdaterRestartRequest(onRequest: () => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<void>("zoet://updater-request-restart", () => {
+    onRequest();
+  });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("open_external_url", { url });
 }

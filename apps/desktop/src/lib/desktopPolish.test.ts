@@ -26,6 +26,11 @@ import {
 import { buildPlayerContextMenu } from "./playerContextMenuModel";
 import { LongPressSpeedController, resolveShortcut } from "./shortcuts";
 import { INITIAL_SNAPSHOT, INITIAL_UPSCALE_STATUS } from "./types";
+import {
+  RECENT_INPUT_GUARD_MS,
+  shouldAutoCommitRestart,
+  SMART_AUTO_RESTART_WINDOW_MS,
+} from "./useAutoUpdate";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -247,5 +252,60 @@ describe("extensible i18n engine and en/zh catalog parity", () => {
     expect(zhMenu.find((n) => n.id === "togglePause")).toMatchObject({ label: "暂停" });
     expect(zhMenu.find((n) => n.id === "stats")).toMatchObject({ label: "播放统计" });
     expect(zhMenu.find((n) => n.id === "copyPath")).toMatchObject({ label: "复制文件路径" });
+  });
+});
+
+describe("auto-update smart restart gate", () => {
+  it("pauses restart during active video playback, slow downloads, or recent typing", () => {
+    const now = 100_000;
+    // Fast click + idle browse view + no recent typing -> auto-restart allowed
+    expect(
+      shouldAutoCommitRestart({
+        clickedAt: now - 3_000,
+        lastInputAt: now - RECENT_INPUT_GUARD_MS - 100,
+        now,
+        activelyPlaying: false,
+      }),
+    ).toBe(true);
+
+    // Actively playing video -> MUST pause at ready_to_restart instead of interrupting
+    expect(
+      shouldAutoCommitRestart({
+        clickedAt: now - 1_000,
+        lastInputAt: 0,
+        now,
+        activelyPlaying: true,
+      }),
+    ).toBe(false);
+
+    // Download took longer than 8s window -> pause for explicit click
+    expect(
+      shouldAutoCommitRestart({
+        clickedAt: now - SMART_AUTO_RESTART_WINDOW_MS - 1,
+        lastInputAt: 0,
+        now,
+        activelyPlaying: false,
+      }),
+    ).toBe(false);
+
+    // User typed recently -> pause
+    expect(
+      shouldAutoCommitRestart({
+        clickedAt: now - 1_000,
+        lastInputAt: now - 500,
+        now,
+        activelyPlaying: false,
+      }),
+    ).toBe(false);
+
+    // Background completion without explicit click -> pause
+    expect(
+      shouldAutoCommitRestart({
+        clickedAt: null,
+        lastInputAt: 0,
+        now,
+        activelyPlaying: false,
+      }),
+    ).toBe(false);
   });
 });

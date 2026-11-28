@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { t } from "../lib/i18n";
+import type { UpdateStatus } from "../lib/types";
 import {
   BackIcon,
   CloseIcon,
@@ -9,16 +10,20 @@ import {
   PinIcon,
   RestoreIcon,
 } from "./Icons";
+import { UpdatePill } from "./UpdatePill";
 
 interface TopBarProps {
   os: string;
   maximized: boolean;
+  fullscreen?: boolean;
   title: string;
   subtitle?: string;
   backLabel?: string;
   loading?: boolean;
   visible: boolean;
   pinned: boolean;
+  updateStatus?: UpdateStatus;
+  onActivateUpdate?: () => void;
   onBack: () => void;
   onTogglePin: () => void;
   onEnterMiniPlayer: () => void;
@@ -90,6 +95,13 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div class="top-bar-right">
+        <Show when={!props.fullscreen && props.updateStatus && props.onActivateUpdate}>
+          <UpdatePill
+            status={props.updateStatus!}
+            onActivate={() => props.onActivateUpdate?.()}
+            compact
+          />
+        </Show>
         <button
           type="button"
           class="icon-btn"

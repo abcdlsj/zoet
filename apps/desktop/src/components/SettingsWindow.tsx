@@ -27,7 +27,7 @@ import {
   type HudAutoHideMs,
 } from "../lib/settingsStore";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
-import type { UpscalePreset } from "../lib/types";
+import { INITIAL_UPDATE_STATUS, type UpdateStatus, type UpscalePreset } from "../lib/types";
 import { CheckIcon, CloseIcon } from "./Icons";
 
 type SettingsTab = "general" | "shortcuts";
@@ -135,6 +135,8 @@ export function SettingsWindow() {
   const [armedReset, setArmedReset] = createSignal(false);
   const [resetNotice, setResetNotice] = createSignal(false);
   const [entering, setEntering] = createSignal(false);
+  const [updateStatus, setUpdateStatus] = createSignal<UpdateStatus>(INITIAL_UPDATE_STATUS);
+  const [checkingUpdate, setCheckingUpdate] = createSignal(false);
   let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -216,14 +218,79 @@ export function SettingsWindow() {
     resetTimer = setTimeout(() => setArmedReset(false), 3000);
   }
 
+  async function handleCheckForUpdates() {
+    if (checkingUpdate()) return;
+    setCheckingUpdate(true);
+    try {
+      const next = await ipc.updaterCheckNow();
+      setUpdateStatus(next);
+    } catch (err) {
+      setUpdateStatus((prev) => ({ ...prev, error: String(err) }));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
+  async function handleApplyUpdateAction() {
+    const st = updateStatus();
+    if (st.state === "ready_to_restart") {
+      await ipc.updaterRequestRestart();
+      return;
+    }
+    if (!st.available) return;
+    if (!st.can_apply) {
+      if (st.release_url) {
+        await ipc.openExternalUrl(st.release_url);
+      }
+      return;
+    }
+    try {
+      const next = await ipc.updaterDownloadUpdate();
+      setUpdateStatus(next);
+    } catch (err) {
+      setUpdateStatus((prev) => ({ ...prev, state: "error", error: String(err) }));
+    }
+  }
+
+  function updateSummaryText(): string {
+    const st = updateStatus();
+    const ver = st.latest ?? "";
+    if (checkingUpdate() || st.state === "checking") {
+      return t("settings.updateChecking");
+    }
+    switch (st.state) {
+      case "downloading":
+        return t("settings.updateDownloading", {
+          version: ver,
+          progress: Math.max(0, Math.min(99, st.progress || 0)),
+        });
+      case "verifying":
+        return t("settings.updateVerifying", { version: ver });
+      case "ready_to_restart":
+        return t("settings.updateReady", { version: ver });
+      case "flushing":
+      case "installing":
+        return t("settings.updateInstalling", { version: ver });
+      case "error":
+        return st.error ?? t("update.errorTip");
+      default:
+        if (st.available && ver) {
+          return t("settings.updateAvailable", { version: ver });
+        }
+        return st.error ?? t("settings.updateUpToDate");
+    }
+  }
+
   onMount(() => {
     void (async () => {
-      const [info, handlerStatus] = await Promise.all([
+      const [info, handlerStatus, updStatus] = await Promise.all([
         ipc.getPlatformInfo(),
         ipc.getDefaultMediaHandlerStatus().catch(() => null),
+        ipc.updaterGetStatus().catch(() => INITIAL_UPDATE_STATUS),
       ]);
       setOs(info.os);
       setDefaultHandler(handlerStatus);
+      setUpdateStatus(updStatus);
       document.documentElement.dataset.glass = info.glassMaterial;
       await ipc.setWindowTheme(settings().theme);
       requestAnimationFrame(() => {
@@ -262,12 +329,19 @@ export function SettingsWindow() {
 
     let unlisten: (() => void) | undefined;
     let unlistenShown: (() => void) | undefined;
+    let unlistenUpdater: (() => void) | undefined;
     let disposed = false;
     void ipc.listenSettingsChanged((incoming) => {
       setSettings(normalizeAppSettings(incoming));
     }).then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
+    });
+    void ipc.listenUpdaterStatus((st) => {
+      setUpdateStatus(st);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenUpdater = fn;
     });
     void ipc.listenSettingsShown(() => {
       const fresh = loadAppSettings();
@@ -280,6 +354,10 @@ export function SettingsWindow() {
         (status) => setDefaultHandler(status),
         () => {},
       );
+      void ipc.updaterGetStatus().then(
+        (status) => setUpdateStatus(status),
+        () => {},
+      );
     }).then((fn) => {
       if (disposed) fn();
       else unlistenShown = fn;
@@ -289,6 +367,7 @@ export function SettingsWindow() {
       disposed = true;
       unlisten?.();
       unlistenShown?.();
+      unlistenUpdater?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
@@ -668,6 +747,61 @@ export function SettingsWindow() {
                       <span>{t("settings.defaultPlayerApplied")}</span>
                     </span>
                   </Show>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <h2 class="settings-group-title">{t("settings.groupAbout")}</h2>
+            <div class="settings-card">
+              <div class="settings-item">
+                <div class="settings-item-copy">
+                  <span class="settings-item-label tabular-nums">
+                    {t("settings.version", { version: `v${updateStatus().current}` })}
+                  </span>
+                  <span class="settings-item-desc">{updateSummaryText()}</span>
+                </div>
+                <div class="settings-item-actions">
+                  <Show
+                    when={
+                      updateStatus().state === "ready_to_restart" ||
+                      (updateStatus().available &&
+                        updateStatus().state !== "downloading" &&
+                        updateStatus().state !== "verifying" &&
+                        updateStatus().state !== "installing")
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="ghost-btn"
+                      onClick={() => void handleApplyUpdateAction()}
+                    >
+                      {updateStatus().state === "ready_to_restart"
+                        ? t("settings.updateRestartBtn")
+                        : updateStatus().can_apply
+                          ? t("settings.updateDownloadBtn", {
+                              version: updateStatus().latest ?? "",
+                            })
+                          : t("settings.updateReleaseBtn")}
+                    </button>
+                  </Show>
+                  <button
+                    type="button"
+                    class="ghost-btn"
+                    disabled={
+                      checkingUpdate() ||
+                      updateStatus().state === "checking" ||
+                      updateStatus().state === "downloading" ||
+                      updateStatus().state === "verifying" ||
+                      updateStatus().state === "installing"
+                    }
+                    onClick={() => void handleCheckForUpdates()}
+                  >
+                    {checkingUpdate() || updateStatus().state === "checking"
+                      ? t("settings.updateCheckingBtn")
+                      : t("settings.updateCheckBtn")}
+                  </button>
                 </div>
               </div>
             </div>
