@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, MessageReceiver};
+use objc2::runtime::{AnyClass, AnyObject, Bool, MessageReceiver};
 use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSColor,
@@ -64,7 +64,12 @@ impl MacCompositor {
             .ok_or_else(|| "NSWindow has no contentView".to_string())?;
         content_view.setWantsLayer(true);
 
-        enforce_transparent_webviews(&content_view);
+        let webview_cfg = configure_native_webviews(&content_view);
+        info!(
+            high_refresh_unlocked = webview_cfg.high_refresh_unlocked,
+            overscroll_disabled = webview_cfg.overscroll_disabled,
+            "configured main WKWebView transparency, 120Hz ProMotion, and overscroll"
+        );
 
         let bounds = content_view.bounds();
         let glass_material = detect_glass_material();
@@ -466,7 +471,7 @@ pub fn attach_auxiliary_glass_backdrop(window: &WebviewWindow) {
             return;
         };
         content_view.setWantsLayer(true);
-        enforce_transparent_webviews(&content_view);
+        let _ = configure_native_webviews(&content_view);
 
         let bounds = content_view.bounds();
         let glass = create_browse_glass_view(mtm, bounds, detect_glass_material());
@@ -691,6 +696,48 @@ mod macos_tests {
         assert!(!create_timing_function(tf_cls, true).is_null());
         assert!(!create_timing_function(tf_cls, false).is_null());
         let _ = prefers_reduced_motion();
+    }
+
+    #[test]
+    fn wkpreferences_120hz_unlock_toggles_cleanly() {
+        let Some(prefs_cls) = AnyClass::get(c"WKPreferences") else {
+            return;
+        };
+        // Runtime selector verification is thread-safe; instantiating WKPreferences requires
+        // the macOS main thread (`RELEASE_ASSERT(isMainThread())` inside WebKit).
+        let has_features: bool =
+            unsafe { msg_send![prefs_cls, respondsToSelector: sel!(_features)] };
+        let has_experimental: bool =
+            unsafe { msg_send![prefs_cls, respondsToSelector: sel!(_experimentalFeatures)] };
+        assert!(
+            has_features || has_experimental,
+            "WKPreferences should expose _features or _experimentalFeatures on macOS"
+        );
+        let has_set_feature: bool = unsafe {
+            msg_send![
+                prefs_cls,
+                instancesRespondToSelector: sel!(_setEnabled:forFeature:)
+            ]
+        };
+        let has_set_experimental: bool = unsafe {
+            msg_send![
+                prefs_cls,
+                instancesRespondToSelector: sel!(_setEnabled:forExperimentalFeature:)
+            ]
+        };
+        assert!(
+            has_set_feature || has_set_experimental,
+            "WKPreferences instances should expose _setEnabled:forFeature:"
+        );
+
+        if MainThreadMarker::new().is_some() {
+            unsafe {
+                let raw: *mut AnyObject = msg_send![prefs_cls, alloc];
+                let prefs: *mut AnyObject = msg_send![raw, init];
+                assert!(!prefs.is_null());
+                assert!(disable_60fps_cap_on_preferences(&*prefs));
+            }
+        }
     }
 }
 
@@ -961,17 +1008,149 @@ fn apply_container_geometry(
     }
 }
 
-fn enforce_transparent_webviews(root: &NSView) {
-    let key = NSString::from_str("drawsBackground");
+#[derive(Debug, Default, Clone, Copy)]
+struct NativeWebViewConfig {
+    high_refresh_unlocked: bool,
+    overscroll_disabled: usize,
+}
+
+/// Configures every `WKWebView` inside `root` for transparent native glass compositing,
+/// native 120Hz ProMotion rendering (disabling WebKit's default 60fps cap), and disabled
+/// browser swipe/zoom/rubber-band overscroll gestures.
+fn configure_native_webviews(root: &NSView) -> NativeWebViewConfig {
+    let mut result = NativeWebViewConfig::default();
+    configure_native_webviews_recursive(root, &mut result);
+    result
+}
+
+fn configure_native_webviews_recursive(root: &NSView, result: &mut NativeWebViewConfig) {
+    let draws_bg_key = NSString::from_str("drawsBackground");
     let no_val = NSNumber::new_bool(false);
 
     for subview in root.subviews().iter() {
         let cls_name = subview.class().name().to_string_lossy();
         if cls_name.contains("WebView") {
-            let _: () = unsafe { msg_send![&*subview, setValue: &*no_val, forKey: &*key] };
+            let view_obj: &AnyObject = &subview;
+            unsafe {
+                let _: () = msg_send![view_obj, setValue: &*no_val, forKey: &*draws_bg_key];
+            }
+            if unlock_webview_120hz(view_obj) {
+                result.high_refresh_unlocked = true;
+            }
+            result.overscroll_disabled += disable_webview_overscroll(view_obj);
         }
-        enforce_transparent_webviews(&subview);
+        configure_native_webviews_recursive(&subview, result);
     }
+}
+
+/// Disables WebKit's default 60fps cap (`PreferPageRenderingUpdatesNear60FPSEnabled`) on
+/// ProMotion displays so scrolling, scrubber dragging, HUD transitions, and Settings run at
+/// native 120Hz. Uses runtime selector checks so future macOS versions degrade cleanly.
+fn unlock_webview_120hz(web_view: &AnyObject) -> bool {
+    unsafe {
+        let has_config: bool = msg_send![web_view, respondsToSelector: sel!(configuration)];
+        if !has_config {
+            return false;
+        }
+        let config: *mut AnyObject = msg_send![web_view, configuration];
+        if config.is_null() {
+            return false;
+        }
+        let has_prefs: bool = msg_send![config, respondsToSelector: sel!(preferences)];
+        if !has_prefs {
+            return false;
+        }
+        let prefs: *mut AnyObject = msg_send![config, preferences];
+        if prefs.is_null() {
+            return false;
+        }
+        disable_60fps_cap_on_preferences(&*prefs)
+    }
+}
+
+fn disable_60fps_cap_on_preferences(prefs: &AnyObject) -> bool {
+    let Some(prefs_cls) = AnyClass::get(c"WKPreferences") else {
+        return false;
+    };
+    let Some(array_cls) = AnyClass::get(c"NSArray") else {
+        return false;
+    };
+    let Some(string_cls) = AnyClass::get(c"NSString") else {
+        return false;
+    };
+
+    let target_key = "PreferPageRenderingUpdatesNear60FPSEnabled";
+    let variants = [
+        (sel!(_features), sel!(_setEnabled:forFeature:)),
+        (
+            sel!(_experimentalFeatures),
+            sel!(_setEnabled:forExperimentalFeature:),
+        ),
+    ];
+
+    for (list_sel, set_sel) in variants {
+        unsafe {
+            let class_responds: bool = msg_send![prefs_cls, respondsToSelector: list_sel];
+            let inst_responds: bool = msg_send![prefs, respondsToSelector: set_sel];
+            if !class_responds || !inst_responds {
+                continue;
+            }
+            let features: *mut AnyObject = prefs_cls.send_message(list_sel, ());
+            if features.is_null() {
+                continue;
+            }
+            let is_array: bool = msg_send![features, isKindOfClass: array_cls];
+            if !is_array {
+                continue;
+            }
+            let count: usize = msg_send![features, count];
+            for idx in 0..count {
+                let feature: *mut AnyObject = msg_send![features, objectAtIndex: idx];
+                if feature.is_null() {
+                    continue;
+                }
+                let has_key: bool = msg_send![feature, respondsToSelector: sel!(key)];
+                if !has_key {
+                    continue;
+                }
+                let key_obj: *mut AnyObject = msg_send![feature, key];
+                if key_obj.is_null() {
+                    continue;
+                }
+                let is_str: bool = msg_send![key_obj, isKindOfClass: string_cls];
+                if !is_str {
+                    continue;
+                }
+                let key_str: &NSString = &*(key_obj as *const NSString);
+                if key_str.to_string() == target_key {
+                    let (): () = prefs.send_message(set_sel, (Bool::NO, feature));
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn disable_webview_overscroll(web_view: &AnyObject) -> usize {
+    let mut applied = 0;
+    let bool_setters = [
+        sel!(setAllowsBackForwardNavigationGestures:),
+        sel!(setAllowsMagnification:),
+        sel!(_setRubberBandingEnabled:),
+        sel!(_setAlwaysBounceVertical:),
+        sel!(_setAlwaysBounceHorizontal:),
+    ];
+    for setter in bool_setters {
+        unsafe {
+            let responds: bool = msg_send![web_view, respondsToSelector: setter];
+            if responds {
+                let (): () = web_view.send_message(setter, (Bool::NO,));
+                applied += 1;
+            }
+        }
+    }
+    applied
 }
 
 /// Runtime-detects whether macOS 26+ Liquid Glass (`NSGlassEffectView`) is available.
