@@ -253,6 +253,18 @@ export async function openSettingsWindow(): Promise<void> {
   await invoke("open_settings_window");
 }
 
+export async function revealSettingsWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("reveal_settings_window");
+}
+
+export async function listenSettingsShown(onShown: () => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<void>("zoet://settings-shown", () => {
+    onShown();
+  });
+}
+
 export async function setAutoFitWindow(enabled: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("set_auto_fit_window", { enabled });

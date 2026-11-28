@@ -134,10 +134,23 @@ export function SettingsWindow() {
   const [clearedNotice, setClearedNotice] = createSignal(false);
   const [armedReset, setArmedReset] = createSignal(false);
   const [resetNotice, setResetNotice] = createSignal(false);
+  const [entering, setEntering] = createSignal(false);
   let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
   let resetNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let enterRafId: number | undefined;
+  let enterClearTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function triggerEntrance() {
+    if (enterRafId !== undefined) cancelAnimationFrame(enterRafId);
+    if (enterClearTimer) clearTimeout(enterClearTimer);
+    setEntering(false);
+    enterRafId = requestAnimationFrame(() => {
+      setEntering(true);
+      enterClearTimer = setTimeout(() => setEntering(false), 200);
+    });
+  }
 
   createEffect(() => {
     applyWindowOpacity(settings().windowOpacity);
@@ -213,6 +226,9 @@ export function SettingsWindow() {
       setDefaultHandler(handlerStatus);
       document.documentElement.dataset.glass = info.glassMaterial;
       await ipc.setWindowTheme(settings().theme);
+      requestAnimationFrame(() => {
+        void ipc.revealSettingsWindow();
+      });
     })();
 
     const onStorage = (e: StorageEvent) => {
@@ -245,6 +261,7 @@ export function SettingsWindow() {
     window.addEventListener("keydown", onKeyDown);
 
     let unlisten: (() => void) | undefined;
+    let unlistenShown: (() => void) | undefined;
     let disposed = false;
     void ipc.listenSettingsChanged((incoming) => {
       setSettings(normalizeAppSettings(incoming));
@@ -252,16 +269,34 @@ export function SettingsWindow() {
       if (disposed) fn();
       else unlisten = fn;
     });
+    void ipc.listenSettingsShown(() => {
+      const fresh = loadAppSettings();
+      setSettings(fresh);
+      setArmedClearHistory(false);
+      setArmedReset(false);
+      setDefaultHandlerError(null);
+      triggerEntrance();
+      void ipc.getDefaultMediaHandlerStatus().then(
+        (status) => setDefaultHandler(status),
+        () => {},
+      );
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenShown = fn;
+    });
 
     onCleanup(() => {
       disposed = true;
       unlisten?.();
+      unlistenShown?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
       if (clearedTimer) clearTimeout(clearedTimer);
       if (resetTimer) clearTimeout(resetTimer);
       if (resetNoticeTimer) clearTimeout(resetNoticeTimer);
+      if (enterRafId !== undefined) cancelAnimationFrame(enterRafId);
+      if (enterClearTimer) clearTimeout(enterClearTimer);
     });
   });
 
@@ -320,11 +355,11 @@ export function SettingsWindow() {
         </Show>
       </header>
 
-      <main class="settings-window-body">
+      <main class="settings-window-body" classList={{ "is-entering": entering() }}>
         <Show
           when={tab() === "general"}
           fallback={
-            <div class="shortcuts-reference">
+            <div class="shortcuts-reference settings-tab-panel">
               <For each={buildShortcutGroups(isMac())}>
                 {(group) => (
                   <section class="settings-group">
@@ -350,7 +385,8 @@ export function SettingsWindow() {
             </div>
           }
         >
-          <section class="settings-group">
+          <div class="settings-tab-panel settings-general-panel">
+            <section class="settings-group">
             <h2 class="settings-group-title">{t("settings.groupAppearance")}</h2>
             <div class="settings-card">
               <div class="settings-item">
@@ -653,7 +689,8 @@ export function SettingsWindow() {
                   ? t("settings.resetConfirm")
                   : t("settings.resetDefaults")}
             </button>
-          </footer>
+            </footer>
+          </div>
         </Show>
       </main>
     </div>

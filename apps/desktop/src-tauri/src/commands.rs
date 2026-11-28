@@ -541,6 +541,10 @@ pub struct AppState {
     pub thumbnails: Arc<ThumbnailCache>,
     pub main_window_revealed: Arc<AtomicBool>,
     pub pending_open_file: Arc<Mutex<Option<String>>>,
+    pub settings_ready: Arc<AtomicBool>,
+    pub settings_open_requested: Arc<AtomicBool>,
+    pub settings_prewarm_started: Arc<AtomicBool>,
+    pub app_exiting: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -585,6 +589,7 @@ pub async fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInf
 /// unstyled flash and activating Zoet cleanly in front of launchers like Raycast or Spotlight.
 #[tauri::command]
 pub async fn reveal_main_window(
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -596,6 +601,7 @@ pub async fn reveal_main_window(
             std::thread::sleep(std::time::Duration::from_millis(120));
             compositor::activate_and_focus_window(&win_follow);
         });
+        schedule_settings_prewarm(app);
     }
     Ok(())
 }
@@ -845,51 +851,166 @@ pub async fn sync_hud_glass_surfaces(
     Ok(())
 }
 
-/// Opens (or focuses) the dedicated Settings window on desktop platforms.
-#[tauri::command]
-pub async fn open_settings_window(app: AppHandle) -> Result<(), String> {
+#[cfg(desktop)]
+fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    if let Some(existing) = app.get_webview_window("settings") {
+        return Ok(existing);
+    }
+
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        "settings",
+        WebviewUrl::App("index.html?window=settings".into()),
+    )
+    .title("Settings")
+    .inner_size(580.0, 660.0)
+    .min_inner_size(500.0, 480.0)
+    .resizable(true)
+    .visible(false)
+    .focused(false)
+    .center()
+    .transparent(true);
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        // SettingsWindow renders its own frameless header; strip the Win32 bar to avoid double chrome.
+        builder = builder.decorations(false);
+    }
+
+    let win = builder.build().map_err(|e| e.to_string())?;
+    crate::compositor::apply_native_window_chrome(&win);
+
+    // Hide instead of destroying on close so reopening Settings is instantaneous and flicker-free.
+    let app_for_close = app.clone();
+    let win_for_close = win.clone();
+    win.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            let exiting = app_for_close
+                .try_state::<AppState>()
+                .map(|s| s.app_exiting.load(Ordering::Acquire))
+                .unwrap_or(false);
+            if exiting {
+                return;
+            }
+            api.prevent_close();
+            if let Some(state) = app_for_close.try_state::<AppState>() {
+                state.settings_open_requested.store(false, Ordering::Release);
+            }
+            let main_win = app_for_close.get_webview_window("main");
+            crate::compositor::dismiss_auxiliary_window(&win_for_close, main_win.as_ref());
+        }
+    });
+
+    Ok(win)
+}
+
+#[cfg(desktop)]
+fn present_settings_now(app: &AppHandle, win: &WebviewWindow) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.settings_open_requested.store(false, Ordering::Release);
+    }
+    let _ = win.emit("zoet://settings-shown", ());
+    let main_win = app.get_webview_window("main");
+    crate::compositor::present_auxiliary_window(win, main_win.as_ref());
+}
+
+/// Silently pre-warms the hidden Settings WebView shortly after startup so the very first
+/// click on Settings glides open immediately with zero WebView boot lag.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub fn schedule_settings_prewarm(app: AppHandle) {
     #[cfg(not(desktop))]
     {
         let _ = app;
+    }
+    #[cfg(desktop)]
+    {
+        let Some(state) = app.try_state::<AppState>() else {
+            return;
+        };
+        if state.settings_prewarm_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(220));
+            let exiting = app
+                .try_state::<AppState>()
+                .map(|s| s.app_exiting.load(Ordering::Acquire))
+                .unwrap_or(true);
+            if exiting || app.get_webview_window("settings").is_some() {
+                return;
+            }
+            let app_main = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = ensure_settings_window(&app_main);
+            });
+        });
+    }
+}
+
+/// Signals from the Settings frontend that its first frame has painted and theme/glass are ready.
+#[tauri::command]
+pub async fn reveal_settings_window(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, window, state);
         return Ok(());
     }
     #[cfg(desktop)]
     {
-        if let Some(existing) = app.get_webview_window("settings") {
-            let _ = existing.unminimize();
-            let _ = existing.show();
-            let _ = existing.set_focus();
+        state.settings_ready.store(true, Ordering::Release);
+        if state.settings_open_requested.swap(false, Ordering::AcqRel) {
+            present_settings_now(&app, &window);
+        }
+        Ok(())
+    }
+}
+
+/// Opens (or focuses) the dedicated Settings window on desktop platforms.
+#[tauri::command]
+pub async fn open_settings_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, state);
+        return Ok(());
+    }
+    #[cfg(desktop)]
+    {
+        let win = ensure_settings_window(&app)?;
+        if state.settings_ready.load(Ordering::Acquire) {
+            present_settings_now(&app, &win);
             return Ok(());
         }
 
-        let mut builder = WebviewWindowBuilder::new(
-            &app,
-            "settings",
-            WebviewUrl::App("index.html?window=settings".into()),
-        )
-        .title("Settings")
-        .inner_size(580.0, 660.0)
-        .min_inner_size(500.0, 480.0)
-        .resizable(true)
-        .center()
-        .transparent(true);
-
-        #[cfg(target_os = "macos")]
-        {
-            builder = builder
-                .title_bar_style(tauri::TitleBarStyle::Overlay)
-                .hidden_title(true);
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            // SettingsWindow renders its own frameless header; strip the Win32 bar to avoid double chrome.
-            builder = builder.decorations(false);
-        }
-
-        let win = builder.build().map_err(|e| e.to_string())?;
-        crate::compositor::apply_native_window_chrome(&win);
-        let _ = win.set_focus();
+        // First-frame paint is still in flight (rare early click): wait for `reveal_settings_window`
+        // with a short safety fallback so the window never flashes unstyled or stalls hidden.
+        state.settings_open_requested.store(true, Ordering::Release);
+        let app_fallback = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(260));
+            let Some(st) = app_fallback.try_state::<AppState>() else {
+                return;
+            };
+            if st.settings_open_requested.swap(false, Ordering::AcqRel) {
+                st.settings_ready.store(true, Ordering::Release);
+                if let Some(w) = app_fallback.get_webview_window("settings") {
+                    present_settings_now(&app_fallback, &w);
+                }
+            }
+        });
         Ok(())
     }
 }

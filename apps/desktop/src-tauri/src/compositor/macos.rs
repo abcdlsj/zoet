@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::runtime::{AnyClass, AnyObject, MessageReceiver};
+use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSColor,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
@@ -420,6 +420,319 @@ pub fn activate_and_focus_window(window: &WebviewWindow) {
         }
         let _ = win_handle.set_focus();
     });
+}
+
+/// Monotonic animation generation guarding rapid open/close sequences on auxiliary windows
+/// so a delayed fade-out `orderOut` never hides a freshly re-opened window.
+static AUX_WINDOW_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// `NSWindowAnimationBehaviorNone` raw value from AppKit (`NSWindow.h`).
+const NS_WINDOW_ANIMATION_BEHAVIOR_NONE: isize = 2;
+
+/// Vertical glide offset (in AppKit logical points) for auxiliary window entrance/dismissal.
+const AUX_ENTRANCE_OFFSET_Y: f64 = 8.0;
+const AUX_DISMISS_OFFSET_Y: f64 = 5.0;
+const AUX_ENTRANCE_DURATION_SECS: f64 = 0.145;
+const AUX_DISMISS_DURATION_SECS: f64 = 0.095;
+
+/// Attaches the native macOS glass backdrop (`NSGlassEffectView` / `NSVisualEffectView`) to
+/// an auxiliary transparent window (e.g. Settings) and suppresses the default AppKit pop zoom
+/// so Zoet can drive a fast, unified 120Hz entrance & dismissal transition.
+pub fn attach_auxiliary_glass_backdrop(window: &WebviewWindow) {
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Ok(raw_window) = win_handle.ns_window() else {
+            return;
+        };
+        if raw_window.is_null() {
+            return;
+        }
+        // SAFETY: Valid NSWindow pointer owned by Tauri on the main thread.
+        let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+        ns_window.setOpaque(false);
+        ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
+        ns_window.setAlphaValue(0.0);
+        unsafe {
+            let _: () = msg_send![
+                ns_window,
+                setAnimationBehavior: NS_WINDOW_ANIMATION_BEHAVIOR_NONE
+            ];
+        }
+
+        let Some(content_view) = ns_window.contentView() else {
+            return;
+        };
+        content_view.setWantsLayer(true);
+        enforce_transparent_webviews(&content_view);
+
+        let bounds = content_view.bounds();
+        let glass = create_browse_glass_view(mtm, bounds, detect_glass_material());
+        let subviews = content_view.subviews();
+        if let Some(first_subview) = subviews.firstObject() {
+            content_view.addSubview_positioned_relativeTo(
+                &glass,
+                NSWindowOrderingMode::Below,
+                Some(&first_subview),
+            );
+        } else {
+            content_view.addSubview(&glass);
+        }
+    });
+}
+
+/// Presents an auxiliary window (e.g. Settings) centered over `anchor` with a fast, smooth
+/// native AppKit fade + subtle vertical glide, or brings it cleanly to front if already open.
+pub fn present_auxiliary_window(window: &WebviewWindow, anchor: Option<&WebviewWindow>) {
+    let _gen = AUX_WINDOW_ANIM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let win_handle = window.clone();
+    let anchor_handle = anchor.cloned();
+
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Ok(raw_window) = win_handle.ns_window() else {
+            return;
+        };
+        if raw_window.is_null() {
+            return;
+        }
+
+        let app = NSApplication::sharedApplication(mtm);
+        unsafe {
+            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
+        }
+
+        let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+        let minimized = win_handle.is_minimized().unwrap_or(false);
+        if minimized {
+            let _ = win_handle.unminimize();
+        }
+
+        // If already visible and settled, just raise and focus without replaying entrance motion.
+        if !minimized && ns_window.isVisible() && ns_window.alphaValue() > 0.9 {
+            ns_window.makeKeyAndOrderFront(None);
+            let _ = win_handle.set_focus();
+            return;
+        }
+
+        let target_frame = compute_auxiliary_target_frame(ns_window, anchor_handle.as_ref());
+        let reduce_motion = prefers_reduced_motion();
+
+        if reduce_motion {
+            ns_window.setFrame_display(target_frame, true);
+            ns_window.setAlphaValue(0.0);
+            ns_window.makeKeyAndOrderFront(None);
+            animate_window_transition(ns_window, None, 1.0, 0.08, false);
+        } else {
+            let mut start_frame = target_frame;
+            start_frame.origin.y -= AUX_ENTRANCE_OFFSET_Y;
+            ns_window.setFrame_display(start_frame, true);
+            ns_window.setAlphaValue(0.0);
+            ns_window.makeKeyAndOrderFront(None);
+            animate_window_transition(
+                ns_window,
+                Some(target_frame),
+                1.0,
+                AUX_ENTRANCE_DURATION_SECS,
+                true,
+            );
+        }
+
+        let _ = win_handle.set_focus();
+    });
+}
+
+/// Smoothly fades out and hides an auxiliary window without destroying its pre-warmed WebView.
+pub fn dismiss_auxiliary_window(window: &WebviewWindow, refocus: Option<&WebviewWindow>) {
+    let my_gen = AUX_WINDOW_ANIM_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let win_handle = window.clone();
+    let refocus_handle = refocus.cloned();
+
+    let _ = window.run_on_main_thread(move || {
+        let Ok(raw_window) = win_handle.ns_window() else {
+            return;
+        };
+        if raw_window.is_null() {
+            return;
+        }
+        let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+        if !ns_window.isVisible() {
+            return;
+        }
+
+        let reduce_motion = prefers_reduced_motion();
+        if reduce_motion {
+            animate_window_transition(ns_window, None, 0.0, 0.06, false);
+        } else {
+            let mut end_frame = ns_window.frame();
+            end_frame.origin.y -= AUX_DISMISS_OFFSET_Y;
+            animate_window_transition(
+                ns_window,
+                Some(end_frame),
+                0.0,
+                AUX_DISMISS_DURATION_SECS,
+                false,
+            );
+        }
+
+        if let Some(ref anchor_win) = refocus_handle {
+            if let Ok(anchor_raw) = anchor_win.ns_window() {
+                if !anchor_raw.is_null() {
+                    let anchor_ns: &NSWindow = unsafe { &*(anchor_raw as *const NSWindow) };
+                    if anchor_ns.isVisible() {
+                        anchor_ns.makeKeyAndOrderFront(None);
+                    }
+                }
+            }
+        }
+    });
+
+    // Order the window out after the short fade completes unless a newer open cancelled it.
+    let win_hide = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(105));
+        if AUX_WINDOW_ANIM_GEN.load(Ordering::Acquire) != my_gen {
+            return;
+        }
+        let win_main = win_hide.clone();
+        let _ = win_hide.run_on_main_thread(move || {
+            if AUX_WINDOW_ANIM_GEN.load(Ordering::Acquire) != my_gen {
+                return;
+            }
+            if let Ok(raw_window) = win_main.ns_window() {
+                if !raw_window.is_null() {
+                    let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
+                    ns_window.orderOut(None);
+                }
+            }
+        });
+    });
+}
+
+fn prefers_reduced_motion() -> bool {
+    let Some(ws_cls) = AnyClass::get(c"NSWorkspace") else {
+        return false;
+    };
+    unsafe {
+        let ws: *mut AnyObject = msg_send![ws_cls, sharedWorkspace];
+        if ws.is_null() {
+            return false;
+        }
+        msg_send![ws, accessibilityDisplayShouldReduceMotion]
+    }
+}
+
+fn animate_window_transition(
+    ns_window: &NSWindow,
+    target_frame: Option<NSRect>,
+    target_alpha: f64,
+    duration: f64,
+    expo_out: bool,
+) {
+    let Some(ctx_cls) = AnyClass::get(c"NSAnimationContext") else {
+        if let Some(frame) = target_frame {
+            ns_window.setFrame_display(frame, true);
+        }
+        ns_window.setAlphaValue(target_alpha);
+        return;
+    };
+
+    unsafe {
+        let _: () = msg_send![ctx_cls, beginGrouping];
+        let ctx: *mut AnyObject = msg_send![ctx_cls, currentContext];
+        if !ctx.is_null() {
+            let _: () = msg_send![ctx, setDuration: duration];
+            let _: () = msg_send![ctx, setAllowsImplicitAnimation: true];
+            if let Some(tf_cls) = AnyClass::get(c"CAMediaTimingFunction") {
+                let tf = create_timing_function(tf_cls, expo_out);
+                if !tf.is_null() {
+                    let _: () = msg_send![ctx, setTimingFunction: tf];
+                }
+            }
+        }
+        let animator: *mut AnyObject = msg_send![ns_window, animator];
+        if !animator.is_null() {
+            let _: () = msg_send![animator, setAlphaValue: target_alpha];
+            if let Some(frame) = target_frame {
+                let _: () = msg_send![animator, setFrame: frame, display: true];
+            }
+        } else {
+            if let Some(frame) = target_frame {
+                ns_window.setFrame_display(frame, true);
+            }
+            ns_window.setAlphaValue(target_alpha);
+        }
+        let _: () = msg_send![ctx_cls, endGrouping];
+    }
+}
+
+fn create_timing_function(tf_cls: &AnyClass, expo_out: bool) -> *mut AnyObject {
+    let (c1x, c1y, c2x, c2y) = if expo_out {
+        (0.16_f32, 1.0_f32, 0.30_f32, 1.0_f32)
+    } else {
+        (0.25_f32, 0.1_f32, 0.25_f32, 1.0_f32)
+    };
+    unsafe {
+        tf_cls.send_message(sel!(functionWithControlPoints::::), (c1x, c1y, c2x, c2y))
+    }
+}
+
+#[cfg(test)]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn timing_function_and_reduce_motion_selectors_work() {
+        let tf_cls = AnyClass::get(c"CAMediaTimingFunction").expect("CAMediaTimingFunction class");
+        assert!(!create_timing_function(tf_cls, true).is_null());
+        assert!(!create_timing_function(tf_cls, false).is_null());
+        let _ = prefers_reduced_motion();
+    }
+}
+
+fn compute_auxiliary_target_frame(
+    ns_window: &NSWindow,
+    anchor: Option<&WebviewWindow>,
+) -> NSRect {
+    let current = ns_window.frame();
+    let Some(anchor_win) = anchor else {
+        return current;
+    };
+    let Ok(anchor_raw) = anchor_win.ns_window() else {
+        return current;
+    };
+    if anchor_raw.is_null() {
+        return current;
+    }
+    let anchor_ns: &NSWindow = unsafe { &*(anchor_raw as *const NSWindow) };
+    let anchor_frame = anchor_ns.frame();
+    let visible_bounds = anchor_ns
+        .screen()
+        .or_else(|| ns_window.screen())
+        .map(|s| s.visibleFrame())
+        .unwrap_or(anchor_frame);
+
+    let (x, y) = super::compute_centered_origin(
+        (
+            anchor_frame.origin.x,
+            anchor_frame.origin.y,
+            anchor_frame.size.width,
+            anchor_frame.size.height,
+        ),
+        (current.size.width, current.size.height),
+        (
+            visible_bounds.origin.x,
+            visible_bounds.origin.y,
+            visible_bounds.size.width,
+            visible_bounds.size.height,
+        ),
+        16.0,
+    );
+    NSRect::new(NSPoint::new(x, y), current.size)
 }
 
 fn create_browse_glass_view(

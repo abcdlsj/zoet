@@ -160,18 +160,114 @@ impl NativeCompositor {
     }
 }
 
-/// Applies platform-native frame polish (e.g. Win11 rounded corners) to auxiliary windows.
+/// Applies platform-native frame polish (macOS native glass backdrop, Win11 rounded corners)
+/// to auxiliary windows such as Settings.
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub fn apply_native_window_chrome(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    macos::attach_auxiliary_glass_backdrop(window);
     #[cfg(target_os = "windows")]
     windows::apply_win11_window_frame(window);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
+}
+
+/// Presents an auxiliary window smoothly (centered over `anchor` when supported).
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub fn present_auxiliary_window(window: &WebviewWindow, anchor: Option<&WebviewWindow>) {
+    #[cfg(target_os = "macos")]
+    {
+        macos::present_auxiliary_window(window, anchor);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = anchor;
+        #[cfg(desktop)]
+        {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = window;
+        }
+    }
+}
+
+/// Dismisses (hides) a reusable auxiliary window smoothly and optionally refocuses `refocus`.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub fn dismiss_auxiliary_window(window: &WebviewWindow, refocus: Option<&WebviewWindow>) {
+    #[cfg(target_os = "macos")]
+    {
+        macos::dismiss_auxiliary_window(window, refocus);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        #[cfg(desktop)]
+        {
+            let _ = window.hide();
+            if let Some(anchor) = refocus {
+                let _ = anchor.set_focus();
+            }
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = (window, refocus);
+        }
+    }
+}
+
+/// Computes a centered origin for a panel of `panel_size` over `anchor`, clamped inside
+/// `visible_bounds` with `margin` padding so auxiliary windows never open clipped off-screen.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn compute_centered_origin(
+    anchor: (f64, f64, f64, f64),
+    panel_size: (f64, f64),
+    visible_bounds: (f64, f64, f64, f64),
+    margin: f64,
+) -> (f64, f64) {
+    let (ax, ay, aw, ah) = anchor;
+    let (pw, ph) = panel_size;
+    let (vx, vy, vw, vh) = visible_bounds;
+
+    let centered_x = ax + (aw - pw) * 0.5;
+    let centered_y = ay + (ah - ph) * 0.5;
+
+    let min_x = vx + margin;
+    let max_x = (vx + vw - pw - margin).max(min_x);
+    let min_y = vy + margin;
+    let max_y = (vy + vh - ph - margin).max(min_y);
+
+    (centered_x.clamp(min_x, max_x), centered_y.clamp(min_y, max_y))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compute_centered_origin_centers_over_anchor_and_clamps_to_screen() {
+        // Normal case: centered over a 1200x760 main window on a 1920x1080 screen.
+        let (x, y) = compute_centered_origin(
+            (300.0, 140.0, 1200.0, 760.0),
+            (580.0, 660.0),
+            (0.0, 40.0, 1920.0, 1000.0),
+            16.0,
+        );
+        assert_eq!(x, 610.0);
+        assert_eq!(y, 190.0);
+
+        // Edge case: anchor tucked near bottom-right corner must stay inside visible bounds.
+        let (cx, cy) = compute_centered_origin(
+            (1700.0, 10.0, 320.0, 180.0),
+            (580.0, 660.0),
+            (0.0, 40.0, 1920.0, 1000.0),
+            16.0,
+        );
+        assert_eq!(cx, 1920.0 - 580.0 - 16.0);
+        assert_eq!(cy, 40.0 + 16.0);
+    }
 
     #[test]
     fn glass_material_and_surface_use_camel_case_json_contract() {

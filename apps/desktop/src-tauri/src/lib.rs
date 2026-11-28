@@ -328,11 +328,20 @@ pub fn run() {
                 startup_split_compare,
             };
 
+            let main_window_revealed = Arc::new(AtomicBool::new(false));
+            let pending_open_file = Arc::new(Mutex::new(None));
+            let settings_ready = Arc::new(AtomicBool::new(false));
+            let settings_open_requested = Arc::new(AtomicBool::new(false));
+            let settings_prewarm_started = Arc::new(AtomicBool::new(false));
+            let app_exiting = Arc::new(AtomicBool::new(false));
+
             // Synchronize native video surface geometry & upscaling auto-bypass on resize/DPI changes.
             let comp_for_events = Arc::clone(&compositor);
             let win_for_events = window.clone();
+            let app_for_events = app.handle().clone();
             let engine_for_events = Arc::clone(&engine);
             let upscale_for_events = Arc::clone(&upscale);
+            let exiting_for_events = Arc::clone(&app_exiting);
             window.on_window_event(move |event| match event {
                 WindowEvent::Resized(size) => {
                     comp_for_events.sync_bounds(&win_for_events);
@@ -352,13 +361,14 @@ pub fn run() {
                     comp_for_events.sync_bounds(&win_for_events);
                 }
                 WindowEvent::Destroyed => {
+                    exiting_for_events.store(true, Ordering::Release);
+                    if let Some(settings_win) = app_for_events.get_webview_window("settings") {
+                        let _ = settings_win.destroy();
+                    }
                     engine_for_events.shutdown();
                 }
                 _ => {}
             });
-
-            let main_window_revealed = Arc::new(AtomicBool::new(false));
-            let pending_open_file = Arc::new(Mutex::new(None));
 
             app.manage(AppState {
                 core,
@@ -369,6 +379,10 @@ pub fn run() {
                 thumbnails,
                 main_window_revealed: Arc::clone(&main_window_revealed),
                 pending_open_file,
+                settings_ready,
+                settings_open_requested,
+                settings_prewarm_started,
+                app_exiting,
             });
 
             // Safety fallback: if frontend JS takes unusually long to call `reveal_main_window`,
@@ -376,11 +390,13 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 let win_fallback = window.clone();
+                let app_fallback = app.handle().clone();
                 let revealed_flag = Arc::clone(&main_window_revealed);
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(350));
                     if !revealed_flag.swap(true, Ordering::AcqRel) {
                         compositor::activate_and_focus_window(&win_fallback);
+                        commands::schedule_settings_prewarm(app_fallback);
                     }
                 });
             }
@@ -415,6 +431,7 @@ pub fn run() {
             commands::set_hud_chrome_visible,
             commands::sync_hud_glass_surfaces,
             commands::open_settings_window,
+            commands::reveal_settings_window,
             commands::set_auto_fit_window,
             commands::broadcast_app_settings,
             commands::get_media_thumbnail,
@@ -459,6 +476,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Zoet desktop application")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.app_exiting.store(true, Ordering::Release);
+                }
+            }
             #[cfg(target_os = "macos")]
             match event {
                 tauri::RunEvent::Reopen { .. } => {
