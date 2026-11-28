@@ -1,3 +1,8 @@
+import {
+  applyLanguagePreference,
+  isLanguagePreference,
+  type LanguagePreference,
+} from "./i18n";
 import { isThemePreference, loadThemePreference, saveThemePreference, type ThemePreference } from "./themePreference";
 import type { UpscalePreset } from "./types";
 
@@ -25,6 +30,8 @@ export const DEFAULT_WINDOW_OPACITY = 90;
 
 export interface AppSettings {
   theme: ThemePreference;
+  /** UI language preference (`"system"`, `"en"`, `"zh"`). */
+  language: LanguagePreference;
   /** Browse / Settings / Plugin window background opacity percentage (`50`–`100`; `100` = solid). */
   windowOpacity: number;
   hudAutoHideMs: HudAutoHideMs;
@@ -46,6 +53,7 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: "system",
+  language: "system",
   windowOpacity: DEFAULT_WINDOW_OPACITY,
   hudAutoHideMs: 2000,
   seekStepSeconds: 5,
@@ -117,6 +125,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
   const obj = raw as Record<string, unknown>;
   return {
     theme: isThemePreference(obj.theme) ? obj.theme : DEFAULT_APP_SETTINGS.theme,
+    language: isLanguagePreference(obj.language) ? obj.language : DEFAULT_APP_SETTINGS.language,
     windowOpacity: normalizeWindowOpacity(obj.windowOpacity),
     hudAutoHideMs: isHudAutoHide(obj.hudAutoHideMs)
       ? obj.hudAutoHideMs
@@ -170,6 +179,8 @@ export function loadAppSettings(): AppSettings {
     return { ...DEFAULT_APP_SETTINGS };
   }
 }
+
+export { applyLanguagePreference };
 
 export function saveAppSettings(settings: AppSettings): AppSettings {
   const normalized = normalizeAppSettings(settings);

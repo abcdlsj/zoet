@@ -46,6 +46,39 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export interface DefaultMediaHandlerStatus {
+  supported: boolean;
+  isDefault: boolean;
+  opensSystemSettings: boolean;
+  reason: string | null;
+}
+
+export async function revealMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("reveal_main_window");
+}
+
+export async function getDefaultMediaHandlerStatus(): Promise<DefaultMediaHandlerStatus> {
+  if (!isTauriRuntime()) {
+    return { supported: false, isDefault: false, opensSystemSettings: false, reason: null };
+  }
+  return invoke<DefaultMediaHandlerStatus>("get_default_media_handler_status");
+}
+
+export async function setAsDefaultMediaPlayer(): Promise<DefaultMediaHandlerStatus> {
+  if (!isTauriRuntime()) {
+    return { supported: false, isDefault: false, opensSystemSettings: false, reason: null };
+  }
+  return invoke<DefaultMediaHandlerStatus>("set_as_default_media_player");
+}
+
+export async function listenOpenFile(onOpen: (path: string) => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string>("zoet://open-file", (ev) => {
+    if (ev.payload) onOpen(ev.payload);
+  });
+}
+
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!isTauriRuntime()) {
     return {

@@ -114,6 +114,7 @@ describe("app settings normalization", () => {
     expect(
       normalizeAppSettings({
         theme: "dark",
+        language: "zh",
         windowOpacity: 100,
         hudAutoHideMs: 3000,
         seekStepSeconds: 10,
@@ -128,6 +129,7 @@ describe("app settings normalization", () => {
       }),
     ).toEqual({
       theme: "dark",
+      language: "zh",
       windowOpacity: 100,
       hudAutoHideMs: 3000,
       seekStepSeconds: 10,
@@ -143,6 +145,7 @@ describe("app settings normalization", () => {
     expect(
       normalizeAppSettings({
         theme: "neon",
+        language: "klingon",
         windowOpacity: "opaque",
         hudAutoHideMs: 999,
         seekStepSeconds: 99,

@@ -1,4 +1,5 @@
 import { formatSpeed } from "./format";
+import { formatMessage, type Locale } from "./i18n";
 import type { PlayerMenuAction } from "./playerMenu";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "./types";
 
@@ -30,15 +31,19 @@ export interface PlayerContextMenuInput {
   aspectOverride: string | null;
   seekStepSeconds: number;
   os: string;
+  locale?: Locale;
 }
 
 const SPEED_PRESETS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 const ASPECT_PRESETS = ["4:3", "16:9", "16:10", "1.85:1", "2.35:1"];
-const UPSCALE_OPTIONS: Array<{ preset: UpscalePreset; label: string }> = [
-  { preset: "off", label: "Off" },
-  { preset: "animeClean", label: "Clear Lines (ArtCNN)" },
-  { preset: "animeDenoise", label: "Denoise & Restore (Anime4K)" },
-  { preset: "cinemaSharp", label: "Cinema Sharpness (FSRCNNX)" },
+const UPSCALE_OPTIONS: Array<{
+  preset: UpscalePreset;
+  key: "common.off" | "menu.upscaleClean" | "menu.upscaleDenoise" | "menu.upscaleCinema";
+}> = [
+  { preset: "off", key: "common.off" },
+  { preset: "animeClean", key: "menu.upscaleClean" },
+  { preset: "animeDenoise", key: "menu.upscaleDenoise" },
+  { preset: "cinemaSharp", key: "menu.upscaleCinema" },
 ];
 
 function formatDelayMs(seconds: number): string {
@@ -65,6 +70,9 @@ function isLocalPath(path: string | null): boolean {
 /** Builds the Play Mode translucent context menu tree from live player state. */
 export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMenuNode[] {
   const { snapshot: snap, upscale } = input;
+  const loc: Locale = input.locale ?? "en";
+  const m = (key: Parameters<typeof formatMessage>[1], params?: Record<string, string | number>) =>
+    formatMessage(loc, key, params);
   const hasMedia = Boolean(snap.path);
   const isMac = input.os === "macos";
   const mod = isMac ? "⌘" : "Ctrl+";
@@ -79,7 +87,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "action",
       id: "togglePause",
-      label: snap.paused || snap.eofReached ? "Play" : "Pause",
+      label: snap.paused || snap.eofReached ? m("common.play") : m("common.pause"),
       shortcut: "Space",
       disabled: !hasMedia,
       action: { type: "togglePause" },
@@ -87,41 +95,41 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "action",
       id: "stop",
-      label: "Stop and Close",
+      label: m("menu.stopAndClose"),
       action: { type: "stop" },
     },
     { kind: "separator", id: "sep-1" },
     {
       kind: "submenu",
       id: "seek",
-      label: "Seek",
+      label: m("menu.seek"),
       disabled: !hasMedia,
       children: [
         {
           kind: "action",
           id: `seek:+${step}`,
-          label: `Forward ${step}s`,
+          label: m("menu.forwardStep", { sec: step }),
           shortcut: "→",
           action: { type: "seek", delta: step },
         },
         {
           kind: "action",
           id: `seek:-${step}`,
-          label: `Back ${step}s`,
+          label: m("menu.backStep", { sec: step }),
           shortcut: "←",
           action: { type: "seek", delta: -step },
         },
         {
           kind: "action",
           id: "seek:+1",
-          label: "Forward 1s",
+          label: m("menu.forwardStep", { sec: 1 }),
           shortcut: `${shift}→`,
           action: { type: "seek", delta: 1 },
         },
         {
           kind: "action",
           id: "seek:-1",
-          label: "Back 1s",
+          label: m("menu.backStep", { sec: 1 }),
           shortcut: `${shift}←`,
           action: { type: "seek", delta: -1 },
         },
@@ -129,14 +137,14 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "frameStep",
-          label: "Next Frame",
+          label: m("menu.nextFrame"),
           shortcut: ".",
           action: { type: "frameStep" },
         },
         {
           kind: "action",
           id: "frameBackStep",
-          label: "Previous Frame",
+          label: m("menu.prevFrame"),
           shortcut: ",",
           action: { type: "frameBackStep" },
         },
@@ -145,7 +153,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "speed",
-      label: `Speed (${formatSpeed(snap.speed)})`,
+      label: m("menu.speed", { speed: formatSpeed(snap.speed) }),
       disabled: !hasMedia,
       children: [
         ...SPEED_PRESETS.map<ContextMenuNode>((preset) => ({
@@ -159,21 +167,21 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "speedDelta:+",
-          label: "Faster (+0.25x)",
+          label: m("menu.faster"),
           shortcut: "]",
           action: { type: "speedDelta", delta: 0.25 },
         },
         {
           kind: "action",
           id: "speedDelta:-",
-          label: "Slower (−0.25x)",
+          label: m("menu.slower"),
           shortcut: "[",
           action: { type: "speedDelta", delta: -0.25 },
         },
         {
           kind: "action",
           id: "resetSpeed",
-          label: "Reset Speed",
+          label: m("menu.resetSpeed"),
           shortcut: backspace,
           action: { type: "resetSpeed" },
         },
@@ -183,13 +191,13 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "audio",
-      label: "Audio",
+      label: m("menu.audio"),
       disabled: !hasMedia,
       children: [
         {
           kind: "action",
           id: "audio:off",
-          label: "Off",
+          label: m("common.off"),
           checked: snap.activeAudioId === null,
           action: { type: "audioTrack", id: null },
         },
@@ -204,14 +212,14 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "cycleAudio",
-          label: "Next Audio Track",
+          label: m("menu.nextAudio"),
           shortcut: "A",
           action: { type: "cycleAudio" },
         },
         {
           kind: "action",
           id: "mute",
-          label: "Mute",
+          label: m("common.mute"),
           shortcut: "M",
           checked: snap.muted,
           action: { type: "mute" },
@@ -219,14 +227,14 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "vol:+",
-          label: "Volume Up",
+          label: m("menu.volumeUp"),
           shortcut: "↑",
           action: { type: "volume", delta: 5 },
         },
         {
           kind: "action",
           id: "vol:-",
-          label: "Volume Down",
+          label: m("menu.volumeDown"),
           shortcut: "↓",
           action: { type: "volume", delta: -5 },
         },
@@ -234,25 +242,25 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "audioDelayInfo",
-          label: `Delay: ${formatDelayMs(snap.audioDelay)}`,
+          label: m("menu.delayValue", { value: formatDelayMs(snap.audioDelay) }),
           disabled: true,
         },
         {
           kind: "action",
           id: "audioDelay:+",
-          label: "Audio Delay +100 ms",
+          label: m("menu.audioDelayPlus"),
           action: { type: "audioDelay", delta: 0.1 },
         },
         {
           kind: "action",
           id: "audioDelay:-",
-          label: "Audio Delay −100 ms",
+          label: m("menu.audioDelayMinus"),
           action: { type: "audioDelay", delta: -0.1 },
         },
         {
           kind: "action",
           id: "audioDelayReset",
-          label: "Reset Audio Delay",
+          label: m("menu.audioDelayReset"),
           action: { type: "audioDelayReset" },
         },
       ],
@@ -260,13 +268,13 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "subtitles",
-      label: "Subtitles",
+      label: m("menu.subtitles"),
       disabled: !hasMedia,
       children: [
         {
           kind: "action",
           id: "sub:off",
-          label: "Off",
+          label: m("common.off"),
           checked: snap.activeSubId === null,
           action: { type: "subTrack", id: null },
         },
@@ -281,7 +289,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "subVisibility",
-          label: "Show Subtitles",
+          label: m("menu.showSubtitles"),
           shortcut: "V",
           checked: snap.subVisible,
           action: { type: "subVisibility" },
@@ -289,41 +297,41 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "cycleSub",
-          label: "Next Subtitle Track",
+          label: m("menu.nextSub"),
           shortcut: "J",
           action: { type: "cycleSub" },
         },
         {
           kind: "action",
           id: "subLoad",
-          label: "Load External Subtitle…",
+          label: m("menu.loadExternalSub"),
           action: { type: "subLoad" },
         },
         { kind: "separator", id: "sep-sub-2" },
         {
           kind: "action",
           id: "subDelayInfo",
-          label: `Delay: ${formatDelayMs(snap.subDelay)}`,
+          label: m("menu.delayValue", { value: formatDelayMs(snap.subDelay) }),
           disabled: true,
         },
         {
           kind: "action",
           id: "subDelay:+",
-          label: "Subtitle Delay +100 ms",
+          label: m("menu.subDelayPlus"),
           shortcut: "X",
           action: { type: "subDelay", delta: 0.1 },
         },
         {
           kind: "action",
           id: "subDelay:-",
-          label: "Subtitle Delay −100 ms",
+          label: m("menu.subDelayMinus"),
           shortcut: "Z",
           action: { type: "subDelay", delta: -0.1 },
         },
         {
           kind: "action",
           id: "subDelayReset",
-          label: "Reset Subtitle Delay",
+          label: m("menu.subDelayReset"),
           action: { type: "subDelayReset" },
         },
       ],
@@ -331,20 +339,20 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "video",
-      label: "Video",
+      label: m("menu.video"),
       disabled: !hasMedia,
       children: [
         {
           kind: "action",
           id: "aspect:auto",
-          label: "Aspect Ratio: Default",
+          label: m("menu.aspectDefault"),
           checked: input.aspectOverride === null,
           action: { type: "aspect", aspect: null },
         },
         ...ASPECT_PRESETS.map<ContextMenuNode>((ratio) => ({
           kind: "action",
           id: `aspect:${ratio}`,
-          label: `Aspect Ratio: ${ratio}`,
+          label: m("menu.aspectValue", { ratio }),
           checked: input.aspectOverride === ratio,
           action: { type: "aspect", aspect: ratio },
         })),
@@ -352,21 +360,21 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "scale:0.5",
-          label: "Half Size",
+          label: m("menu.halfSize"),
           shortcut: `${mod}1`,
           action: { type: "scale", multiplier: 0.5 },
         },
         {
           kind: "action",
           id: "scale:1",
-          label: "Original Size",
+          label: m("menu.originalSize"),
           shortcut: `${mod}2`,
           action: { type: "scale", multiplier: 1.0 },
         },
         {
           kind: "action",
           id: "scale:2",
-          label: "Double Size",
+          label: m("menu.doubleSize"),
           shortcut: `${mod}3`,
           action: { type: "scale", multiplier: 2.0 },
         },
@@ -374,7 +382,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "screenshot",
-          label: "Take Screenshot",
+          label: m("menu.screenshot"),
           shortcut: "S",
           action: { type: "screenshot" },
         },
@@ -383,13 +391,13 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "upscale",
-      label: upscale.autoBypassed ? "Super-Resolution (Bypassed)" : "Super-Resolution",
+      label: upscale.autoBypassed ? m("menu.upscaleBypassed") : m("menu.upscale"),
       disabled: !hasMedia,
       children: [
         ...UPSCALE_OPTIONS.map<ContextMenuNode>((opt) => ({
           kind: "action",
           id: `upscale:${opt.preset}`,
-          label: opt.label,
+          label: m(opt.key),
           checked: upscale.selectedPreset === opt.preset,
           action: { type: "upscale", preset: opt.preset },
         })),
@@ -397,7 +405,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "splitCompare",
-          label: "A/B Split Compare",
+          label: m("osc.splitCompare"),
           checked: upscale.splitCompare,
           disabled: upscale.selectedPreset === "off",
           action: { type: "splitCompare" },
@@ -408,12 +416,12 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "submenu",
       id: "window",
-      label: "Window",
+      label: m("menu.window"),
       children: [
         {
           kind: "action",
           id: "fullscreen",
-          label: "Fullscreen",
+          label: m("menu.fullscreen"),
           shortcut: "F",
           checked: input.fullscreen,
           action: { type: "fullscreen" },
@@ -421,7 +429,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "pin",
-          label: "Float on Top",
+          label: m("menu.floatOnTop"),
           shortcut: `${mod}${shift}P`,
           checked: input.pinned,
           action: { type: "pin" },
@@ -429,7 +437,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         {
           kind: "action",
           id: "miniPlayer",
-          label: "Mini-Player",
+          label: m("menu.miniPlayer"),
           disabled: !hasMedia,
           action: { type: "miniPlayer" },
         },
@@ -438,7 +446,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "action",
       id: "stats",
-      label: "Stats for Nerds",
+      label: m("menu.stats"),
       shortcut: "I",
       checked: input.statsVisible,
       action: { type: "stats" },
@@ -447,7 +455,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     {
       kind: "action",
       id: "copyTimestamp",
-      label: "Copy Timestamp",
+      label: m("menu.copyTimestamp"),
       disabled: !hasMedia,
       action: { type: "copyTimestamp" },
     },
@@ -457,7 +465,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
     nodes.push({
       kind: "action",
       id: "copyPath",
-      label: "Copy File Path",
+      label: m("menu.copyFilePath"),
       action: { type: "copyPath" },
     });
   }

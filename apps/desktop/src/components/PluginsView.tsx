@@ -1,4 +1,5 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
+import { currentLocale, t } from "../lib/i18n";
 import { describePermissions } from "../lib/pluginPermissions";
 import type { PluginDescriptor } from "../lib/types";
 import { ChevronRightIcon, PluginsIcon } from "./Icons";
@@ -37,11 +38,8 @@ export function PluginsView(props: PluginsViewProps) {
   return (
     <main class="plugins-stage">
       <header class="plugins-header">
-        <h1 class="plugins-title">Plugins</h1>
-        <p class="plugins-subtitle">
-          Each plugin runs in an isolated sandbox. Click an enabled plugin to open it, or toggle it
-          off to prevent it from loading.
-        </p>
+        <h1 class="plugins-title">{t("plugins.title")}</h1>
+        <p class="plugins-subtitle">{t("plugins.subtitle")}</p>
       </header>
 
       <Show
@@ -49,10 +47,8 @@ export function PluginsView(props: PluginsViewProps) {
         fallback={
           <div class="plugins-empty">
             <PluginsIcon size={22} />
-            <span class="plugins-empty-title">No plugins installed</span>
-            <span class="plugins-empty-desc">
-              Place plugin bundles in your Zoet plugins folder to load them here.
-            </span>
+            <span class="plugins-empty-title">{t("plugins.emptyTitle")}</span>
+            <span class="plugins-empty-desc">{t("plugins.emptyDesc")}</span>
           </div>
         }
       >
@@ -66,7 +62,11 @@ export function PluginsView(props: PluginsViewProps) {
                     type="button"
                     class="plugin-row-main"
                     disabled={!plugin.enabled}
-                    title={plugin.enabled ? `Open ${plugin.name}` : `Enable ${plugin.name} to open`}
+                    title={
+                      plugin.enabled
+                        ? t("plugins.openTip", { name: plugin.name })
+                        : t("plugins.enableToOpenTip", { name: plugin.name })
+                    }
                     onClick={() => props.onOpen(plugin.id)}
                   >
                     <span class="plugin-row-icon" aria-hidden="true">
@@ -85,14 +85,14 @@ export function PluginsView(props: PluginsViewProps) {
                           class="plugin-badge"
                           classList={{ "is-official": plugin.source === "official" }}
                         >
-                          {plugin.source === "official" ? "Official" : "Local"}
+                          {plugin.source === "official" ? t("plugins.official") : t("plugins.local")}
                         </span>
                       </span>
                       <Show when={plugin.description}>
                         {(desc) => <span class="plugin-row-desc">{desc()}</span>}
                       </Show>
                       <span class="plugin-row-perms">
-                        <For each={describePermissions(plugin.permissions)}>
+                        <For each={describePermissions(plugin.permissions, currentLocale())}>
                           {(chip) => <span class="plugin-perm">{chip}</span>}
                         </For>
                       </span>
@@ -109,13 +109,15 @@ export function PluginsView(props: PluginsViewProps) {
                       classList={{ "is-danger": armedClearId() === plugin.id }}
                       title={
                         armedClearId() === plugin.id
-                          ? `Click again to wipe saved data for ${plugin.name}`
-                          : `Clear saved settings, credentials, and cache for ${plugin.name}`
+                          ? t("plugins.clearDataConfirmTip", { name: plugin.name })
+                          : t("plugins.clearDataTip", { name: plugin.name })
                       }
                       disabled={busy()}
                       onClick={() => handleClear(plugin.id)}
                     >
-                      {armedClearId() === plugin.id ? "Click again to clear" : "Clear Data"}
+                      {armedClearId() === plugin.id
+                        ? t("plugins.clearDataConfirm")
+                        : t("plugins.clearData")}
                     </button>
                     <button
                       type="button"
@@ -123,8 +125,16 @@ export function PluginsView(props: PluginsViewProps) {
                       classList={{ "is-on": plugin.enabled }}
                       role="switch"
                       aria-checked={plugin.enabled}
-                      aria-label={`${plugin.enabled ? "Disable" : "Enable"} ${plugin.name}`}
-                      title={plugin.enabled ? `Disable ${plugin.name}` : `Enable ${plugin.name}`}
+                      aria-label={
+                        plugin.enabled
+                          ? t("plugins.disableTip", { name: plugin.name })
+                          : t("plugins.enableTip", { name: plugin.name })
+                      }
+                      title={
+                        plugin.enabled
+                          ? t("plugins.disableTip", { name: plugin.name })
+                          : t("plugins.enableTip", { name: plugin.name })
+                      }
                       disabled={busy()}
                       onClick={() => props.onToggleEnabled(plugin.id, !plugin.enabled)}
                     >

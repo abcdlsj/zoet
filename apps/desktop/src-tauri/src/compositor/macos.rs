@@ -395,6 +395,33 @@ impl MacCompositor {
     }
 }
 
+/// Reliably brings Zoet and its main window to the foreground on macOS.
+/// Calling `activateIgnoringOtherApps:` + `makeKeyAndOrderFront:` resolves the race with
+/// non-activating launchers (Raycast / Spotlight) that return focus to the previous app
+/// while dismissing their floating panel.
+pub fn activate_and_focus_window(window: &WebviewWindow) {
+    let win_handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let _ = win_handle.unminimize();
+        let _ = win_handle.show();
+        let app = NSApplication::sharedApplication(mtm);
+        // SAFETY: Valid AppKit main-thread activation selector.
+        unsafe {
+            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
+        }
+        if let Ok(host_raw) = win_handle.ns_window() {
+            if !host_raw.is_null() {
+                let ns_window: &NSWindow = unsafe { &*(host_raw as *const NSWindow) };
+                ns_window.makeKeyAndOrderFront(None);
+            }
+        }
+        let _ = win_handle.set_focus();
+    });
+}
+
 fn create_browse_glass_view(
     mtm: MainThreadMarker,
     frame: NSRect,

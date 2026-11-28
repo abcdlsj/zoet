@@ -1,5 +1,13 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  applyLanguagePreference,
+  LANGUAGE_PREFERENCES,
+  LOCALE_NATIVE_LABELS,
+  t,
+  type LanguagePreference,
+} from "../lib/i18n";
 import * as ipc from "../lib/ipc";
+import type { DefaultMediaHandlerStatus } from "../lib/ipc";
 import { clearRecentMedia } from "../lib/recentStore";
 import {
   applyWindowOpacity,
@@ -20,29 +28,43 @@ import {
 } from "../lib/settingsStore";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
 import type { UpscalePreset } from "../lib/types";
-import { CloseIcon } from "./Icons";
+import { CheckIcon, CloseIcon } from "./Icons";
 
 type SettingsTab = "general" | "shortcuts";
 
-const THEME_LABELS: Record<ThemePreference, string> = {
-  system: "System",
-  light: "Light",
-  dark: "Dark",
-};
+function themeLabel(pref: ThemePreference): string {
+  switch (pref) {
+    case "system":
+      return t("settings.themeSystem");
+    case "light":
+      return t("settings.themeLight");
+    case "dark":
+      return t("settings.themeDark");
+  }
+}
 
-const HUD_HIDE_LABELS: Record<HudAutoHideMs, string> = {
-  1500: "1.5s",
-  2000: "2.0s",
-  3000: "3.0s",
-  0: "Never",
-};
+function languageLabel(pref: LanguagePreference): string {
+  if (pref === "system") return t("settings.languageSystem");
+  return LOCALE_NATIVE_LABELS[pref];
+}
 
-const UPSCALE_LABELS: Record<UpscalePreset, string> = {
-  off: "Off",
-  animeClean: "Clear Lines",
-  animeDenoise: "Denoise",
-  cinemaSharp: "Cinema",
-};
+function hudHideLabel(ms: HudAutoHideMs): string {
+  if (ms === 0) return t("settings.autoHideNever");
+  return `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;
+}
+
+function upscaleShortLabel(preset: UpscalePreset): string {
+  switch (preset) {
+    case "off":
+      return t("common.off");
+    case "animeClean":
+      return t("settings.upscaleCleanShort");
+    case "animeDenoise":
+      return t("settings.upscaleDenoiseShort");
+    case "cinemaSharp":
+      return t("settings.upscaleCinemaShort");
+  }
+}
 
 interface ShortcutDocGroup {
   title: string;
@@ -55,43 +77,43 @@ function buildShortcutGroups(isMac: boolean): ShortcutDocGroup[] {
   const back = isMac ? "⌫" : "Backspace";
   return [
     {
-      title: "Global",
+      title: t("shortcuts.groupGlobal"),
       items: [
-        { action: "Command Palette", keys: `${mod}K` },
-        { action: "Open Local Video", keys: `${mod}O` },
-        { action: "Open Stream URL", keys: `${mod}U` },
-        { action: "Settings", keys: `${mod},` },
-        { action: "Float on Top", keys: `${mod}${shift}P` },
+        { action: t("shortcuts.commandPalette"), keys: `${mod}K` },
+        { action: t("shortcuts.openLocal"), keys: `${mod}O` },
+        { action: t("shortcuts.openUrl"), keys: `${mod}U` },
+        { action: t("shortcuts.settings"), keys: `${mod},` },
+        { action: t("shortcuts.floatOnTop"), keys: `${mod}${shift}P` },
       ],
     },
     {
-      title: "Playback & Navigation",
+      title: t("shortcuts.groupPlayback"),
       items: [
-        { action: "Play / Pause", keys: "Space" },
-        { action: "Seek Backward / Forward", keys: "← / →" },
-        { action: "Fine Seek (±1s)", keys: `${shift}← / ${shift}→` },
-        { action: "Temporary Fast-Forward", keys: "Hold →" },
-        { action: "Jump to 0% – 90%", keys: "0 – 9" },
-        { action: "Previous / Next Frame", keys: ", / ." },
-        { action: "Slower / Faster (±0.25x)", keys: "[ / ]" },
-        { action: "Reset Speed to 1.0x", keys: back },
-        { action: "Skip Intro / Credits", keys: "Tab" },
+        { action: t("shortcuts.playPause"), keys: "Space" },
+        { action: t("shortcuts.seek"), keys: "← / →" },
+        { action: t("shortcuts.fineSeek"), keys: `${shift}← / ${shift}→` },
+        { action: t("shortcuts.tempFastForward"), keys: t("shortcuts.holdRight") },
+        { action: t("shortcuts.jumpPercent"), keys: "0 – 9" },
+        { action: t("shortcuts.frameStep"), keys: ", / ." },
+        { action: t("shortcuts.speedAdjust"), keys: "[ / ]" },
+        { action: t("shortcuts.resetSpeed"), keys: back },
+        { action: t("shortcuts.skipMarker"), keys: "Tab" },
       ],
     },
     {
-      title: "Audio, Subtitles & View",
+      title: t("shortcuts.groupMedia"),
       items: [
-        { action: "Volume Up / Down", keys: "↑ / ↓" },
-        { action: "Mute / Unmute", keys: "M" },
-        { action: "Cycle Audio Track", keys: "A" },
-        { action: "Cycle Subtitle Track", keys: `J / ${shift}J` },
-        { action: "Show / Hide Subtitles", keys: "V" },
-        { action: "Subtitle Timing (±0.1s)", keys: "Z / X" },
-        { action: "Window Size (50% / 100% / 200%)", keys: `${mod}1 / 2 / 3` },
-        { action: "Fullscreen", keys: isMac ? "F" : "F / F11" },
-        { action: "Take Screenshot", keys: "S" },
-        { action: "Stats for Nerds", keys: "I" },
-        { action: "Minimize to Mini-Player / Close Overlay", keys: "Esc" },
+        { action: t("shortcuts.volume"), keys: "↑ / ↓" },
+        { action: t("shortcuts.mute"), keys: "M" },
+        { action: t("shortcuts.cycleAudio"), keys: "A" },
+        { action: t("shortcuts.cycleSub"), keys: `J / ${shift}J` },
+        { action: t("shortcuts.toggleSub"), keys: "V" },
+        { action: t("shortcuts.subDelay"), keys: "Z / X" },
+        { action: t("shortcuts.windowSize"), keys: `${mod}1 / 2 / 3` },
+        { action: t("shortcuts.fullscreen"), keys: isMac ? "F" : "F / F11" },
+        { action: t("shortcuts.screenshot"), keys: "S" },
+        { action: t("shortcuts.stats"), keys: "I" },
+        { action: t("shortcuts.escape"), keys: "Esc" },
       ],
     },
   ];
@@ -105,6 +127,9 @@ export function SettingsWindow() {
   const [os, setOs] = createSignal("macos");
   const [tab, setTab] = createSignal<SettingsTab>("general");
   const [settings, setSettings] = createSignal<AppSettings>(loadAppSettings());
+  const [defaultHandler, setDefaultHandler] = createSignal<DefaultMediaHandlerStatus | null>(null);
+  const [settingDefault, setSettingDefault] = createSignal(false);
+  const [defaultHandlerError, setDefaultHandlerError] = createSignal<string | null>(null);
   const [armedClearHistory, setArmedClearHistory] = createSignal(false);
   const [clearedNotice, setClearedNotice] = createSignal(false);
   const [armedReset, setArmedReset] = createSignal(false);
@@ -118,6 +143,10 @@ export function SettingsWindow() {
     applyWindowOpacity(settings().windowOpacity);
   });
 
+  createEffect(() => {
+    applyLanguagePreference(settings().language);
+  });
+
   function applyUpdate(patch: Partial<AppSettings>) {
     const prev = settings();
     const next = saveAppSettings({ ...prev, ...patch });
@@ -129,6 +158,20 @@ export function SettingsWindow() {
       void ipc.setAutoFitWindow(next.autoFitWindow);
     }
     void ipc.broadcastSettings(next);
+  }
+
+  async function handleSetDefaultPlayer() {
+    if (settingDefault()) return;
+    setSettingDefault(true);
+    setDefaultHandlerError(null);
+    try {
+      const next = await ipc.setAsDefaultMediaPlayer();
+      setDefaultHandler(next);
+    } catch (err) {
+      setDefaultHandlerError(String(err));
+    } finally {
+      setSettingDefault(false);
+    }
   }
 
   function handleClearHistory() {
@@ -162,8 +205,12 @@ export function SettingsWindow() {
 
   onMount(() => {
     void (async () => {
-      const info = await ipc.getPlatformInfo();
+      const [info, handlerStatus] = await Promise.all([
+        ipc.getPlatformInfo(),
+        ipc.getDefaultMediaHandlerStatus().catch(() => null),
+      ]);
       setOs(info.os);
+      setDefaultHandler(handlerStatus);
       document.documentElement.dataset.glass = info.glassMaterial;
       await ipc.setWindowTheme(settings().theme);
     })();
@@ -235,18 +282,18 @@ export function SettingsWindow() {
           void ipc.startWindowDragging();
         }}
       >
-        <span class="settings-window-title">Settings</span>
-        <div class="segmented settings-nav-tabs" role="tablist" aria-label="Settings sections">
+        <span class="settings-window-title">{t("settings.title")}</span>
+        <div class="segmented settings-nav-tabs" role="tablist" aria-label={t("settings.title")}>
           <button
             type="button"
             role="tab"
             aria-selected={tab() === "general"}
             class="segmented-item"
             classList={{ "is-active": tab() === "general" }}
-            title={`General (${modKey()}1)`}
+            title={`${t("settings.tabGeneral")} (${modKey()}1)`}
             onClick={() => setTab("general")}
           >
-            General
+            {t("settings.tabGeneral")}
           </button>
           <button
             type="button"
@@ -254,18 +301,18 @@ export function SettingsWindow() {
             aria-selected={tab() === "shortcuts"}
             class="segmented-item"
             classList={{ "is-active": tab() === "shortcuts" }}
-            title={`Shortcuts (${modKey()}2)`}
+            title={`${t("settings.tabShortcuts")} (${modKey()}2)`}
             onClick={() => setTab("shortcuts")}
           >
-            Shortcuts
+            {t("settings.tabShortcuts")}
           </button>
         </div>
         <Show when={!isMac()}>
           <button
             type="button"
             class="icon-btn browse-settings-btn win-ctrl-btn win-close-btn"
-            title="Close"
-            aria-label="Close settings"
+            title={t("common.close")}
+            aria-label={t("common.close")}
             onClick={() => void ipc.closeWindow()}
           >
             <CloseIcon size={14} />
@@ -297,21 +344,21 @@ export function SettingsWindow() {
               </For>
               <footer class="settings-footer">
                 <span class="settings-footer-note">
-                  Tip: Press {modKey()}K anywhere to search and run any command.
+                  {t("shortcuts.tip", { mod: modKey() })}
                 </span>
               </footer>
             </div>
           }
         >
           <section class="settings-group">
-            <h2 class="settings-group-title">Appearance</h2>
+            <h2 class="settings-group-title">{t("settings.groupAppearance")}</h2>
             <div class="settings-card">
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Theme</span>
-                  <span class="settings-item-desc">Choose light, dark, or match your system appearance.</span>
+                  <span class="settings-item-label">{t("settings.theme")}</span>
+                  <span class="settings-item-desc">{t("settings.themeDesc")}</span>
                 </div>
-                <div class="segmented" role="radiogroup" aria-label="Theme">
+                <div class="segmented" role="radiogroup" aria-label={t("settings.theme")}>
                   <For each={THEME_PREFERENCES}>
                     {(pref) => (
                       <button
@@ -322,7 +369,7 @@ export function SettingsWindow() {
                         aria-checked={settings().theme === pref}
                         onClick={() => applyUpdate({ theme: pref })}
                       >
-                        {THEME_LABELS[pref]}
+                        {themeLabel(pref)}
                       </button>
                     )}
                   </For>
@@ -331,10 +378,31 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Window Opacity</span>
-                  <span class="settings-item-desc">
-                    Adjust background translucency. Set to 100% for a solid window.
-                  </span>
+                  <span class="settings-item-label">{t("settings.language")}</span>
+                  <span class="settings-item-desc">{t("settings.languageDesc")}</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-label={t("settings.language")}>
+                  <For each={LANGUAGE_PREFERENCES}>
+                    {(pref) => (
+                      <button
+                        type="button"
+                        class="segmented-item"
+                        classList={{ "is-active": settings().language === pref }}
+                        role="radio"
+                        aria-checked={settings().language === pref}
+                        onClick={() => applyUpdate({ language: pref })}
+                      >
+                        {languageLabel(pref)}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+
+              <div class="settings-item">
+                <div class="settings-item-copy">
+                  <span class="settings-item-label">{t("settings.windowOpacity")}</span>
+                  <span class="settings-item-desc">{t("settings.windowOpacityDesc")}</span>
                 </div>
                 <div class="settings-slider-group">
                   <input
@@ -347,7 +415,7 @@ export function SettingsWindow() {
                     style={{
                       background: `linear-gradient(to right, var(--browse-accent) ${opacityPct()}%, var(--browse-surface-hover) ${opacityPct()}%)`,
                     }}
-                    aria-label="Window opacity"
+                    aria-label={t("settings.windowOpacity")}
                     aria-valuetext={`${settings().windowOpacity}%`}
                     onInput={(e) => applyUpdate({ windowOpacity: Number(e.currentTarget.value) })}
                   />
@@ -357,12 +425,10 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Auto-Hide Controls</span>
-                  <span class="settings-item-desc">
-                    Hide controls and cursor after inactivity during playback.
-                  </span>
+                  <span class="settings-item-label">{t("settings.autoHide")}</span>
+                  <span class="settings-item-desc">{t("settings.autoHideDesc")}</span>
                 </div>
-                <div class="segmented tabular-nums" role="radiogroup" aria-label="Auto-hide controls">
+                <div class="segmented tabular-nums" role="radiogroup" aria-label={t("settings.autoHide")}>
                   <For each={HUD_AUTO_HIDE_OPTIONS}>
                     {(ms) => (
                       <button
@@ -373,7 +439,7 @@ export function SettingsWindow() {
                         aria-checked={settings().hudAutoHideMs === ms}
                         onClick={() => applyUpdate({ hudAutoHideMs: ms })}
                       >
-                        {HUD_HIDE_LABELS[ms]}
+                        {hudHideLabel(ms)}
                       </button>
                     )}
                   </For>
@@ -383,16 +449,14 @@ export function SettingsWindow() {
           </section>
 
           <section class="settings-group">
-            <h2 class="settings-group-title">Playback</h2>
+            <h2 class="settings-group-title">{t("settings.groupPlayback")}</h2>
             <div class="settings-card">
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Seek Step</span>
-                  <span class="settings-item-desc">
-                    Skip duration for ← / → keys and seek buttons.
-                  </span>
+                  <span class="settings-item-label">{t("settings.seekStep")}</span>
+                  <span class="settings-item-desc">{t("settings.seekStepDesc")}</span>
                 </div>
-                <div class="segmented tabular-nums" role="radiogroup" aria-label="Seek step">
+                <div class="segmented tabular-nums" role="radiogroup" aria-label={t("settings.seekStep")}>
                   <For each={SEEK_STEP_OPTIONS}>
                     {(sec) => (
                       <button
@@ -412,12 +476,10 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Default Speed</span>
-                  <span class="settings-item-desc">
-                    Initial playback speed when opening a local video.
-                  </span>
+                  <span class="settings-item-label">{t("settings.defaultSpeed")}</span>
+                  <span class="settings-item-desc">{t("settings.defaultSpeedDesc")}</span>
                 </div>
-                <div class="segmented tabular-nums" role="radiogroup" aria-label="Default speed">
+                <div class="segmented tabular-nums" role="radiogroup" aria-label={t("settings.defaultSpeed")}>
                   <For each={DEFAULT_SPEED_OPTIONS}>
                     {(spd) => (
                       <button
@@ -437,12 +499,10 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Hold → Fast-Forward</span>
-                  <span class="settings-item-desc">
-                    Temporary speed while holding → during playback.
-                  </span>
+                  <span class="settings-item-label">{t("settings.holdSpeed")}</span>
+                  <span class="settings-item-desc">{t("settings.holdSpeedDesc")}</span>
                 </div>
-                <div class="segmented tabular-nums" role="radiogroup" aria-label="Fast-forward hold speed">
+                <div class="segmented tabular-nums" role="radiogroup" aria-label={t("settings.holdSpeed")}>
                   <For each={TEMP_SPEED_OPTIONS}>
                     {(spd) => (
                       <button
@@ -462,8 +522,8 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Remember Recent Files</span>
-                  <span class="settings-item-desc">Save local playback history and resume timestamps.</span>
+                  <span class="settings-item-label">{t("settings.rememberRecent")}</span>
+                  <span class="settings-item-desc">{t("settings.rememberRecentDesc")}</span>
                 </div>
                 <div class="settings-item-actions">
                   <button
@@ -473,10 +533,10 @@ export function SettingsWindow() {
                     onClick={handleClearHistory}
                   >
                     {clearedNotice()
-                      ? "Cleared"
+                      ? t("settings.cleared")
                       : armedClearHistory()
-                        ? "Click again to clear"
-                        : "Clear History"}
+                        ? t("browse.clearAllConfirm")
+                        : t("settings.clearHistory")}
                   </button>
                   <button
                     type="button"
@@ -484,7 +544,7 @@ export function SettingsWindow() {
                     classList={{ "is-on": settings().rememberRecent }}
                     role="switch"
                     aria-checked={settings().rememberRecent}
-                    aria-label="Remember recent files"
+                    aria-label={t("settings.rememberRecent")}
                     onClick={() => applyUpdate({ rememberRecent: !settings().rememberRecent })}
                   >
                     <span class="switch-thumb" />
@@ -495,16 +555,14 @@ export function SettingsWindow() {
           </section>
 
           <section class="settings-group">
-            <h2 class="settings-group-title">Video &amp; Window</h2>
+            <h2 class="settings-group-title">{t("settings.groupVideoWindow")}</h2>
             <div class="settings-card">
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Default Super-Resolution</span>
-                  <span class="settings-item-desc">
-                    Shader preset applied automatically when playback starts.
-                  </span>
+                  <span class="settings-item-label">{t("settings.defaultUpscale")}</span>
+                  <span class="settings-item-desc">{t("settings.defaultUpscaleDesc")}</span>
                 </div>
-                <div class="segmented" role="radiogroup" aria-label="Default super-resolution">
+                <div class="segmented" role="radiogroup" aria-label={t("settings.defaultUpscale")}>
                   <For each={DEFAULT_UPSCALE_OPTIONS}>
                     {(preset) => (
                       <button
@@ -515,7 +573,7 @@ export function SettingsWindow() {
                         aria-checked={settings().defaultUpscale === preset}
                         onClick={() => applyUpdate({ defaultUpscale: preset })}
                       >
-                        {UPSCALE_LABELS[preset]}
+                        {upscaleShortLabel(preset)}
                       </button>
                     )}
                   </For>
@@ -524,8 +582,8 @@ export function SettingsWindow() {
 
               <div class="settings-item">
                 <div class="settings-item-copy">
-                  <span class="settings-item-label">Auto-Fit Window to Video</span>
-                  <span class="settings-item-desc">Resize the window to match video aspect ratio on load.</span>
+                  <span class="settings-item-label">{t("settings.autoFitWindow")}</span>
+                  <span class="settings-item-desc">{t("settings.autoFitWindowDesc")}</span>
                 </div>
                 <button
                   type="button"
@@ -533,18 +591,55 @@ export function SettingsWindow() {
                   classList={{ "is-on": settings().autoFitWindow }}
                   role="switch"
                   aria-checked={settings().autoFitWindow}
-                  aria-label="Auto-fit window to video"
+                  aria-label={t("settings.autoFitWindow")}
                   onClick={() => applyUpdate({ autoFitWindow: !settings().autoFitWindow })}
                 >
                   <span class="switch-thumb" />
                 </button>
+              </div>
+
+              <div class="settings-item">
+                <div class="settings-item-copy">
+                  <span class="settings-item-label">{t("settings.defaultPlayer")}</span>
+                  <span class="settings-item-desc">
+                    {defaultHandlerError()
+                      ? defaultHandlerError()
+                      : defaultHandler()?.supported === false
+                        ? t("settings.defaultPlayerUnsupported")
+                        : t("settings.defaultPlayerDesc")}
+                  </span>
+                </div>
+                <div class="settings-item-actions">
+                  <Show
+                    when={defaultHandler()?.isDefault}
+                    fallback={
+                      <button
+                        type="button"
+                        class="ghost-btn"
+                        disabled={settingDefault() || defaultHandler()?.supported === false}
+                        onClick={() => void handleSetDefaultPlayer()}
+                      >
+                        {settingDefault()
+                          ? t("settings.defaultPlayerWorking")
+                          : defaultHandler()?.opensSystemSettings
+                            ? t("settings.defaultPlayerOpenSystem")
+                            : t("settings.defaultPlayerAction")}
+                      </button>
+                    }
+                  >
+                    <span class="settings-status-badge">
+                      <CheckIcon size={12} />
+                      <span>{t("settings.defaultPlayerApplied")}</span>
+                    </span>
+                  </Show>
+                </div>
               </div>
             </div>
           </section>
 
           <footer class="settings-footer">
             <span class="settings-footer-note">
-              {resetNotice() ? "All settings restored to defaults." : "Changes apply immediately across Zoet."}
+              {resetNotice() ? t("settings.footerRestored") : t("settings.footerLive")}
             </span>
             <button
               type="button"
@@ -553,10 +648,10 @@ export function SettingsWindow() {
               onClick={handleResetDefaults}
             >
               {resetNotice()
-                ? "Defaults Restored"
+                ? t("settings.resetDone")
                 : armedReset()
-                  ? "Click again to reset"
-                  : "Reset Defaults"}
+                  ? t("settings.resetConfirm")
+                  : t("settings.resetDefaults")}
             </button>
           </footer>
         </Show>

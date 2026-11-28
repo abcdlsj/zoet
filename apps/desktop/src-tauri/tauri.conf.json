@@ -21,6 +21,7 @@
         "minHeight": 270,
         "resizable": true,
         "fullscreen": false,
+        "visible": false,
         "transparent": true,
         "decorations": true,
         "titleBarStyle": "Overlay",
@@ -43,6 +44,28 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "mp4",
+          "m4v",
+          "mov",
+          "mkv",
+          "webm",
+          "avi",
+          "ts",
+          "m2ts",
+          "flv",
+          "wmv",
+          "ogv",
+          "mpg",
+          "mpeg"
+        ],
+        "name": "Video File",
+        "description": "Video media file",
+        "role": "Viewer"
+      }
     ],
     "resources": {
       "../../../assets/shaders/": "assets/shaders/",

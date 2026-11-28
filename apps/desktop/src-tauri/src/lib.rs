@@ -1,12 +1,13 @@
 mod clipboard;
 mod commands;
 mod compositor;
+mod default_handler;
 mod ios_player;
 mod player_menu;
 mod window_geometry;
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::http::{header, Response, StatusCode};
@@ -356,6 +357,9 @@ pub fn run() {
                 _ => {}
             });
 
+            let main_window_revealed = Arc::new(AtomicBool::new(false));
+            let pending_open_file = Arc::new(Mutex::new(None));
+
             app.manage(AppState {
                 core,
                 compositor,
@@ -363,11 +367,30 @@ pub fn run() {
                 plugin_storage,
                 plugin_proxy,
                 thumbnails,
+                main_window_revealed: Arc::clone(&main_window_revealed),
+                pending_open_file,
             });
+
+            // Safety fallback: if frontend JS takes unusually long to call `reveal_main_window`,
+            // reveal and focus the main window after 350ms so the app never stays invisible.
+            #[cfg(desktop)]
+            {
+                let win_fallback = window.clone();
+                let revealed_flag = Arc::clone(&main_window_revealed);
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    if !revealed_flag.swap(true, Ordering::AcqRel) {
+                        compositor::activate_and_focus_window(&win_fallback);
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
+            commands::reveal_main_window,
+            commands::get_default_media_handler_status,
+            commands::set_as_default_media_player,
             commands::subscribe_player_events,
             commands::open_media,
             commands::stop_playback,
@@ -433,8 +456,46 @@ pub fn run() {
             commands::ios_haptic,
             commands::ios_set_now_playing_meta,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Zoet desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Zoet desktop application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            match event {
+                tauri::RunEvent::Reopen { .. } => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        compositor::activate_and_focus_window(&window);
+                        let win_follow = window.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(80));
+                            compositor::activate_and_focus_window(&win_follow);
+                        });
+                    }
+                }
+                tauri::RunEvent::Opened { urls } => {
+                    let first_path = urls
+                        .into_iter()
+                        .filter_map(|u| u.to_file_path().ok())
+                        .find(|p| p.is_file())
+                        .map(|p| p.to_string_lossy().into_owned());
+                    if let Some(path) = first_path {
+                        if let Some(state) = app.try_state::<AppState>() {
+                            if !state.main_window_revealed.load(Ordering::Acquire) {
+                                if let Ok(mut pending) = state.pending_open_file.lock() {
+                                    *pending = Some(path.clone());
+                                }
+                            }
+                        }
+                        if let Some(window) = app.get_webview_window("main") {
+                            compositor::activate_and_focus_window(&window);
+                            let _ = window.emit("zoet://open-file", path);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 #[cfg(test)]

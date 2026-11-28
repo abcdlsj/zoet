@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { t } from "../lib/i18n";
 import {
   BackIcon,
   CloseIcon,
@@ -36,11 +37,14 @@ interface TopBarProps {
 export function TopBar(props: TopBarProps) {
   const isMac = () => props.os === "macos";
   const pinShortcut = () => (isMac() ? "⌘⇧P" : "Ctrl+Shift+P");
-  const primaryTitle = () => props.title || (props.loading ? "Loading…" : "Untitled Video");
+  const primaryTitle = () =>
+    props.title || (props.loading ? t("common.loading") : t("common.untitledVideo"));
   const fullTitle = () =>
     props.subtitle ? `${primaryTitle()} · ${props.subtitle}` : primaryTitle();
   const backTooltip = () =>
-    props.backLabel ? `Stop & Return to ${props.backLabel}` : "Stop & Return to Library";
+    props.backLabel
+      ? t("play.stopReturnPlugin", { name: props.backLabel })
+      : t("play.stopReturnLibrary");
 
   return (
     <header
@@ -92,10 +96,10 @@ export function TopBar(props: TopBarProps) {
           classList={{ "is-active": props.pinned }}
           title={
             props.pinned
-              ? `Unpin Window (${pinShortcut()})`
-              : `Float on Top (${pinShortcut()})`
+              ? t("play.unpinTip", { shortcut: pinShortcut() })
+              : t("play.pinTip", { shortcut: pinShortcut() })
           }
-          aria-label={props.pinned ? "Unpin window" : "Float window on top"}
+          aria-label={props.pinned ? t("palette.unpinWindow") : t("palette.floatWindow")}
           aria-pressed={props.pinned}
           onClick={props.onTogglePin}
         >
@@ -104,8 +108,8 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           class="icon-btn"
-          title="Minimize to Mini-Player (Esc)"
-          aria-label="Minimize to mini-player"
+          title={t("play.miniPlayerTip")}
+          aria-label={t("play.miniPlayerTip")}
           onClick={props.onEnterMiniPlayer}
         >
           <MiniPlayerIcon size={16} />
@@ -116,8 +120,8 @@ export function TopBar(props: TopBarProps) {
             <button
               type="button"
               class="icon-btn win-ctrl-btn"
-              title="Minimize"
-              aria-label="Minimize window"
+              title={t("common.minimize")}
+              aria-label={t("common.minimize")}
               onClick={props.onMinimize}
             >
               <MinimizeIcon size={14} />
@@ -125,8 +129,8 @@ export function TopBar(props: TopBarProps) {
             <button
               type="button"
               class="icon-btn win-ctrl-btn"
-              title={props.maximized ? "Restore" : "Maximize"}
-              aria-label={props.maximized ? "Restore window" : "Maximize window"}
+              title={props.maximized ? t("common.restore") : t("common.maximize")}
+              aria-label={props.maximized ? t("common.restore") : t("common.maximize")}
               onClick={props.onToggleMaximize}
             >
               <Show when={props.maximized} fallback={<MaximizeIcon size={13} />}>
@@ -136,8 +140,8 @@ export function TopBar(props: TopBarProps) {
             <button
               type="button"
               class="icon-btn win-ctrl-btn win-close-btn"
-              title="Close"
-              aria-label="Close window"
+              title={t("common.close")}
+              aria-label={t("common.close")}
               onClick={props.onClose}
             >
               <CloseIcon size={14} />

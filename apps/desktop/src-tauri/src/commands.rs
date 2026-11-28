@@ -20,7 +20,8 @@ use zoet_plugin_runtime::{
     PluginDescriptor, PluginHttpProxy, PluginStorage,
 };
 
-use crate::compositor::{GlassMaterial, HudGlassSurface, NativeCompositor};
+use crate::compositor::{self, GlassMaterial, HudGlassSurface, NativeCompositor};
+use crate::default_handler::{self, DefaultMediaHandlerStatus};
 #[cfg(desktop)]
 use crate::player_menu;
 use crate::player_menu::{PlayerMenuContext, PlayerMenuUiState};
@@ -538,6 +539,8 @@ pub struct AppState {
     pub plugin_storage: Arc<PluginStorage>,
     pub plugin_proxy: Arc<PluginHttpProxy>,
     pub thumbnails: Arc<ThumbnailCache>,
+    pub main_window_revealed: Arc<AtomicBool>,
+    pub pending_open_file: Arc<Mutex<Option<String>>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -556,8 +559,14 @@ pub struct PlatformInfo {
 pub async fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInfo, String> {
     let (major, minor) = libmpv_api_version();
     let glass_material = state.compositor.glass_material();
+    let pending_opened = state
+        .pending_open_file
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take());
+    let startup_file = pending_opened.or_else(|| state.core.startup_file.clone());
     tracing::info!(
-        has_startup_file = state.core.startup_file.is_some(),
+        has_startup_file = startup_file.is_some(),
         ?glass_material,
         "IPC get_platform_info invoked"
     );
@@ -566,10 +575,39 @@ pub async fn get_platform_info(state: State<'_, AppState>) -> Result<PlatformInf
         arch: std::env::consts::ARCH,
         libmpv_api: format!("{major}.{minor}"),
         glass_material,
-        startup_file: state.core.startup_file.clone(),
+        startup_file,
         startup_upscale: state.core.startup_upscale,
         startup_split_compare: state.core.startup_split_compare,
     })
+}
+
+/// Reveals the hidden main window once the first frontend frame has painted, avoiding a cold-start
+/// unstyled flash and activating Zoet cleanly in front of launchers like Raycast or Spotlight.
+#[tauri::command]
+pub async fn reveal_main_window(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let first_reveal = !state.main_window_revealed.swap(true, Ordering::AcqRel);
+    compositor::activate_and_focus_window(&window);
+    if first_reveal {
+        let win_follow = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            compositor::activate_and_focus_window(&win_follow);
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_default_media_handler_status() -> Result<DefaultMediaHandlerStatus, String> {
+    Ok(default_handler::get_default_media_handler_status())
+}
+
+#[tauri::command]
+pub async fn set_as_default_media_player() -> Result<DefaultMediaHandlerStatus, String> {
+    default_handler::set_as_default_media_player()
 }
 
 /// Attaches the frontend Tauri `Channel` to receive throttled 12 Hz progress telemetry,

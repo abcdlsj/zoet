@@ -9,13 +9,23 @@ import {
   isNearlyFinished,
 } from "./format";
 import {
+  CATALOGS,
+  detectSystemLocale,
+  formatMessage,
+  resolveLocale,
+  SUPPORTED_LOCALES,
+  type MessageKey,
+} from "./i18n";
+import {
   clampMiniPlayerPosition,
   computeMiniPlayerRectForCorner,
   MINI_MARGIN,
   MINI_TOP_INSET,
   snapMiniPlayerCorner,
 } from "./miniPlayer";
+import { buildPlayerContextMenu } from "./playerContextMenuModel";
 import { LongPressSpeedController, resolveShortcut } from "./shortcuts";
+import { INITIAL_SNAPSHOT, INITIAL_UPSCALE_STATUS } from "./types";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -183,5 +193,59 @@ describe("desktop formatting and shortcut ergonomics", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("extensible i18n engine and en/zh catalog parity", () => {
+  it("resolves system and explicit locale preferences cleanly", () => {
+    expect(detectSystemLocale("zh-CN")).toBe("zh");
+    expect(detectSystemLocale("zh-Hans-CN")).toBe("zh");
+    expect(detectSystemLocale("zh")).toBe("zh");
+    expect(detectSystemLocale("en-US")).toBe("en");
+    expect(detectSystemLocale(undefined)).toBe("en");
+    expect(resolveLocale("system", "zh-CN")).toBe("zh");
+    expect(resolveLocale("en", "zh-CN")).toBe("en");
+    expect(resolveLocale("zh", "en-US")).toBe("zh");
+  });
+
+  it("keeps every locale catalog in 100% key and placeholder parity with en", () => {
+    const enKeys = Object.keys(CATALOGS.en) as MessageKey[];
+    const extractPlaceholders = (text: string) =>
+      [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+    for (const locale of SUPPORTED_LOCALES) {
+      const cat = CATALOGS[locale];
+      expect(Object.keys(cat).sort()).toEqual([...enKeys].sort());
+      for (const k of enKeys) {
+        expect(cat[k].trim().length, `${locale}:${k} should not be empty`).toBeGreaterThan(0);
+        expect(
+          extractPlaceholders(cat[k]),
+          `${locale}:${k} placeholders must match en`,
+        ).toEqual(extractPlaceholders(CATALOGS.en[k]));
+      }
+    }
+  });
+
+  it("renders natural Chinese copy across formatting helpers and context menus", () => {
+    expect(formatMessage("zh", "browse.welcomeTitle")).toBe("打开或拖入视频");
+    expect(formatMessage("zh", "browse.pluginsTipCount", { count: 2 })).toBe("插件（已启用 2 个）");
+    expect(formatRemainingBrief(600, 1440, "zh")).toBe("剩 14 分钟");
+    expect(formatRemainingBrief(1436, 1440, "zh")).toBe("已看完");
+    expect(formatRelativeTime(100_000, 110_000, "zh")).toBe("刚刚");
+
+    const zhMenu = buildPlayerContextMenu({
+      snapshot: { ...INITIAL_SNAPSHOT, path: "/tmp/demo.mkv", title: "demo" },
+      upscale: INITIAL_UPSCALE_STATUS,
+      fullscreen: false,
+      pinned: false,
+      statsVisible: false,
+      aspectOverride: null,
+      seekStepSeconds: 5,
+      os: "macos",
+      locale: "zh",
+    });
+    expect(zhMenu.find((n) => n.id === "togglePause")).toMatchObject({ label: "暂停" });
+    expect(zhMenu.find((n) => n.id === "stats")).toMatchObject({ label: "播放统计" });
+    expect(zhMenu.find((n) => n.id === "copyPath")).toMatchObject({ label: "复制文件路径" });
   });
 });

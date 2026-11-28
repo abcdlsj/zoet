@@ -1366,6 +1366,20 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+.settings-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--browse-surface-hover);
+  border: 1px solid var(--browse-border);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--browse-text);
+  white-space: nowrap;
+}
+
 .settings-slider-group {
   display: inline-flex;
   align-items: center;

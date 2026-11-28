@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { normalizeStreamUrl } from "../lib/dropClassifier";
+import { t } from "../lib/i18n";
 import { LinkIcon } from "./Icons";
 
 interface OpenUrlModalProps {
@@ -29,7 +30,7 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
     e.preventDefault();
     const normalized = normalizeStreamUrl(value());
     if (!normalized) {
-      setError("Enter a valid http://, https://, rtsp://, or rtmp:// URL.");
+      setError(t("urlModal.invalid"));
       return;
     }
     props.onClose();
@@ -53,7 +54,7 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
         data-glass-id={props.inPlayMode ? "url-modal" : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Open Stream URL"
+        aria-label={t("urlModal.title")}
         onMouseEnter={() => props.onHoverChange?.(true)}
         onMouseLeave={() => props.onHoverChange?.(false)}
         onSubmit={handleSubmit}
@@ -67,18 +68,16 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
       >
         <div class="url-modal-header">
           <LinkIcon size={15} />
-          <span class="url-modal-title">Open Stream URL</span>
+          <span class="url-modal-title">{t("urlModal.title")}</span>
         </div>
-        <p class="url-modal-hint">
-          Paste a direct video link, HLS playlist (.m3u8), or RTSP stream.
-        </p>
+        <p class="url-modal-hint">{t("urlModal.hint")}</p>
         <input
           ref={inputEl}
           type="url"
           class="url-modal-input"
           value={value()}
           placeholder="https://example.com/stream.m3u8"
-          aria-label="Stream URL"
+          aria-label={t("urlModal.title")}
           spellcheck={false}
           autocomplete="off"
           onInput={(e) => {
@@ -91,14 +90,14 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
         </Show>
         <div class="url-modal-actions">
           <button type="button" class="url-modal-btn" onClick={props.onClose}>
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             class="url-modal-btn is-primary"
             disabled={!value().trim()}
           >
-            Play Stream
+            {t("urlModal.play")}
           </button>
         </div>
       </form>

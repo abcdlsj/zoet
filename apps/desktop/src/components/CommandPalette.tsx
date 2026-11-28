@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { filterCommands, type CommandItem } from "../lib/commandPalette";
+import { filterCommands, type CommandCategory, type CommandItem } from "../lib/commandPalette";
+import { t } from "../lib/i18n";
 import { CheckIcon, CloseIcon, SearchIcon } from "./Icons";
 
 interface CommandPaletteProps {
@@ -7,6 +8,23 @@ interface CommandPaletteProps {
   inPlayMode: boolean;
   onClose: () => void;
   onHoverChange?: (hovering: boolean) => void;
+}
+
+function categoryLabel(cat: CommandCategory): string {
+  switch (cat) {
+    case "Playback":
+      return t("palette.catPlayback");
+    case "Tracks":
+      return t("palette.catTracks");
+    case "Super-Resolution":
+      return t("palette.catSuperResolution");
+    case "Window":
+      return t("palette.catWindow");
+    case "Navigation":
+      return t("palette.catNavigation");
+    case "Recent":
+      return t("palette.catRecent");
+  }
 }
 
 /**
@@ -98,7 +116,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         data-glass-id={props.inPlayMode ? "command-palette" : undefined}
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={t("browse.hintCommandPalette")}
         onMouseEnter={() => props.onHoverChange?.(true)}
         onMouseLeave={() => props.onHoverChange?.(false)}
         onKeyDown={handleKeyDown}
@@ -111,11 +129,9 @@ export function CommandPalette(props: CommandPaletteProps) {
             class="command-palette-input"
             value={query()}
             placeholder={
-              props.inPlayMode
-                ? "Search commands, tracks, or shaders…"
-                : "Search plugins, recent videos, or commands…"
+              props.inPlayMode ? t("palette.placeholderPlay") : t("palette.placeholderBrowse")
             }
-            aria-label="Search commands"
+            aria-label={t("browse.hintCommandPalette")}
             spellcheck={false}
             autocomplete="off"
             onInput={(e) => setQuery(e.currentTarget.value)}
@@ -124,8 +140,8 @@ export function CommandPalette(props: CommandPaletteProps) {
             <button
               type="button"
               class="command-palette-clear"
-              title="Clear search"
-              aria-label="Clear search"
+              title={t("palette.clearSearch")}
+              aria-label={t("palette.clearSearch")}
               onClick={() => {
                 setQuery("");
                 inputEl?.focus();
@@ -141,7 +157,9 @@ export function CommandPalette(props: CommandPaletteProps) {
           <Show
             when={results().length > 0}
             fallback={
-              <div class="command-palette-empty">No matching commands for “{query().trim()}”</div>
+              <div class="command-palette-empty">
+                {t("palette.empty", { query: query().trim() })}
+              </div>
             }
           >
             <For each={results()}>
@@ -154,7 +172,7 @@ export function CommandPalette(props: CommandPaletteProps) {
                 return (
                   <>
                     <Show when={showCategory()}>
-                      <div class="command-palette-section">{cmd.category}</div>
+                      <div class="command-palette-section">{categoryLabel(cmd.category)}</div>
                     </Show>
                     <button
                       type="button"
@@ -181,7 +199,7 @@ export function CommandPalette(props: CommandPaletteProps) {
                         </Show>
                       </span>
                       <Show when={query().trim().length > 0}>
-                        <span class="command-palette-cat-pill">{cmd.category}</span>
+                        <span class="command-palette-cat-pill">{categoryLabel(cmd.category)}</span>
                       </Show>
                       <Show when={cmd.shortcut}>
                         {(key) => (
@@ -197,9 +215,9 @@ export function CommandPalette(props: CommandPaletteProps) {
         </div>
 
         <div class="command-palette-footer">
-          <span>↑↓ Navigate</span>
-          <span>↵ Run</span>
-          <span>Esc Close</span>
+          <span>{t("palette.navHint")}</span>
+          <span>{t("palette.runHint")}</span>
+          <span>{t("palette.closeHint")}</span>
         </div>
       </div>
     </div>

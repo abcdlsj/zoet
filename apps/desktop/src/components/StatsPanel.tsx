@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { t, type MessageKey } from "../lib/i18n";
 import * as ipc from "../lib/ipc";
 import {
   buildStatsRows,
@@ -138,24 +139,43 @@ export function StatsPanel(props: StatsPanelProps) {
     props.onHoverChange(false);
   });
 
+const STATS_LABEL_KEYS: Record<string, MessageKey> = {
+  Video: "stats.rowVideo",
+  Resolution: "stats.rowResolution",
+  HDR: "stats.rowHdr",
+  "Video bitrate": "stats.rowVideoBitrate",
+  "Audio bitrate": "stats.rowAudioBitrate",
+  Decoder: "stats.rowDecoder",
+  "Buffer health": "stats.rowBuffer",
+  Network: "stats.rowNetwork",
+  "Read speed": "stats.rowReadSpeed",
+  Dropped: "stats.rowDropped",
+  Upscale: "stats.rowUpscale",
+};
+
+function localizeStatsLabel(label: string): string {
+  const key = STATS_LABEL_KEYS[label];
+  return key ? t(key) : label;
+}
+
   const series = (key: StatsSeriesKey) => history()[key];
 
   return (
     <section
       class="stats-panel tabular-nums"
-      aria-label="Stats for Nerds"
+      aria-label={t("stats.title")}
       onMouseEnter={() => props.onHoverChange(true)}
       onMouseLeave={() => props.onHoverChange(false)}
       onDblClick={(e) => e.stopPropagation()}
     >
       <header class="stats-header">
-        <span class="stats-title">Stats for Nerds</span>
+        <span class="stats-title">{t("stats.title")}</span>
         <div class="stats-actions">
           <button
             type="button"
             class="stats-btn"
-            title={copied() ? "Copied to clipboard" : "Copy stats to clipboard"}
-            aria-label={copied() ? "Copied stats to clipboard" : "Copy stats to clipboard"}
+            title={copied() ? t("stats.copiedTip") : t("stats.copyTip")}
+            aria-label={copied() ? t("stats.copiedTip") : t("stats.copyTip")}
             onClick={() => void copy()}
           >
             <Show when={copied()} fallback={<CopyIcon size={13} />}>
@@ -165,8 +185,8 @@ export function StatsPanel(props: StatsPanelProps) {
           <button
             type="button"
             class="stats-btn"
-            title="Close Stats (I)"
-            aria-label="Close stats"
+            title={t("stats.closeTip")}
+            aria-label={t("stats.closeTip")}
             onClick={() => props.onClose()}
           >
             <CloseIcon size={13} />
@@ -175,13 +195,13 @@ export function StatsPanel(props: StatsPanelProps) {
       </header>
       <Show
         when={rows().length > 0}
-        fallback={<div class="stats-empty">{error() ?? "Waiting for playback…"}</div>}
+        fallback={<div class="stats-empty">{error() ?? t("stats.waiting")}</div>}
       >
         <dl class="stats-grid">
           <For each={rows()}>
             {(row) => (
               <>
-                <dt>{row.label}</dt>
+                <dt>{localizeStatsLabel(row.label)}</dt>
                 <dd classList={{ "has-graph": Boolean(row.graph) }}>
                   <Show when={row.graph}>
                     {(key) => (

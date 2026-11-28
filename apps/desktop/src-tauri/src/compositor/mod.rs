@@ -13,6 +13,27 @@ use serde::{Deserialize, Serialize};
 use tauri::WebviewWindow;
 use zoet_player_core::{ViewportRect, WindowMode};
 
+/// Brings the window (and application on macOS) cleanly to the foreground.
+pub fn activate_and_focus_window(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        macos::activate_and_focus_window(window);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        #[cfg(desktop)]
+        {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        #[cfg(not(desktop))]
+        {
+            let _ = window;
+        }
+    }
+}
+
 /// Native backdrop glass capability detected at runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

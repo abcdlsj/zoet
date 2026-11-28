@@ -5,6 +5,7 @@ import {
   formatTimecode,
   isNearlyFinished,
 } from "../lib/format";
+import { currentLocale, t } from "../lib/i18n";
 import { clampMiniPlayerPosition } from "../lib/miniPlayer";
 import { clampMenuPosition } from "../lib/playerContextMenuModel";
 import type {
@@ -208,7 +209,7 @@ export function BrowseView(props: BrowseViewProps) {
   const modKey = () => (props.os === "macos" ? "⌘" : "Ctrl+");
   const pluginsTooltip = () => {
     const count = enabledPlugins().length;
-    return count > 0 ? `Plugins (${count} enabled)` : "Plugins";
+    return count > 0 ? t("browse.pluginsTipCount", { count }) : t("common.plugins");
   };
 
   const miniProgressPct = () => {
@@ -249,20 +250,20 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="strip-back-btn"
-            title={openedPlugin() ? "Back to Plugins" : "Back to Home"}
+            title={openedPlugin() ? t("browse.backToPlugins") : t("browse.backToHome")}
             onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
           >
             <BackIcon size={15} />
-            <span>{openedPlugin() ? "Plugins" : "Zoet"}</span>
+            <span>{openedPlugin() ? t("common.plugins") : "Zoet"}</span>
           </button>
-          <span class="strip-title">{openedPlugin()?.name ?? "Plugins"}</span>
+          <span class="strip-title">{openedPlugin()?.name ?? t("common.plugins")}</span>
         </Show>
         <div class="browse-strip-actions">
           <button
             type="button"
             class="icon-btn browse-settings-btn"
-            title={`Command Palette (${modKey()}K)`}
-            aria-label="Command palette"
+            title={t("browse.commandPaletteTip", { mod: modKey() })}
+            aria-label={t("browse.hintCommandPalette")}
             onClick={props.onOpenCommandPalette}
           >
             <SearchIcon size={15} />
@@ -281,8 +282,8 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="icon-btn browse-settings-btn"
-            title={`Settings (${modKey()},)`}
-            aria-label="Settings"
+            title={t("browse.settingsTip", { mod: modKey() })}
+            aria-label={t("common.settings")}
             onClick={props.onOpenSettings}
           >
             <SettingsIcon size={16} />
@@ -292,8 +293,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn win-ctrl-btn"
-                title="Minimize"
-                aria-label="Minimize"
+                title={t("common.minimize")}
+                aria-label={t("common.minimize")}
                 onClick={props.onMinimize}
               >
                 <MinimizeIcon size={14} />
@@ -301,8 +302,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn win-ctrl-btn"
-                title={props.maximized ? "Restore" : "Maximize"}
-                aria-label={props.maximized ? "Restore" : "Maximize"}
+                title={props.maximized ? t("common.restore") : t("common.maximize")}
+                aria-label={props.maximized ? t("common.restore") : t("common.maximize")}
                 onClick={props.onToggleMaximize}
               >
                 <Show when={props.maximized} fallback={<MaximizeIcon size={13} />}>
@@ -312,8 +313,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn win-ctrl-btn win-close-btn"
-                title="Close"
-                aria-label="Close"
+                title={t("common.close")}
+                aria-label={t("common.close")}
                 onClick={props.onClose}
               >
                 <CloseIcon size={14} />
@@ -333,29 +334,27 @@ export function BrowseView(props: BrowseViewProps) {
           >
             <section class="welcome-card">
               <div class="welcome-copy">
-                <h1 class="welcome-title">Open or drop a video</h1>
-                <p class="welcome-subtitle">
-                  Drop a local video anywhere in this window, or open a stream URL.
-                </p>
+                <h1 class="welcome-title">{t("browse.welcomeTitle")}</h1>
+                <p class="welcome-subtitle">{t("browse.welcomeSubtitle")}</p>
               </div>
               <div class="welcome-actions">
                 <button
                   type="button"
                   class="secondary-btn"
-                  title={`Open Stream URL (${modKey()}U)`}
+                  title={t("browse.streamUrlTip", { mod: modKey() })}
                   onClick={props.onOpenUrlDialog}
                 >
                   <LinkIcon size={14} />
-                  <span>Stream URL</span>
+                  <span>{t("browse.streamUrl")}</span>
                 </button>
                 <button
                   type="button"
                   class="primary-btn"
-                  title={`Open Local Video (${modKey()}O)`}
+                  title={t("browse.openVideoTip", { mod: modKey() })}
                   onClick={props.onOpenDialog}
                 >
                   <FolderOpenIcon size={16} />
-                  <span>Open Video</span>
+                  <span>{t("browse.openVideo")}</span>
                   <kbd class="kbd-hint">{modKey()}O</kbd>
                 </button>
               </div>
@@ -364,41 +363,41 @@ export function BrowseView(props: BrowseViewProps) {
             <Show
               when={props.recentItems.length > 0}
               fallback={
-                <section class="home-hints" aria-label="Quick shortcuts">
+                <section class="home-hints" aria-label={t("settings.tabShortcuts")}>
                   <div class="home-hint-pill">
                     <kbd>{modKey()}K</kbd>
-                    <span>Command Palette</span>
+                    <span>{t("browse.hintCommandPalette")}</span>
                   </div>
                   <div class="home-hint-pill">
                     <kbd>Space</kbd>
-                    <span>Play / Pause</span>
+                    <span>{t("browse.hintPlayPause")}</span>
                   </div>
                   <div class="home-hint-pill">
-                    <kbd>Hold →</kbd>
-                    <span>Fast-Forward</span>
+                    <kbd>{t("shortcuts.holdRight")}</kbd>
+                    <span>{t("browse.hintFastForward")}</span>
                   </div>
                   <div class="home-hint-pill">
                     <kbd>I</kbd>
-                    <span>Stats for Nerds</span>
+                    <span>{t("browse.hintStats")}</span>
                   </div>
                 </section>
               }
             >
               <section class="recent-section">
                 <div class="recent-section-header">
-                  <h2 class="section-heading">Recently Played</h2>
+                  <h2 class="section-heading">{t("browse.recentlyPlayed")}</h2>
                   <button
                     type="button"
                     class="recent-clear-btn"
                     classList={{ "is-danger": armedClearRecent() }}
                     title={
                       armedClearRecent()
-                        ? "Click again to clear all recently played items"
-                        : "Clear all recently played items"
+                        ? t("browse.clearAllConfirmTip")
+                        : t("browse.clearAllTip")
                     }
                     onClick={handleClearAllRecent}
                   >
-                    {armedClearRecent() ? "Click again to clear" : "Clear All"}
+                    {armedClearRecent() ? t("browse.clearAllConfirm") : t("browse.clearAll")}
                   </button>
                 </div>
                 <div class="recent-grid">
@@ -410,8 +409,10 @@ export function BrowseView(props: BrowseViewProps) {
                           : 0;
                       const thumb = () => props.thumbnails[item.path];
                       const finished = () => isNearlyFinished(item.lastPosition, item.duration);
-                      const remaining = () => formatRemainingBrief(item.lastPosition, item.duration);
-                      const recency = () => formatRelativeTime(item.updatedAt);
+                      const remaining = () =>
+                        formatRemainingBrief(item.lastPosition, item.duration, currentLocale());
+                      const recency = () =>
+                        formatRelativeTime(item.updatedAt, Date.now(), currentLocale());
                       return (
                         <div
                           class="recent-card-wrap"
@@ -461,7 +462,7 @@ export function BrowseView(props: BrowseViewProps) {
                                 <span class="recent-time">
                                   {item.duration > 0
                                     ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                                    : "Local file"}
+                                    : t("browse.localFile")}
                                 </span>
                                 <Show when={recency()}>
                                   <span class="recent-recency">{recency()}</span>
@@ -472,8 +473,8 @@ export function BrowseView(props: BrowseViewProps) {
                           <button
                             type="button"
                             class="recent-remove-btn"
-                            title={`Remove “${item.title}” from recent`}
-                            aria-label={`Remove ${item.title} from recently played`}
+                            title={t("browse.removeRecentTip", { title: item.title })}
+                            aria-label={t("browse.removeRecentTip", { title: item.title })}
                             onClick={(e) => {
                               e.stopPropagation();
                               props.onRemoveRecent(item.path);
@@ -528,7 +529,7 @@ export function BrowseView(props: BrowseViewProps) {
             <div
               class="recent-context-menu"
               role="menu"
-              aria-label="Recent item actions"
+              aria-label={t("browse.recentlyPlayed")}
               style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
               onContextMenu={(e) => e.preventDefault()}
             >
@@ -543,7 +544,9 @@ export function BrowseView(props: BrowseViewProps) {
                   props.onOpenRecent(target, restart);
                 }}
               >
-                {canResume() ? `Resume (${formatTimecode(item().lastPosition)})` : "Play"}
+                {canResume()
+                  ? t("browse.ctxResume", { time: formatTimecode(item().lastPosition) })
+                  : t("common.play")}
               </button>
               <Show when={canResume()}>
                 <button
@@ -556,7 +559,7 @@ export function BrowseView(props: BrowseViewProps) {
                     props.onOpenRecent(target, true);
                   }}
                 >
-                  Play from Beginning
+                  {t("browse.ctxPlayFromStart")}
                 </button>
               </Show>
               <button
@@ -569,7 +572,7 @@ export function BrowseView(props: BrowseViewProps) {
                   props.onCopyRecentPath(targetPath);
                 }}
               >
-                Copy File Path
+                {t("browse.ctxCopyPath")}
               </button>
               <div class="recent-ctx-sep" role="separator" />
               <button
@@ -582,7 +585,7 @@ export function BrowseView(props: BrowseViewProps) {
                   props.onRemoveRecent(targetPath);
                 }}
               >
-                Remove from Recent
+                {t("browse.ctxRemoveRecent")}
               </button>
               <button
                 type="button"
@@ -593,7 +596,7 @@ export function BrowseView(props: BrowseViewProps) {
                   props.onClearRecent();
                 }}
               >
-                Clear All History
+                {t("browse.ctxClearAll")}
               </button>
             </div>
           );
@@ -611,7 +614,7 @@ export function BrowseView(props: BrowseViewProps) {
             width: `${props.miniRect.width}px`,
             height: `${props.miniRect.height}px`,
           }}
-          title="Drag to move · Double-click to expand"
+          title={t("mini.dragTip")}
           onPointerDown={handleMiniPointerDown}
           onDblClick={(e) => {
             if ((e.target as HTMLElement).closest("button")) return;
@@ -626,8 +629,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title={props.snapshot.muted ? "Unmute" : "Mute"}
-                aria-label={props.snapshot.muted ? "Unmute" : "Mute"}
+                title={props.snapshot.muted ? t("common.unmute") : t("common.mute")}
+                aria-label={props.snapshot.muted ? t("common.unmute") : t("common.mute")}
                 onClick={props.onToggleMiniMute}
               >
                 <VolumeIcon
@@ -639,8 +642,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title={props.snapshot.paused ? "Play" : "Pause"}
-                aria-label={props.snapshot.paused ? "Play" : "Pause"}
+                title={props.snapshot.paused ? t("common.play") : t("common.pause")}
+                aria-label={props.snapshot.paused ? t("common.play") : t("common.pause")}
                 onClick={props.onToggleMiniPause}
               >
                 {props.snapshot.paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
@@ -648,8 +651,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title="Expand to Full Window"
-                aria-label="Expand to full window"
+                title={t("mini.expandTip")}
+                aria-label={t("mini.expandTip")}
                 onClick={props.onExpandMini}
               >
                 <ExpandIcon size={15} />
@@ -657,8 +660,8 @@ export function BrowseView(props: BrowseViewProps) {
               <button
                 type="button"
                 class="icon-btn"
-                title="Stop & Close"
-                aria-label="Stop and close mini-player"
+                title={t("mini.closeTip")}
+                aria-label={t("mini.closeTip")}
                 onClick={props.onCloseMini}
               >
                 <CloseIcon size={15} />
@@ -673,7 +676,7 @@ export function BrowseView(props: BrowseViewProps) {
 
       <Show when={props.dragOver && !props.hidden}>
         <div class="browse-drop-overlay" aria-hidden="true">
-          <div class="browse-drop-pill">Drop video to play</div>
+          <div class="browse-drop-pill">{t("browse.dropVideo")}</div>
         </div>
       </Show>
 
