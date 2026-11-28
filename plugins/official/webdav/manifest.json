@@ -1,0 +1,19 @@
+{
+  "id": "media.webdav",
+  "name": "WebDAV",
+  "version": "0.1.0",
+  "description": "Browse and direct-play videos from WebDAV NAS and cloud drives (Alist, Synology, fnOS, Nextcloud, rclone, etc.).",
+  "minHostVersion": "0.1.0",
+  "entry": "index.html",
+  "sidebar": {
+    "label": "WebDAV",
+    "icon": "icon.svg"
+  },
+  "permissions": {
+    "network": ["*"],
+    "allowSelfSignedTls": true,
+    "storage": true,
+    "player": true,
+    "overlay": false
+  }
+}

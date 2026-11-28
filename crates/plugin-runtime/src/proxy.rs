@@ -210,7 +210,15 @@ impl PluginHttpProxy {
 /// Turns a transport error into a message a plugin can show to the user as-is.
 fn describe_request_error(url: &Url, err: &reqwest::Error) -> PluginRuntimeError {
     let host = url.host_str().unwrap_or("the server");
-    let message = if err.is_timeout() {
+    let detail = format!("{err:?}").to_ascii_lowercase();
+    let is_tls_cert = detail.contains("certificate")
+        || detail.contains("unknownissuer")
+        || detail.contains("invalidpeercertificate")
+        || detail.contains("self signed")
+        || detail.contains("self-signed");
+    let message = if is_tls_cert {
+        format!("TLS certificate verification failed for {host}")
+    } else if err.is_timeout() {
         format!("{host} took too long to respond")
     } else if err.is_connect() {
         format!("could not connect to {host}")
@@ -467,5 +475,161 @@ mod tests {
 
         assert_eq!(resp.status, 200);
         assert_eq!(resp.body, "iVBORw0KGgo=");
+    }
+
+    #[tokio::test]
+    async fn proxies_webdav_propfind_with_depth_and_body_across_same_origin_redirect() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let proxy = PluginHttpProxy::new().unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server_task = tokio::spawn(async move {
+            // Hop 1: /dav/Movies -> 301 /dav/Movies/
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                assert!(
+                    req.starts_with("PROPFIND /dav/Movies HTTP/1.1"),
+                    "req={req}"
+                );
+                let resp = format!(
+                    "HTTP/1.1 301 Moved Permanently\r\nLocation: http://127.0.0.1:{port}/dav/Movies/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+            // Hop 2: /dav/Movies/ returns 207 Multi-Status after verifying method, headers, and XML body.
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let lower = req.to_ascii_lowercase();
+                assert!(
+                    req.starts_with("PROPFIND /dav/Movies/ HTTP/1.1"),
+                    "redirect should preserve PROPFIND method, got: {req}"
+                );
+                assert!(lower.contains("depth: 1"), "missing Depth header: {req}");
+                assert!(
+                    lower.contains("authorization: basic "),
+                    "same-origin redirect should preserve Authorization header: {req}"
+                );
+                assert!(
+                    req.contains("<d:propfind"),
+                    "redirect should preserve XML body: {req}"
+                );
+
+                let xml = r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/Movies/</D:href></D:response></D:multistatus>"#;
+                let resp = format!(
+                    "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    xml.len(),
+                    xml
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let perms = PluginPermissions {
+            network: vec!["127.0.0.1".into()],
+            allow_self_signed_tls: true,
+            ..Default::default()
+        };
+
+        let mut headers = HashMap::new();
+        headers.insert("Depth".into(), "1".into());
+        headers.insert(
+            "Content-Type".into(),
+            "application/xml; charset=utf-8".into(),
+        );
+        headers.insert("Authorization".into(), "Basic ZGVtbzpwYXNz".into());
+
+        let resp = proxy
+            .fetch(
+                "media.webdav",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: format!("http://127.0.0.1:{port}/dav/Movies"),
+                    method: "PROPFIND".into(),
+                    headers,
+                    body: Some(
+                        r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:allprop/></d:propfind>"#
+                            .into(),
+                    ),
+                    response_type: HttpResponseType::Text,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status, 207);
+        assert!(resp.body.contains("D:multistatus"));
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn proxies_options_and_head_methods() {
+        let storage = PluginStorage::open_in_memory().unwrap();
+        let proxy = PluginHttpProxy::new().unwrap();
+
+        let options_port = spawn_http_once(|req| {
+            assert!(req.starts_with("OPTIONS /dav/ HTTP/1.1"), "req={req}");
+            "HTTP/1.1 200 OK\r\nDAV: 1, 2\r\nAllow: OPTIONS, PROPFIND, GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+        })
+        .await;
+
+        let head_port = spawn_http_once(|req| {
+            assert!(req.starts_with("HEAD /dav/clip.mp4 HTTP/1.1"), "req={req}");
+            "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n".into()
+        })
+        .await;
+
+        let perms = PluginPermissions {
+            network: vec!["127.0.0.1".into()],
+            ..Default::default()
+        };
+
+        let opt_resp = proxy
+            .fetch(
+                "media.webdav",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: format!("http://127.0.0.1:{options_port}/dav/"),
+                    method: "OPTIONS".into(),
+                    headers: HashMap::new(),
+                    body: None,
+                    response_type: HttpResponseType::Text,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(opt_resp.status, 200);
+        assert_eq!(
+            opt_resp.headers.get("dav").map(String::as_str),
+            Some("1, 2")
+        );
+
+        let head_resp = proxy
+            .fetch(
+                "media.webdav",
+                &perms,
+                &storage,
+                HttpProxyRequest {
+                    url: format!("http://127.0.0.1:{head_port}/dav/clip.mp4"),
+                    method: "HEAD".into(),
+                    headers: HashMap::new(),
+                    body: None,
+                    response_type: HttpResponseType::Text,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(head_resp.status, 200);
+        assert_eq!(
+            head_resp.headers.get("accept-ranges").map(String::as_str),
+            Some("bytes")
+        );
+        assert_eq!(head_resp.body, "");
     }
 }

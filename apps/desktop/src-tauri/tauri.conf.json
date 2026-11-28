@@ -77,7 +77,11 @@
       "../../../plugins/official/podcasts/manifest.json": "plugins/official/podcasts/manifest.json",
       "../../../plugins/official/podcasts/index.html": "plugins/official/podcasts/index.html",
       "../../../plugins/official/podcasts/icon.svg": "plugins/official/podcasts/icon.svg",
-      "../../../plugins/official/podcasts/dist/": "plugins/official/podcasts/dist/"
+      "../../../plugins/official/podcasts/dist/": "plugins/official/podcasts/dist/",
+      "../../../plugins/official/webdav/manifest.json": "plugins/official/webdav/manifest.json",
+      "../../../plugins/official/webdav/index.html": "plugins/official/webdav/index.html",
+      "../../../plugins/official/webdav/icon.svg": "plugins/official/webdav/icon.svg",
+      "../../../plugins/official/webdav/dist/": "plugins/official/webdav/dist/"
     }
   }
 }

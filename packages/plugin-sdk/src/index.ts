@@ -94,7 +94,7 @@ export type HostHttpResponseType = "text" | "base64";
 
 export interface HostHttpRequest {
   url: string;
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "PROPFIND" | "OPTIONS" | "HEAD";
   headers?: Record<string, string>;
   body?: string;
   responseType?: HostHttpResponseType;
