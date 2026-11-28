@@ -1,6 +1,7 @@
 use crate::error::Result;
 use crate::stats::PlaybackStats;
 use crate::types::{HudEvent, LoadOptions, PlaybackSnapshot, PluginProgressSnapshot};
+use crate::upscale::UpscalePreset;
 use std::sync::Arc;
 
 pub type HudEventSink = Arc<dyn Fn(HudEvent) + Send + Sync + 'static>;
@@ -69,6 +70,11 @@ pub trait PlayerController: Send + Sync {
 
     fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()>;
     fn set_deband(&self, enabled: bool) -> Result<()>;
+    /// Configures native platform upscalers (e.g. iOS MetalFX + Metal shaders) that take
+    /// semantic preset & A/B split flags rather than mpv `.glsl` hook paths.
+    fn set_upscale_mode(&self, _preset: UpscalePreset, _split_compare: bool) -> Result<()> {
+        Ok(())
+    }
     fn set_tls_verify(&self, verify: bool) -> Result<()>;
 
     fn shutdown(&self);

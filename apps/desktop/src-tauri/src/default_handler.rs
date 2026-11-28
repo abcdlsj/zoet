@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 /// File extensions covered when registering Zoet as the default video player.
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub const VIDEO_FILE_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv", "ogv", "mpg", "mpeg",
 ];

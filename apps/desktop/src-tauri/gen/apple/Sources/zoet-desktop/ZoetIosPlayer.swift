@@ -34,6 +34,7 @@ private struct ZoetIosVTable {
     var get_brightness: @convention(c) () -> Double
     var haptic: @convention(c) (UnsafePointer<CChar>?) -> Void
     var set_now_playing: @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void
+    var set_upscale: @convention(c) (UnsafePointer<CChar>?, Bool) -> Void
 }
 
 private struct LoadPayload: Decodable {
@@ -57,6 +58,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     private let player = AVPlayer()
     private var hostView: PlayerHostView?
+    private var metalUpscaler: ZoetMetalUpscaler?
     private weak var webView: WKWebView?
     private var pipController: AVPictureInPictureController?
     private var airplayPicker: AVRoutePickerView?
@@ -65,7 +67,15 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     private var statusObservation: NSKeyValueObservation?
     private var rateObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
+    private var externalPlaybackObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+
+    private var isPipActive: Bool = false
+    private var isAirPlayActive: Bool = false
+    private var isThermalThrottled: Bool = false
+    private var lastReportedBypassReason: String?
+    private var pendingUpscalePreset: ZoetMetalUpscaler.Preset = .off
+    private var pendingUpscaleSplit: Bool = false
 
     private var currentPath: String = ""
     private var currentTitle: String = ""
@@ -87,6 +97,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         player.allowsExternalPlayback = true
         player.usesExternalPlaybackWhileExternalScreenIsActive = true
         configureAudioNotifications()
+        configureThermalNotifications()
         configureRemoteCommands()
         observePlayer()
     }
@@ -115,6 +126,15 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 pv.isHidden = true
                 pv.playerLayer.player = self.player
                 pv.playerLayer.videoGravity = .resizeAspect
+                if let upscaler = ZoetMetalUpscaler(frame: pv.bounds) {
+                    pv.addSubview(upscaler.view)
+                    upscaler.setPreset(self.pendingUpscalePreset, splitCompare: self.pendingUpscaleSplit)
+                    upscaler.setRuntimeBypassed(self.currentUpscaleBypassReason() != nil)
+                    if let currentItem = self.player.currentItem {
+                        upscaler.attach(to: currentItem)
+                    }
+                    self.metalUpscaler = upscaler
+                }
                 superview.insertSubview(pv, belowSubview: wv)
                 self.hostView = pv
 
@@ -139,13 +159,16 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 pv.layer.cornerRadius = 0
                 pv.layer.masksToBounds = false
                 pv.isHidden = false
+                self.metalUpscaler?.setViewportActive(!self.currentAudioOnly)
             case 2: // MiniPlayer
                 pv.frame = rect.width > 1 && rect.height > 1 ? rect : superview.bounds
                 pv.layer.cornerRadius = 12
                 pv.layer.masksToBounds = true
                 pv.isHidden = false
+                self.metalUpscaler?.setViewportActive(!self.currentAudioOnly)
             default: // Browse
                 pv.isHidden = true
+                self.metalUpscaler?.setViewportActive(false)
             }
         }
     }
@@ -215,8 +238,12 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         }
 
         player.replaceCurrentItem(with: item)
+        metalUpscaler?.attach(to: item)
         if !payload.audioOnly {
             hostView?.isHidden = false
+            metalUpscaler?.setViewportActive(true)
+        } else {
+            metalUpscaler?.setViewportActive(false)
         }
         updateNowPlayingMetadata(
             title: payload.title,
@@ -339,6 +366,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.cleanupItemObservers()
+            self.metalUpscaler?.stop()
             self.player.pause()
             self.player.replaceCurrentItem(with: nil)
             self.hostView?.isHidden = true
@@ -478,8 +506,60 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     func setVideoGravity(_ mode: String) {
         DispatchQueue.main.async { [weak self] in
-            guard let pv = self?.hostView else { return }
-            pv.playerLayer.videoGravity = (mode == "fill") ? .resizeAspectFill : .resizeAspect
+            guard let self, let pv = self.hostView else { return }
+            let fill = (mode == "fill")
+            pv.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+            self.metalUpscaler?.setFillMode(fill)
+        }
+    }
+
+    func setUpscale(presetName: String, splitCompare: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let preset = ZoetMetalUpscaler.Preset(wireValue: presetName)
+            self.pendingUpscalePreset = preset
+            self.pendingUpscaleSplit = splitCompare
+            self.metalUpscaler?.setPreset(preset, splitCompare: splitCompare)
+            self.syncUpscaleRuntimeBypass()
+        }
+    }
+
+    private func currentUpscaleBypassReason() -> String? {
+        if isPipActive {
+            return "Paused during Picture in Picture"
+        }
+        if isAirPlayActive {
+            return "Paused during AirPlay"
+        }
+        if isThermalThrottled {
+            return "Paused for thermal protection"
+        }
+        return nil
+    }
+
+    private func syncUpscaleRuntimeBypass() {
+        let reason = currentUpscaleBypassReason()
+        metalUpscaler?.setRuntimeBypassed(reason != nil)
+        if reason != lastReportedBypassReason {
+            lastReportedBypassReason = reason
+            var payload: [String: Any] = ["kind": "upscaleBypass"]
+            payload["reason"] = reason ?? NSNull()
+            emitEvent(payload)
+        }
+    }
+
+    private func configureThermalNotifications() {
+        let state = ProcessInfo.processInfo.thermalState
+        isThermalThrottled = (state == .serious || state == .critical)
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let s = ProcessInfo.processInfo.thermalState
+            self.isThermalThrottled = (s == .serious || s == .critical)
+            self.syncUpscaleRuntimeBypass()
         }
     }
 
@@ -730,6 +810,13 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.pushStateSnapshot() }
         }
+        externalPlaybackObservation = player.observe(\.isExternalPlaybackActive, options: [.new, .initial]) { [weak self] observed, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isAirPlayActive = observed.isExternalPlaybackActive
+                self.syncUpscaleRuntimeBypass()
+            }
+        }
     }
 
     private func pushStateSnapshot() {
@@ -762,11 +849,20 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     // MARK: - AVPictureInPictureControllerDelegate
 
+    func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isPipActive = true
+        syncUpscaleRuntimeBypass()
+    }
+
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isPipActive = true
+        syncUpscaleRuntimeBypass()
         emitEvent(["kind": "pipChanged", "active": true])
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        isPipActive = false
+        syncUpscaleRuntimeBypass()
         emitEvent(["kind": "pipChanged", "active": false])
     }
 
@@ -910,6 +1006,12 @@ public func zoet_ios_player_set_now_playing(
     )
 }
 
+@_cdecl("zoet_ios_player_set_upscale")
+public func zoet_ios_player_set_upscale(_ presetPtr: UnsafePointer<CChar>?, _ splitCompare: Bool) {
+    let preset = presetPtr.map { String(cString: $0) } ?? "off"
+    ZoetIosPlayerController.shared.setUpscale(presetName: preset, splitCompare: splitCompare)
+}
+
 @_cdecl("zoet_ios_bootstrap")
 public func zoet_ios_bootstrap() {
     _ = ZoetIosPlayerController.shared
@@ -935,7 +1037,8 @@ public func zoet_ios_bootstrap() {
         set_brightness: zoet_ios_player_set_brightness,
         get_brightness: zoet_ios_player_get_brightness,
         haptic: zoet_ios_player_haptic,
-        set_now_playing: zoet_ios_player_set_now_playing
+        set_now_playing: zoet_ios_player_set_now_playing,
+        set_upscale: zoet_ios_player_set_upscale
     )
     withUnsafePointer(to: &table) { ptr in
         zoet_ios_register_vtable(ptr)

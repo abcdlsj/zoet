@@ -291,6 +291,8 @@ pub fn run() {
 
             let compositor = Arc::new(NativeCompositor::attach(&window)?);
 
+            let upscale = Arc::new(Mutex::new(UpscaleManager::new(shader_dir)));
+
             #[cfg(not(target_os = "ios"))]
             let engine: Arc<dyn PlayerController> = {
                 let config = PlayerConfig::new(compositor.wid());
@@ -309,10 +311,20 @@ pub fn run() {
                 ios_state.set_pip_state_sink(Arc::new(move |active| {
                     let _ = win_for_pip.emit("zoet://ios-pip-changed", active);
                 }));
+                let win_for_upscale = window.clone();
+                let upscale_for_ios = Arc::clone(&upscale);
+                ios_state.set_upscale_bypass_sink(Arc::new(move |reason| {
+                    if let Ok(mut mgr) = upscale_for_ios.lock() {
+                        let (status, _, _) = mgr.set_external_bypass(reason);
+                        IosPlayerEngine::set_upscale(
+                            status.effective_preset,
+                            status.split_compare,
+                        );
+                        let _ = win_for_upscale.emit("zoet://upscale-status", status);
+                    }
+                }));
                 Arc::new(ios_engine)
             };
-
-            let upscale = Arc::new(Mutex::new(UpscaleManager::new(shader_dir)));
 
             info!(
                 wid = compositor.wid(),

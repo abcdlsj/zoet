@@ -79,10 +79,15 @@ pub enum IosNativeEvent {
     PipChanged {
         active: bool,
     },
+    UpscaleBypass {
+        #[serde(default)]
+        reason: Option<String>,
+    },
 }
 
 pub type RemoteCommandSink = Arc<dyn Fn(String) + Send + Sync + 'static>;
 pub type PipStateSink = Arc<dyn Fn(bool) + Send + Sync + 'static>;
+pub type UpscaleBypassSink = Arc<dyn Fn(Option<String>) + Send + Sync + 'static>;
 
 /// Pure-Rust event & snapshot state machine shared by `IosPlayerEngine` and cross-platform tests.
 pub struct IosEngineState {
@@ -93,6 +98,7 @@ pub struct IosEngineState {
     plugin_sink: RwLock<Option<PluginProgressSink>>,
     remote_sink: RwLock<Option<RemoteCommandSink>>,
     pip_sink: RwLock<Option<PipStateSink>>,
+    upscale_bypass_sink: RwLock<Option<UpscaleBypassSink>>,
 }
 
 impl Default for IosEngineState {
@@ -111,6 +117,7 @@ impl IosEngineState {
             plugin_sink: RwLock::new(None),
             remote_sink: RwLock::new(None),
             pip_sink: RwLock::new(None),
+            upscale_bypass_sink: RwLock::new(None),
         }
     }
 
@@ -138,6 +145,12 @@ impl IosEngineState {
 
     pub fn set_pip_state_sink(&self, sink: PipStateSink) {
         if let Ok(mut g) = self.pip_sink.write() {
+            *g = Some(sink);
+        }
+    }
+
+    pub fn set_upscale_bypass_sink(&self, sink: UpscaleBypassSink) {
+        if let Ok(mut g) = self.upscale_bypass_sink.write() {
             *g = Some(sink);
         }
     }
@@ -413,6 +426,13 @@ impl IosEngineState {
                     }
                 }
             }
+            IosNativeEvent::UpscaleBypass { reason } => {
+                if let Ok(g) = self.upscale_bypass_sink.read() {
+                    if let Some(sink) = g.as_ref() {
+                        sink(reason);
+                    }
+                }
+            }
         }
     }
 
@@ -478,6 +498,7 @@ pub struct ZoetIosVTable {
     pub get_brightness: unsafe extern "C" fn() -> f64,
     pub haptic: unsafe extern "C" fn(*const c_char),
     pub set_now_playing: unsafe extern "C" fn(*const c_char, *const c_char, *const c_char),
+    pub set_upscale: unsafe extern "C" fn(*const c_char, bool),
 }
 
 #[cfg(target_os = "ios")]
@@ -614,6 +635,18 @@ impl IosPlayerEngine {
         let c_art =
             CString::new(artwork_url.unwrap_or("")).unwrap_or_else(|_| CString::new("").unwrap());
         unsafe { (vt.set_now_playing)(c_title.as_ptr(), c_sub.as_ptr(), c_art.as_ptr()) };
+    }
+
+    pub fn set_upscale(preset: zoet_player_core::UpscalePreset, split_compare: bool) {
+        let preset_str = match preset {
+            zoet_player_core::UpscalePreset::Off => "off",
+            zoet_player_core::UpscalePreset::AnimeClean => "animeClean",
+            zoet_player_core::UpscalePreset::AnimeDenoise => "animeDenoise",
+            zoet_player_core::UpscalePreset::CinemaSharp => "cinemaSharp",
+        };
+        if let (Some(vt), Ok(c)) = (vtable(), CString::new(preset_str)) {
+            unsafe { (vt.set_upscale)(c.as_ptr(), split_compare) };
+        }
     }
 }
 
@@ -840,6 +873,15 @@ impl PlayerController for IosPlayerEngine {
         Ok(())
     }
 
+    fn set_upscale_mode(
+        &self,
+        preset: zoet_player_core::UpscalePreset,
+        split_compare: bool,
+    ) -> Result<()> {
+        Self::set_upscale(preset, split_compare);
+        Ok(())
+    }
+
     fn set_tls_verify(&self, _verify: bool) -> Result<()> {
         Ok(())
     }
@@ -918,6 +960,31 @@ mod tests {
         );
         assert_eq!(plugin_count.load(Ordering::Relaxed), 3);
         assert_eq!(state.snapshot().position, 42.0);
+    }
+
+    #[test]
+    fn ios_engine_state_routes_upscale_bypass_events() {
+        let state = IosEngineState::new();
+        let captured: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_clone = Arc::clone(&captured);
+        state.set_upscale_bypass_sink(Arc::new(move |reason| {
+            captured_clone.lock().unwrap().push(reason);
+        }));
+
+        let t0 = Instant::now();
+        state.handle_native_event(
+            IosNativeEvent::UpscaleBypass {
+                reason: Some("Paused for thermal protection".into()),
+            },
+            t0,
+        );
+        state.handle_native_event(IosNativeEvent::UpscaleBypass { reason: None }, t0);
+
+        let events = captured.lock().unwrap();
+        assert_eq!(
+            *events,
+            vec![Some("Paused for thermal protection".to_string()), None]
+        );
     }
 
     #[test]

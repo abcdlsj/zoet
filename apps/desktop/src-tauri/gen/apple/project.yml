@@ -87,8 +87,11 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: AVKit.framework
       - sdk: CoreGraphics.framework
+      - sdk: CoreVideo.framework
       - sdk: MediaPlayer.framework
       - sdk: Metal.framework
+      - sdk: MetalFX.framework
+        weak: true
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework

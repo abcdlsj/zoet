@@ -3,13 +3,15 @@ import { createSignal, For, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
 import {
   DEFAULT_SPEED_OPTIONS,
+  DEFAULT_UPSCALE_OPTIONS,
   MOBILE_SEEK_STEP_OPTIONS,
   type AppSettings,
   type DefaultSpeedOption,
   type MobileSeekStepSeconds,
 } from "../lib/settingsStore";
+import { t } from "../lib/i18n";
 import type { ThemePreference } from "../lib/themePreference";
-import type { PluginDescriptor, RecentMediaItem } from "../lib/types";
+import type { PluginDescriptor, RecentMediaItem, UpscalePreset } from "../lib/types";
 import {
   ChevronRightIcon,
   CloseIcon,
@@ -450,6 +452,38 @@ export function MobileShell(props: MobileShellProps) {
                           {spd}x
                         </button>
                       )}
+                    </For>
+                  </div>
+                </div>
+
+                <div class="mobile-setting-row">
+                  <span>{t("settings.defaultUpscale")}</span>
+                  <div class="mobile-seg">
+                    <For each={DEFAULT_UPSCALE_OPTIONS}>
+                      {(preset: UpscalePreset) => {
+                        const label = () => {
+                          switch (preset) {
+                            case "off":
+                              return t("common.off");
+                            case "animeClean":
+                              return t("settings.upscaleCleanShort");
+                            case "animeDenoise":
+                              return t("settings.upscaleDenoiseShort");
+                            case "cinemaSharp":
+                              return t("settings.upscaleCinemaShort");
+                          }
+                        };
+                        return (
+                          <button
+                            type="button"
+                            class="mobile-seg-btn"
+                            classList={{ "is-selected": props.settings.defaultUpscale === preset }}
+                            onClick={() => props.onUpdateSettings({ defaultUpscale: preset })}
+                          >
+                            {label()}
+                          </button>
+                        );
+                      }}
                     </For>
                   </div>
                 </div>

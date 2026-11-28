@@ -258,6 +258,7 @@ pub struct UpscaleManager {
     split_compare: bool,
     source_height: Option<u32>,
     viewport_physical_height: Option<u32>,
+    external_bypass_reason: Option<String>,
     overload_alert: Option<UpscaleOverloadAlert>,
     guard: DropFrameGuard,
 }
@@ -270,9 +271,20 @@ impl UpscaleManager {
             split_compare: false,
             source_height: None,
             viewport_physical_height: None,
+            external_bypass_reason: None,
             overload_alert: None,
             guard: DropFrameGuard::default(),
         }
+    }
+
+    /// Sets or clears a platform-level bypass reason (such as iOS PiP, AirPlay, or thermal
+    /// throttling) that temporarily suspends super-resolution without changing the user's choice.
+    pub fn set_external_bypass(
+        &mut self,
+        reason: Option<String>,
+    ) -> (UpscaleStatus, Vec<String>, bool) {
+        self.external_bypass_reason = reason.filter(|r| !r.trim().is_empty());
+        self.compute_effective()
     }
 
     pub fn set_preset(&mut self, preset: UpscalePreset) -> (UpscaleStatus, Vec<String>, bool) {
@@ -319,11 +331,17 @@ impl UpscaleManager {
     }
 
     pub fn status(&self) -> UpscaleStatus {
-        let bypass_reason = evaluate_auto_bypass(
-            self.selected_preset,
-            self.source_height,
-            self.viewport_physical_height,
-        );
+        let bypass_reason = if self.selected_preset == UpscalePreset::Off {
+            None
+        } else {
+            self.external_bypass_reason.clone().or_else(|| {
+                evaluate_auto_bypass(
+                    self.selected_preset,
+                    self.source_height,
+                    self.viewport_physical_height,
+                )
+            })
+        };
         let auto_bypassed = bypass_reason.is_some();
         let effective_preset = if auto_bypassed {
             UpscalePreset::Off
@@ -341,17 +359,7 @@ impl UpscaleManager {
     }
 
     fn effective_preset(&self) -> UpscalePreset {
-        if evaluate_auto_bypass(
-            self.selected_preset,
-            self.source_height,
-            self.viewport_physical_height,
-        )
-        .is_some()
-        {
-            UpscalePreset::Off
-        } else {
-            self.selected_preset
-        }
+        self.status().effective_preset
     }
 
     fn compute_effective(&self) -> (UpscaleStatus, Vec<String>, bool) {
@@ -418,6 +426,25 @@ mod tests {
                 UpscalePreset::CinemaSharp
             )
             .is_none());
+    }
+
+    #[test]
+    fn external_bypass_suspends_and_restores_without_losing_user_preset() {
+        let mut mgr = UpscaleManager::new(PathBuf::from("/nonexistent"));
+        let (s1, _, _) = mgr.set_preset(UpscalePreset::AnimeClean);
+        assert_eq!(s1.effective_preset, UpscalePreset::AnimeClean);
+        assert!(!s1.auto_bypassed);
+
+        let (s2, _, _) = mgr.set_external_bypass(Some("Paused during AirPlay".into()));
+        assert_eq!(s2.selected_preset, UpscalePreset::AnimeClean);
+        assert_eq!(s2.effective_preset, UpscalePreset::Off);
+        assert!(s2.auto_bypassed);
+        assert_eq!(s2.bypass_reason.as_deref(), Some("Paused during AirPlay"));
+
+        let (s3, _, _) = mgr.set_external_bypass(None);
+        assert_eq!(s3.effective_preset, UpscalePreset::AnimeClean);
+        assert!(!s3.auto_bypassed);
+        assert_eq!(s3.bypass_reason, None);
     }
 
     #[test]

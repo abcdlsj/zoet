@@ -58,7 +58,16 @@ impl HostWindowBridge for TauriWindowBridge {
     }
 
     fn viewport_physical_height(&self) -> Option<u32> {
-        self.window.inner_size().ok().map(|s| s.height)
+        // On iOS, viewport height swaps between portrait and landscape on rotation; rely on
+        // native 4K (>= 2160p) + PiP / AirPlay / thermal auto-bypass rather than screen height.
+        #[cfg(target_os = "ios")]
+        {
+            None
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            self.window.inner_size().ok().map(|s| s.height)
+        }
     }
 
     fn set_viewport(&self, mode: WindowMode, mini_rect: Option<ViewportRect>) {
@@ -296,7 +305,7 @@ impl CommandCore {
             .lock()
             .map_err(|_| "upscale state lock poisoned".to_string())?
             .set_preset(preset);
-        self.apply_upscale_chain(&shaders, deband)?;
+        self.apply_upscale_chain(&status, &shaders, deband)?;
         tracing::info!(
             selected = ?status.selected_preset,
             effective = ?status.effective_preset,
@@ -314,7 +323,7 @@ impl CommandCore {
             .lock()
             .map_err(|_| "upscale state lock poisoned".to_string())?
             .set_split_compare(enabled);
-        self.apply_upscale_chain(&shaders, deband)?;
+        self.apply_upscale_chain(&status, &shaders, deband)?;
         Ok(status)
     }
 
@@ -365,11 +374,19 @@ impl CommandCore {
             .map_err(|e| e.to_string())
     }
 
-    fn apply_upscale_chain(&self, shaders: &[String], deband: bool) -> Result<(), String> {
+    fn apply_upscale_chain(
+        &self,
+        status: &UpscaleStatus,
+        shaders: &[String],
+        deband: bool,
+    ) -> Result<(), String> {
         self.engine
             .set_glsl_shaders(shaders)
             .map_err(|e| e.to_string())?;
         self.engine.set_deband(deband).map_err(|e| e.to_string())?;
+        self.engine
+            .set_upscale_mode(status.effective_preset, status.split_compare)
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -411,6 +428,7 @@ impl CommandCore {
                 if let Some((status, shaders, deband)) = upscale_update {
                     let _ = engine.set_glsl_shaders(&shaders);
                     let _ = engine.set_deband(deband);
+                    let _ = engine.set_upscale_mode(status.effective_preset, status.split_compare);
                     out.push(HudEvent::UpscaleStatusChanged { status });
                 }
                 return out;
@@ -541,8 +559,11 @@ pub struct AppState {
     pub thumbnails: Arc<ThumbnailCache>,
     pub main_window_revealed: Arc<AtomicBool>,
     pub pending_open_file: Arc<Mutex<Option<String>>>,
+    #[cfg_attr(not(desktop), allow(dead_code))]
     pub settings_ready: Arc<AtomicBool>,
+    #[cfg_attr(not(desktop), allow(dead_code))]
     pub settings_open_requested: Arc<AtomicBool>,
+    #[cfg_attr(not(desktop), allow(dead_code))]
     pub settings_prewarm_started: Arc<AtomicBool>,
     pub app_exiting: Arc<AtomicBool>,
 }

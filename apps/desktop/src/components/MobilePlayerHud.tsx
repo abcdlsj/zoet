@@ -5,6 +5,7 @@ import type {
 } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatRemainingTime, formatSignedSeconds, formatSpeed, formatTimecode } from "../lib/format";
+import { t } from "../lib/i18n";
 import * as ipc from "../lib/ipc";
 import {
   classifyPinchScale,
@@ -17,7 +18,7 @@ import {
   type ActiveTouchGesture,
 } from "../lib/mobileGestures";
 import { findActiveSubtitleText, parseSubtitles, type SubtitleCue } from "../lib/subtitles";
-import type { MediaTrack, PlaybackSnapshot } from "../lib/types";
+import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "../lib/types";
 import {
   AirplayIcon,
   AspectIcon,
@@ -34,17 +35,32 @@ import {
   RewindIcon,
   RotateIcon,
   SubtitlesIcon,
+  UpscaleIcon,
   VolumeIcon,
 } from "./Icons";
 
-type MobileSheet = "none" | "speed" | "tracks";
+type MobileSheet = "none" | "speed" | "tracks" | "upscale";
 
 const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+
+function mobileUpscalePresetLabel(preset: UpscalePreset): string {
+  switch (preset) {
+    case "off":
+      return t("osc.upscaleOff");
+    case "animeClean":
+      return t("osc.upscaleClean");
+    case "animeDenoise":
+      return t("osc.upscaleDenoise");
+    case "cinemaSharp":
+      return t("osc.upscaleCinema");
+  }
+}
 
 interface MobilePlayerHudProps {
   title: string;
   subtitle?: string;
   snapshot: PlaybackSnapshot;
+  upscaleStatus: UpscaleStatus;
   streamReady: boolean;
   startupPhase: "connecting" | "buffering" | "ready";
   markers: TimelineMarker[];
@@ -60,6 +76,8 @@ interface MobilePlayerHudProps {
   onSeekRelative: (delta: number) => void;
   onSetVolume: (volume: number) => void;
   onSetSpeed: (speed: number) => void;
+  onSelectUpscalePreset: (preset: UpscalePreset) => void;
+  onToggleSplitCompare: (enabled: boolean) => void;
   onSelectAudioTrack: (id: number | null) => void;
   onSelectSubTrack: (id: number | null) => void;
   onToggleSubVisibility: () => void;
@@ -523,6 +541,16 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
         </div>
       </div>
 
+      {/* A/B Split-Screen corner labels */}
+      <Show when={props.upscaleStatus.splitCompare && props.upscaleStatus.effectivePreset !== "off"}>
+        <div class="mobile-split-badges" aria-hidden="true">
+          <span class="mobile-split-badge">{t("play.splitOriginal")}</span>
+          <span class="mobile-split-badge is-enhanced">
+            {mobileUpscalePresetLabel(props.upscaleStatus.effectivePreset)}
+          </span>
+        </div>
+      </Show>
+
       {/* External SRT/VTT subtitle overlay */}
       <Show when={activeExternalSubtitleText()}>
         {(text) => (
@@ -616,6 +644,25 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             </Show>
           </div>
           <div class="mobile-hud-top-actions">
+            <button
+              type="button"
+              class="mobile-hud-btn mobile-upscale-btn"
+              classList={{
+                "is-upscale-active": props.upscaleStatus.effectivePreset !== "off",
+                "is-upscale-bypassed":
+                  props.upscaleStatus.selectedPreset !== "off" && props.upscaleStatus.autoBypassed,
+              }}
+              aria-label={t("osc.upscaleMobileHeader")}
+              onClick={() => {
+                setSheet(sheet() === "upscale" ? "none" : "upscale");
+                void ipc.iosHaptic("light");
+              }}
+            >
+              <UpscaleIcon
+                size={19}
+                active={props.upscaleStatus.effectivePreset !== "off"}
+              />
+            </button>
             <button
               type="button"
               class="mobile-hud-btn"
@@ -821,6 +868,95 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
         >
           <div class="mobile-sheet" onClick={(e) => e.stopPropagation()}>
             <div class="mobile-sheet-handle" />
+
+            <Show when={sheet() === "upscale"}>
+              <div class="mobile-sheet-header-row">
+                <span class="mobile-sheet-header">{t("osc.upscaleMobileHeader")}</span>
+                <Show when={props.upscaleStatus.autoBypassed}>
+                  <span class="mobile-sheet-pill">{t("osc.upscaleBypassed")}</span>
+                </Show>
+              </div>
+              <Show when={props.upscaleStatus.autoBypassed && props.upscaleStatus.bypassReason}>
+                {(reason) => <div class="mobile-upscale-bypass-note">{reason()}</div>}
+              </Show>
+              <div class="mobile-sheet-list">
+                {(
+                  [
+                    {
+                      preset: "off" as UpscalePreset,
+                      label: t("osc.upscaleOff"),
+                      caption: t("osc.upscaleMobileOffCaption"),
+                    },
+                    {
+                      preset: "animeClean" as UpscalePreset,
+                      label: t("osc.upscaleClean"),
+                      caption: t("osc.upscaleMobileCleanCaption"),
+                    },
+                    {
+                      preset: "animeDenoise" as UpscalePreset,
+                      label: t("osc.upscaleDenoise"),
+                      caption: t("osc.upscaleMobileDenoiseCaption"),
+                    },
+                    {
+                      preset: "cinemaSharp" as UpscalePreset,
+                      label: t("osc.upscaleCinema"),
+                      caption: t("osc.upscaleMobileCinemaCaption"),
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    type="button"
+                    class="mobile-sheet-row"
+                    classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.preset }}
+                    onClick={() => {
+                      props.onSelectUpscalePreset(item.preset);
+                      void ipc.iosHaptic("selection");
+                      showToast(
+                        item.preset === "off"
+                          ? t("osc.upscaleTipOff")
+                          : `${mobileUpscalePresetLabel(item.preset)}`,
+                      );
+                    }}
+                  >
+                    <span class="mobile-sheet-row-copy">
+                      <span>{item.label}</span>
+                      <span class="mobile-sheet-row-sub">{item.caption}</span>
+                    </span>
+                    <Show when={props.upscaleStatus.selectedPreset === item.preset}>
+                      <CheckIcon size={16} />
+                    </Show>
+                  </button>
+                ))}
+              </div>
+              <div class="mobile-sheet-divider" />
+              <div class="mobile-upscale-split-row">
+                <span class="mobile-sheet-row-copy">
+                  <span>{t("osc.splitCompare")}</span>
+                  <span class="mobile-sheet-row-sub">
+                    {props.upscaleStatus.effectivePreset === "off"
+                      ? props.upscaleStatus.autoBypassed
+                        ? t("osc.splitBypassedTip")
+                        : t("osc.splitNeedPresetTip")
+                      : t("osc.splitEnableTip")}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={props.upscaleStatus.splitCompare}
+                  disabled={props.upscaleStatus.effectivePreset === "off"}
+                  class="switch"
+                  classList={{ "is-on": props.upscaleStatus.splitCompare }}
+                  onClick={() => {
+                    const next = !props.upscaleStatus.splitCompare;
+                    props.onToggleSplitCompare(next);
+                    void ipc.iosHaptic("selection");
+                  }}
+                >
+                  <span class="switch-thumb" />
+                </button>
+              </div>
+            </Show>
 
             <Show when={sheet() === "speed"}>
               <div class="mobile-sheet-header">Playback Speed</div>

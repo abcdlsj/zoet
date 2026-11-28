@@ -2391,6 +2391,7 @@ export function App() {
               title={activeSession()?.payload.metadata.title || displayTitle()}
               subtitle={activeSession()?.payload.metadata.subtitle}
               snapshot={snapshot()}
+              upscaleStatus={upscaleStatus()}
               streamReady={streamReady()}
               startupPhase={startupPhase()}
               markers={activeMarkers()}
@@ -2406,6 +2407,8 @@ export function App() {
               onSeekRelative={(delta) => void ipc.seekRelative(delta)}
               onSetVolume={(v) => void ipc.setVolume(v)}
               onSetSpeed={(spd) => void ipc.setSpeed(spd)}
+              onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
+              onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}
               onSelectAudioTrack={(id) => void ipc.setAudioTrack(id)}
               onSelectSubTrack={(id) => void ipc.setSubTrack(id)}
               onToggleSubVisibility={() => void ipc.toggleSubVisibility()}
