@@ -2,6 +2,19 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.3.0] - 2026-11-28
+
+### Highlights
+- **Command Palette (`⌘K`) & Open Stream URL (`⌘U`):** Search recent videos, switch tabs, jump to settings, toggle playback controls, or open direct HTTP(S)/HLS/RTSP streams straight from the keyboard.
+- **4-Corner Magnetic Mini-Player & Smart Drops:** Drag the mini-player smoothly to any corner of the Browse canvas; drop subtitle files directly onto the player to attach them live without interrupting playback.
+- **Default Media Player & Extensible i18n (EN / 中文):** Register Zoet as your system default video player right from Settings, and switch cleanly between English and natural Chinese with an extensible locale architecture.
+- **Native macOS 120Hz ProMotion & Zero-Flash Feel:** Unlocked 120Hz ProMotion rendering and disabled rubber-band overscroll across macOS WKWebViews, eliminated cold-start flash and fixed Raycast/Spotlight foreground focus, and pre-warmed the Settings window with a 145ms native macOS glass glide transition.
+- **iOS Native Playback Foundation:** Added a native `AVPlayer` engine, iOS Tauri compositor, plugin-first Mobile Hub shell, and adapted Emby & Podcasts plugins for mobile browsing.
+
+### Improvements & Fixes
+- **Playback HUD & OSD Polish:** Added an OSD volume meter bar, real audio/subtitle track-name announcements, keyboard navigation for the Play Mode context menu, tactile button feedback, and tabbed General / Shortcuts Settings.
+- **File Association Launch Handling:** Opening video files from Finder or launching Zoet while already running activates the main window cleanly and starts playback immediately.
+
 ## [0.2.0] - 2026-11-27
 
 First official stable release for **macOS (Apple Silicon)** and **Windows (x64)** with `libmpv` bundled out of the box.
