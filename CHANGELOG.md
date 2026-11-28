@@ -2,6 +2,14 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.5.0] - 2026-11-28
+
+### Highlights
+- **Official WebDAV / NAS Plugin (`media.webdav`):** Browse and direct-play videos from virtually any self-hosted NAS or cloud-drive aggregator supporting WebDAV — including **Alist / OpenList (`/dav`)**, **Synology DSM**, **fnOS (飞牛)**, **QNAP**, **UGREEN (绿联)**, **ZSpace (极空间)**, **Nextcloud**, **Caddy / Nginx**, and **`rclone serve webdav`**.
+- **Effortless Setup & Security:** Multi-server profiles with one-click switching, anonymous or HTTP Basic authentication (passwords stored exclusively in Zoet's encrypted secret store), custom root paths, self-signed HTTPS certificate trust toggle, and pre-save connectivity checks.
+- **Smart Browsing, Subtitles & Continuous Playback:** Resilient RFC 4918 XML parser handling all common namespace prefixes and CJK UTF-8 paths, folder-first natural sorting, live in-folder search (`/`), automatic same-folder sidecar subtitle discovery (`.srt/.ass/.ssa/.vtt`), previous/next episode playback within folders, Continue Watching resume, and iOS Mobile Hub previews.
+- **Plugin SDK & Runtime WebDAV Support:** Extended `@zoet/plugin-sdk` and `zoet-plugin-runtime` HTTP proxy to support `PROPFIND` (with `Depth` and XML body preserved across same-origin redirects), `OPTIONS`, and `HEAD`.
+
 ## [0.4.0] - 2026-11-28
 
 ### Highlights
