@@ -2,6 +2,18 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.4.0] - 2026-11-28
+
+### Highlights
+- **iOS Native MetalFX & Metal Shader Real-Time Super-Resolution:** Added a zero-overhead `AVPlayerItemVideoOutput` + `CVMetalTextureCache` + Apple **MetalFX (`MTLFXSpatialScaler`)** pipeline (with a 16-tap Catmull-Rom anti-ringing Metal fallback on iOS 15 / Simulator) for real-time mobile video upscaling.
+- **Perceptually Tuned Mobile Presets & Live A/B Split:**
+  - *Clear Lines*: Sobel-guided thin-line reconstruction + MetalFX + CAS finishing for crisp HD anime.
+  - *Denoise & Restore*: Edge-preserving 3×3 bilateral denoise + 4-tap spatial debanding + MetalFX for classic/low-bitrate anime.
+  - *Cinema Sharpness*: MetalFX spatial upscaling + FidelityFX-inspired Contrast-Adaptive Sharpening (CAS) for live-action content.
+  - Live **A/B Split Compare** right on the mobile playback canvas (works even while paused via cached frame re-rendering).
+- **Smart Battery & Hardware Protection:** Runs completely dormant (`AVPlayerLayer` zero-copy passthrough) when off, gates GPU work strictly to decoded video frame cadence, and automatically bypasses during Picture-in-Picture, AirPlay, native 4K streams, or thermal throttling (`ProcessInfo.thermalState >= .serious`).
+- **Mobile HUD & Settings Integration:** Added the glowing optical-clarity super-resolution control and bottom sheet/drawer to the iOS player HUD plus a *Default Super-Resolution* preference in Mobile Settings.
+
 ## [0.3.0] - 2026-11-28
 
 ### Highlights
