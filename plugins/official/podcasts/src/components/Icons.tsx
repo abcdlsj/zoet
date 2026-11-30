@@ -22,22 +22,78 @@ export function PauseIcon(props: IconProps) {
   );
 }
 
-export function SkipBackIcon(props: IconProps) {
-  const s = () => props.size ?? 16;
+interface SkipIconProps extends IconProps {
+  seconds?: number;
+}
+
+export function SkipBackIcon(props: SkipIconProps) {
+  const s = () => props.size ?? 22;
   return (
-    <svg width={s()} height={s()} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={props.class} aria-hidden="true">
-      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-      <path d="M3 3v5h5" />
+    <svg
+      width={s()}
+      height={s()}
+      viewBox="0 0 28 28"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.85"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class={props.class}
+      aria-hidden="true"
+    >
+      <path d="M13.4 6.72a8.9 8.9 0 1 1-5.69 2.59" />
+      <path d="M16 4l-3.1 2.72L16 9.44" />
+      {props.seconds !== undefined && (
+        <text
+          x="14"
+          y="19.2"
+          text-anchor="middle"
+          fill="currentColor"
+          stroke="none"
+          font-size="8.6"
+          font-weight="700"
+          letter-spacing="-0.3"
+          style={{ "font-variant-numeric": "tabular-nums" }}
+        >
+          {props.seconds}
+        </text>
+      )}
     </svg>
   );
 }
 
-export function SkipForwardIcon(props: IconProps) {
-  const s = () => props.size ?? 16;
+export function SkipForwardIcon(props: SkipIconProps) {
+  const s = () => props.size ?? 22;
   return (
-    <svg width={s()} height={s()} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class={props.class} aria-hidden="true">
-      <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
-      <path d="M21 3v5h-5" />
+    <svg
+      width={s()}
+      height={s()}
+      viewBox="0 0 28 28"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.85"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class={props.class}
+      aria-hidden="true"
+    >
+      <path d="M14.6 6.72a8.9 8.9 0 1 0 5.69 2.59" />
+      <path d="M12 4l3.1 2.72L12 9.44" />
+      {props.seconds !== undefined && (
+        <text
+          x="14"
+          y="19.2"
+          text-anchor="middle"
+          fill="currentColor"
+          stroke="none"
+          font-size="8.6"
+          font-weight="700"
+          letter-spacing="-0.3"
+          style={{ "font-variant-numeric": "tabular-nums" }}
+        >
+          {props.seconds}
+        </text>
+      )}
     </svg>
   );
 }

@@ -138,10 +138,6 @@ export function OpmlModal(props: OpmlModalProps) {
         <section class="modal-section">
           <h3 class="modal-section-title">{t("opml.importTitle")}</h3>
           <p class="modal-copy">{t("opml.importCopy")}</p>
-          <label class="file-pick-label">
-            <span>{t("opml.chooseFile")}</span>
-            <input type="file" accept=".opml,.xml,text/xml" onChange={(e) => void handleFileChange(e)} />
-          </label>
           <textarea
             ref={textareaEl}
             class="opml-textarea"
@@ -168,6 +164,10 @@ export function OpmlModal(props: OpmlModalProps) {
             )}
           </Show>
           <div class="modal-btn-row">
+            <label class="btn file-pick-label">
+              <span>{t("opml.chooseFile")}</span>
+              <input type="file" accept=".opml,.xml,text/xml" onChange={(e) => void handleFileChange(e)} />
+            </label>
             <button
               type="button"
               class="btn btn-primary"

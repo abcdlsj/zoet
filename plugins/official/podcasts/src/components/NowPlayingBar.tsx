@@ -5,6 +5,7 @@ import type { NowPlayingState } from "../state/playbackController.ts";
 import { Artwork } from "./Artwork.tsx";
 import {
   ChaptersIcon,
+  ChevronDownIcon,
   CloseIcon,
   MoonIcon,
   NextTrackIcon,
@@ -58,6 +59,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
   const [sheetPanel, setSheetPanel] = createSignal<BarPopover>("none");
   const [nowTick, setNowTick] = createSignal(Date.now());
   const [scrubPos, setScrubPos] = createSignal<number | null>(null);
+  const [hoverSeek, setHoverSeek] = createSignal<{ pct: number; seconds: number } | null>(null);
+  const [skipPulse, setSkipPulse] = createSignal<"back" | "forward" | null>(null);
   const [showRemaining, setShowRemaining] = createSignal(true);
   const [sheetDragY, setSheetDragY] = createSignal(0);
   const [sheetDragging, setSheetDragging] = createSignal(false);
@@ -65,11 +68,23 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
   let sheetSeekEl: HTMLDivElement | undefined;
   let sheetDragStartY: number | null = null;
   let sheetDragPointerId: number | null = null;
+  let skipPulseTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => {
     const id = setInterval(() => setNowTick(Date.now()), 1000);
-    onCleanup(() => clearInterval(id));
+    onCleanup(() => {
+      clearInterval(id);
+      if (skipPulseTimer) clearTimeout(skipPulseTimer);
+    });
   });
+
+  const triggerSkip = (dir: "back" | "forward") => {
+    if (skipPulseTimer) clearTimeout(skipPulseTimer);
+    setSkipPulse(dir);
+    skipPulseTimer = setTimeout(() => setSkipPulse(null), 220);
+    if (dir === "back") props.onSkipBack();
+    else props.onSkipForward();
+  };
 
   const isBuffering = () => Boolean(props.state.loading || props.state.buffering);
   const displayPos = () => scrubPos() ?? props.state.positionSeconds;
@@ -198,10 +213,31 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
         class="np-seek-hit"
         classList={{ "is-scrubbing": scrubPos() !== null }}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
+        onPointerMove={(e) => {
+          handlePointerMove(e);
+          if (e.pointerType === "mouse" && duration() > 0) {
+            const ratio = ratioFromEl(seekEl, e.clientX);
+            setHoverSeek({ pct: ratio * 100, seconds: ratio * duration() });
+          }
+        }}
+        onPointerLeave={() => setHoverSeek(null)}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
       >
+        <Show when={!props.compact && (scrubPos() !== null || hoverSeek() !== null)}>
+          {(() => {
+            const pct = () => (scrubPos() !== null ? progressPct() : hoverSeek()!.pct);
+            const secs = () => (scrubPos() !== null ? displayPos() : hoverSeek()!.seconds);
+            return (
+              <div
+                class="np-bar-tooltip tabular-nums"
+                style={{ left: `${Math.min(96, Math.max(4, pct()))}%` }}
+              >
+                {formatTimecode(secs())}
+              </div>
+            );
+          })()}
+        </Show>
         <div class="np-seek-rail">
           <Show when={duration() > 0 && props.state.chapters.length > 0}>
             <For each={props.state.chapters}>
@@ -267,34 +303,48 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
         <div class="np-transport">
           <button
             type="button"
-            class="icon-btn np-skip-btn tabular-nums"
+            class="icon-btn np-skip-btn"
+            classList={{ "is-pulsing-back": skipPulse() === "back" }}
             title={t("player.skipBackTitle", { seconds: props.skipBackSeconds })}
             aria-label={t("player.skipBackAria", { seconds: props.skipBackSeconds })}
-            onClick={props.onSkipBack}
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerSkip("back");
+            }}
           >
-            <SkipBackIcon size={16} />
-            <span class="np-skip-num">{props.skipBackSeconds}</span>
+            <SkipBackIcon size={23} seconds={props.skipBackSeconds} />
           </button>
 
           <button
             type="button"
             class="np-play-btn"
+            classList={{ "is-buffering": isBuffering() }}
             title={props.state.paused ? t("episode.play") : t("player.pause")}
             aria-label={props.state.paused ? t("episode.play") : t("player.pause")}
-            onClick={props.onTogglePause}
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onTogglePause();
+            }}
           >
-            {props.state.paused ? <PlayIcon size={17} /> : <PauseIcon size={17} />}
+            {props.state.paused ? (
+              <PlayIcon size={17} class="np-play-glyph" />
+            ) : (
+              <PauseIcon size={17} />
+            )}
           </button>
 
           <button
             type="button"
-            class="icon-btn np-skip-btn tabular-nums"
+            class="icon-btn np-skip-btn"
+            classList={{ "is-pulsing-forward": skipPulse() === "forward" }}
             title={t("player.skipForwardTitle", { seconds: props.skipForwardSeconds })}
             aria-label={t("player.skipForwardAria", { seconds: props.skipForwardSeconds })}
-            onClick={props.onSkipForward}
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerSkip("forward");
+            }}
           >
-            <SkipForwardIcon size={16} />
-            <span class="np-skip-num">{props.skipForwardSeconds}</span>
+            <SkipForwardIcon size={23} seconds={props.skipForwardSeconds} />
           </button>
 
           <Show when={props.hasNextInQueue}>
@@ -303,9 +353,12 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               class="icon-btn np-next-btn"
               title={t("player.playNextInQueue")}
               aria-label={t("player.playNextInQueue")}
-              onClick={props.onPlayNext}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onPlayNext();
+              }}
             >
-              <NextTrackIcon size={15} />
+              <NextTrackIcon size={16} />
             </button>
           </Show>
         </div>
@@ -473,19 +526,38 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
             >
               <div class="zs-sheet-handle" />
               <div class="np-sheet-head">
-                <button type="button" class="np-sheet-dismiss" onClick={dismissSheet}>
-                  {t("player.done")}
-                </button>
                 <button
                   type="button"
-                  class="np-sheet-show-link"
-                  onClick={() => {
-                    dismissSheet();
-                    props.onOpenShow(props.state.show.feedUrl);
-                  }}
+                  class="np-sheet-icon-btn"
+                  aria-label={t("player.minimize")}
+                  onClick={dismissSheet}
                 >
-                  {t("player.openShow")}
+                  <ChevronDownIcon size={19} />
                 </button>
+                <div class="np-sheet-head-actions">
+                  <button
+                    type="button"
+                    class="np-sheet-show-link"
+                    onClick={() => {
+                      dismissSheet();
+                      props.onOpenShow(props.state.show.feedUrl);
+                    }}
+                  >
+                    {t("player.openShow")}
+                  </button>
+                  <button
+                    type="button"
+                    class="np-sheet-icon-btn"
+                    title={t("player.stopPlayback")}
+                    aria-label={t("player.stopPlayback")}
+                    onClick={() => {
+                      dismissSheet();
+                      props.onStop();
+                    }}
+                  >
+                    <CloseIcon size={15} />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -502,7 +574,16 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 <div class="np-sheet-copy">
                   <div class="np-sheet-title">{props.state.episode.title}</div>
                   <div class="np-sheet-sub">
-                    <span>{props.state.show.title}</span>
+                    <button
+                      type="button"
+                      class="np-sheet-show-btn"
+                      onClick={() => {
+                        dismissSheet();
+                        props.onOpenShow(props.state.show.feedUrl);
+                      }}
+                    >
+                      {props.state.show.title}
+                    </button>
                     <Show when={activeChapter()}>
                       {(ch) => (
                         <>
@@ -532,7 +613,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                     <Show when={scrubPos() !== null}>
                       <div
                         class="np-scrub-tooltip tabular-nums"
-                        style={{ left: `${Math.min(92, Math.max(8, progressPct()))}%` }}
+                        style={{ left: `${Math.min(90, Math.max(10, progressPct()))}%` }}
                       >
                         {formatTimecode(displayPos())}
                       </div>
@@ -577,34 +658,50 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 <div class="np-sheet-transport">
                   <button
                     type="button"
-                    class="icon-btn np-skip-btn is-sheet tabular-nums"
+                    class="icon-btn np-skip-btn is-sheet"
+                    classList={{ "is-pulsing-back": skipPulse() === "back" }}
                     aria-label={t("player.skipBackAria", { seconds: props.skipBackSeconds })}
-                    onClick={props.onSkipBack}
+                    onClick={() => triggerSkip("back")}
                   >
-                    <SkipBackIcon size={26} />
-                    <span class="np-skip-num">{props.skipBackSeconds}</span>
+                    <SkipBackIcon size={34} seconds={props.skipBackSeconds} />
                   </button>
                   <button
                     type="button"
                     class="np-play-btn is-large"
+                    classList={{ "is-buffering": isBuffering() }}
                     aria-label={props.state.paused ? t("episode.play") : t("player.pause")}
                     onClick={props.onTogglePause}
                   >
-                    {props.state.paused ? <PlayIcon size={28} /> : <PauseIcon size={28} />}
+                    {props.state.paused ? (
+                      <PlayIcon size={28} class="np-play-glyph" />
+                    ) : (
+                      <PauseIcon size={28} />
+                    )}
                   </button>
                   <button
                     type="button"
-                    class="icon-btn np-skip-btn is-sheet tabular-nums"
+                    class="icon-btn np-skip-btn is-sheet"
+                    classList={{ "is-pulsing-forward": skipPulse() === "forward" }}
                     aria-label={t("player.skipForwardAria", { seconds: props.skipForwardSeconds })}
-                    onClick={props.onSkipForward}
+                    onClick={() => triggerSkip("forward")}
                   >
-                    <SkipForwardIcon size={26} />
-                    <span class="np-skip-num">{props.skipForwardSeconds}</span>
+                    <SkipForwardIcon size={34} seconds={props.skipForwardSeconds} />
                   </button>
                 </div>
 
                 <Show when={sheetPanel() === "speed"}>
                   <div class="np-sheet-panel">
+                    <div class="np-sheet-panel-head">
+                      <span>{t("player.playbackSpeed")}</span>
+                      <button
+                        type="button"
+                        class="np-sheet-panel-close"
+                        aria-label={t("common.close")}
+                        onClick={() => setSheetPanel("none")}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </div>
                     <div class="speed-grid">
                       <For each={SPEED_OPTIONS}>
                         {(s) => (
@@ -627,6 +724,17 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
 
                 <Show when={sheetPanel() === "sleep"}>
                   <div class="np-sheet-panel">
+                    <div class="np-sheet-panel-head">
+                      <span>{t("player.sleepTimer")}</span>
+                      <button
+                        type="button"
+                        class="np-sheet-panel-close"
+                        aria-label={t("common.close")}
+                        onClick={() => setSheetPanel("none")}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </div>
                     <div class="np-sheet-sleep-grid">
                       <For each={SLEEP_PRESET_VALUES}>
                         {(presetValue) => (
@@ -654,106 +762,140 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 </Show>
 
                 <Show when={sheetPanel() === "chapters" && props.state.chapters.length > 0}>
-                  <div class="np-sheet-panel np-sheet-chapters">
-                    <For each={props.state.chapters}>
-                      {(ch) => (
-                        <button
-                          type="button"
-                          class="popover-item"
-                          classList={{
-                            "is-selected": activeChapter()?.startSeconds === ch.startSeconds,
-                          }}
-                          onClick={() => {
-                            props.onSeek(ch.startSeconds);
-                            setSheetPanel("none");
-                          }}
-                        >
-                          <span class="chapter-pop-title">{ch.title}</span>
-                          <span class="chapter-pop-time tabular-nums">
-                            {formatTimecode(ch.startSeconds)}
-                          </span>
-                        </button>
-                      )}
-                    </For>
+                  <div class="np-sheet-panel">
+                    <div class="np-sheet-panel-head">
+                      <span>{t("episode.chapters")}</span>
+                      <button
+                        type="button"
+                        class="np-sheet-panel-close"
+                        aria-label={t("common.close")}
+                        onClick={() => setSheetPanel("none")}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </div>
+                    <div class="np-sheet-chapters">
+                      <For each={props.state.chapters}>
+                        {(ch) => (
+                          <button
+                            type="button"
+                            class="popover-item"
+                            classList={{
+                              "is-selected": activeChapter()?.startSeconds === ch.startSeconds,
+                            }}
+                            onClick={() => {
+                              props.onSeek(ch.startSeconds);
+                              setSheetPanel("none");
+                            }}
+                          >
+                            <span class="chapter-pop-title">{ch.title}</span>
+                            <span class="chapter-pop-time tabular-nums">
+                              {formatTimecode(ch.startSeconds)}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
                   </div>
                 </Show>
 
                 <Show when={sheetPanel() === "notes" && props.state.episode.showNotesHtml}>
-                  <div class="np-sheet-panel np-sheet-notes">
-                    {/* Show notes are strictly allowlist-sanitized in `sanitizeShowNotesHtml` */}
-                    <div
-                      class="shownotes-prose"
-                      innerHTML={props.state.episode.showNotesHtml}
-                    />
+                  <div class="np-sheet-panel">
+                    <div class="np-sheet-panel-head">
+                      <span>{t("episode.showNotes")}</span>
+                      <button
+                        type="button"
+                        class="np-sheet-panel-close"
+                        aria-label={t("common.close")}
+                        onClick={() => setSheetPanel("none")}
+                      >
+                        <CloseIcon size={13} />
+                      </button>
+                    </div>
+                    <div class="np-sheet-notes">
+                      {/* Show notes are strictly allowlist-sanitized in `sanitizeShowNotesHtml` */}
+                      <div
+                        class="shownotes-prose"
+                        innerHTML={props.state.episode.showNotesHtml}
+                      />
+                    </div>
                   </div>
                 </Show>
 
-                <div class="np-sheet-tools">
+                <div class="np-sheet-dock">
                   <button
                     type="button"
-                    class="pill-btn tabular-nums"
+                    class="np-dock-btn tabular-nums"
                     classList={{
-                      "is-active":
-                        sheetPanel() === "speed" || Math.abs(props.state.speed - 1.0) > 0.01,
+                      "is-open": sheetPanel() === "speed",
+                      "is-active": Math.abs(props.state.speed - 1.0) > 0.01,
                     }}
                     aria-label={t("player.playbackSpeed")}
                     onClick={() => setSheetPanel((cur) => (cur === "speed" ? "none" : "speed"))}
                   >
-                    {formatSpeed(props.state.speed)}
+                    <span class="np-dock-val">{formatSpeed(props.state.speed)}</span>
+                    <span class="np-dock-label">{t("player.speedShort")}</span>
                   </button>
                   <button
                     type="button"
-                    class="pill-btn"
+                    class="np-dock-btn"
                     classList={{
-                      "is-active":
-                        sheetPanel() === "sleep" || props.state.sleepTimer.kind !== "off",
+                      "is-open": sheetPanel() === "sleep",
+                      "is-active": props.state.sleepTimer.kind !== "off",
                     }}
+                    aria-label={t("player.sleepTimer")}
                     onClick={() => setSheetPanel((cur) => (cur === "sleep" ? "none" : "sleep"))}
                   >
-                    <MoonIcon size={14} />
-                    <span>{sleepLabel() || t("player.sleepShort")}</span>
+                    <span class="np-dock-icon">
+                      <MoonIcon size={17} />
+                    </span>
+                    <span class="np-dock-label tabular-nums">
+                      {sleepLabel() || t("player.sleepShort")}
+                    </span>
                   </button>
                   <Show when={props.state.chapters.length > 0}>
                     <button
                       type="button"
-                      class="pill-btn"
-                      classList={{ "is-active": sheetPanel() === "chapters" }}
+                      class="np-dock-btn"
+                      classList={{ "is-open": sheetPanel() === "chapters" }}
+                      aria-label={t("episode.chapters")}
                       onClick={() =>
                         setSheetPanel((cur) => (cur === "chapters" ? "none" : "chapters"))
                       }
                     >
-                      <ChaptersIcon size={14} />
-                      <span>{t("episode.chapters")}</span>
+                      <span class="np-dock-icon">
+                        <ChaptersIcon size={17} />
+                      </span>
+                      <span class="np-dock-label">{t("episode.chapters")}</span>
                     </button>
                   </Show>
                   <Show when={props.state.episode.showNotesHtml}>
                     <button
                       type="button"
-                      class="pill-btn"
-                      classList={{ "is-active": sheetPanel() === "notes" }}
+                      class="np-dock-btn"
+                      classList={{ "is-open": sheetPanel() === "notes" }}
+                      aria-label={t("player.notes")}
                       onClick={() => setSheetPanel((cur) => (cur === "notes" ? "none" : "notes"))}
                     >
-                      <NotesIcon size={14} />
-                      <span>{t("player.notes")}</span>
+                      <span class="np-dock-icon">
+                        <NotesIcon size={17} />
+                      </span>
+                      <span class="np-dock-label">{t("player.notes")}</span>
                     </button>
                   </Show>
                   <Show when={props.hasNextInQueue}>
-                    <button type="button" class="pill-btn" onClick={props.onPlayNext}>
-                      <NextTrackIcon size={14} />
-                      <span>{t("player.next")}</span>
+                    <button
+                      type="button"
+                      class="np-dock-btn"
+                      aria-label={t("player.playNextInQueue")}
+                      onClick={props.onPlayNext}
+                    >
+                      <span class="np-dock-icon">
+                        <NextTrackIcon size={17} />
+                      </span>
+                      <span class="np-dock-label">{t("player.next")}</span>
                     </button>
                   </Show>
-                  <button
-                    type="button"
-                    class="pill-btn"
-                    onClick={() => {
-                      dismissSheet();
-                      props.onStop();
-                    }}
-                  >
-                    <CloseIcon size={14} />
-                    <span>{t("player.stop")}</span>
-                  </button>
                 </div>
               </div>
             </div>

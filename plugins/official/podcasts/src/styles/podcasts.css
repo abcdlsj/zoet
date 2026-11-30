@@ -213,6 +213,10 @@ body,
   transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
+button {
+  touch-action: manipulation;
+}
+
 button svg {
   display: block;
   flex-shrink: 0;
@@ -1097,8 +1101,14 @@ button svg {
 
 .rss-form {
   display: flex;
+  align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.rss-form .text-input,
+.rss-form .btn {
+  height: 36px;
 }
 
 .rss-input-wrap {
@@ -1307,12 +1317,30 @@ button svg {
 
 .np-seek-hit {
   position: relative;
-  height: 12px;
-  margin-top: -6px;
+  height: 14px;
+  margin-top: -7px;
   display: flex;
   align-items: center;
   cursor: pointer;
   touch-action: none;
+}
+
+.np-bar-tooltip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--pod-elevated-bg);
+  color: var(--zoet-text);
+  border: 1px solid var(--zoet-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
 }
 
 .np-seek-rail {
@@ -1455,12 +1483,13 @@ button svg {
 .np-transport {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .np-play-btn {
-  width: 36px;
-  height: 36px;
+  position: relative;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   border: none;
   background: var(--zoet-accent);
@@ -1471,26 +1500,57 @@ button svg {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: opacity 140ms ease;
+  touch-action: manipulation;
+  transition: transform 140ms var(--zs-spring, ease-out), opacity 140ms ease;
 }
 
 .np-play-btn:hover {
-  opacity: 0.88;
+  opacity: 0.9;
+}
+
+.np-play-btn:active {
+  transform: scale(0.92);
+}
+
+.np-play-btn.is-buffering::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--zoet-accent);
+  opacity: 0.75;
+  pointer-events: none;
+  animation: zs-spin 850ms linear infinite;
+}
+
+.np-play-glyph {
+  transform: translateX(1px);
 }
 
 .np-skip-btn {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--zoet-text);
+  touch-action: manipulation;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    transform 140ms var(--zs-spring, ease-out);
 }
 
-.np-skip-num {
-  position: absolute;
-  bottom: 2px;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-  pointer-events: none;
+.np-skip-btn svg {
+  transition: transform 180ms var(--zs-spring, ease-out);
+}
+
+.np-skip-btn.is-pulsing-back svg {
+  transform: rotate(-18deg) scale(0.94);
+}
+
+.np-skip-btn.is-pulsing-forward svg {
+  transform: rotate(18deg) scale(0.94);
 }
 
 .np-right {
@@ -1693,28 +1753,6 @@ button svg {
 .modal-btn-row {
   display: flex;
   gap: 8px;
-}
-
-.file-pick-label {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: var(--zoet-radius-btn);
-  border: 1px solid var(--zoet-border);
-  background: var(--zoet-surface);
-  color: var(--zoet-text);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition: background 140ms ease;
-}
-
-.file-pick-label:hover {
-  background: var(--zoet-surface-hover);
 }
 
 .file-pick-label input {
@@ -1966,28 +2004,55 @@ button svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-.np-sheet-dismiss,
+.np-sheet-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.np-sheet-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--zs-fill-subtle, var(--pod-chip-bg));
+  color: var(--zoet-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 140ms var(--zs-spring, ease-out), background 140ms ease;
+}
+
+.np-sheet-icon-btn:active {
+  transform: scale(0.9);
+  background: var(--zs-fill, var(--pod-chip-bg));
+}
+
 .np-sheet-show-link {
   border: none;
   background: var(--zs-fill-subtle, var(--pod-chip-bg));
   color: var(--zoet-text);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1;
-  height: 30px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 13px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 140ms var(--zs-spring, ease-out), opacity 140ms ease;
 }
 
-.np-sheet-dismiss:active,
 .np-sheet-show-link:active {
   transform: scale(0.94);
   opacity: 0.78;
@@ -2058,6 +2123,22 @@ button svg {
   overflow-wrap: break-word;
 }
 
+.np-sheet-show-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--zoet-text);
+  opacity: 0.78;
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.np-sheet-show-btn:active {
+  opacity: 0.5;
+}
+
 .np-sheet-error {
   margin-top: 2px;
   font-size: 12.5px;
@@ -2080,14 +2161,14 @@ button svg {
 .np-seek-hit.is-sheet {
   position: relative;
   margin-top: 0;
-  height: 34px;
+  height: 44px;
   display: flex;
   align-items: center;
   touch-action: none;
 }
 
 .np-seek-hit.is-sheet .np-seek-rail {
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
 }
 
@@ -2097,13 +2178,13 @@ button svg {
 
 .np-seek-hit.is-sheet .np-seek-thumb {
   transform: translate(-50%, -50%) scale(1);
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 .np-seek-hit.is-sheet.is-scrubbing .np-seek-thumb {
-  transform: translate(-50%, -50%) scale(1.28);
+  transform: translate(-50%, -50%) scale(1.45);
 }
 
 .np-scrub-tooltip {
@@ -2144,47 +2225,71 @@ button svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 34px;
+  gap: 32px;
 }
 
 .np-sheet-transport .np-skip-btn.is-sheet {
-  width: 52px;
-  height: 52px;
+  width: 56px;
+  height: 56px;
   border-radius: 999px;
   color: var(--zoet-text);
-  background: var(--zs-fill-subtle, transparent);
+  background: transparent;
 }
 
-.np-sheet-transport .np-skip-btn.is-sheet .np-skip-num {
-  position: absolute;
-  inset: 0;
-  bottom: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 2px;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+.np-sheet-transport .np-skip-btn.is-sheet:active {
+  background: var(--zs-fill-subtle, var(--pod-chip-bg));
+  transform: scale(0.9);
 }
 
 .np-play-btn.is-large {
-  width: 66px;
-  height: 66px;
+  width: 68px;
+  height: 68px;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
   transition: transform 150ms var(--zs-spring, ease-out), opacity 140ms ease;
 }
 
 .np-play-btn.is-large:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
+}
+
+.np-play-btn.is-large .np-play-glyph {
+  transform: translateX(2px);
 }
 
 .np-sheet-panel {
-  padding: 10px;
+  padding: 10px 12px 12px;
   border-radius: 16px;
   background: var(--zoet-surface);
   border: 0.5px solid var(--zoet-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   animation: zs-fade-in 140ms ease-out;
+}
+
+.np-sheet-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--zoet-text-secondary);
+}
+
+.np-sheet-panel-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: var(--zs-fill-subtle, var(--pod-chip-bg));
+  color: var(--zoet-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .np-sheet-sleep-grid {
@@ -2223,23 +2328,98 @@ button svg {
 .np-sheet-notes {
   max-height: 196px;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 2px 2px 4px;
 }
 
-.np-sheet-tools {
+.np-sheet-dock {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--zs-fill-subtle, var(--pod-chip-bg));
+}
+
+.np-dock-btn {
+  position: relative;
+  min-width: 0;
+  height: 50px;
+  padding: 4px 4px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--zoet-text-secondary);
+  font-family: inherit;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    transform 140ms var(--zs-spring, ease-out);
 }
 
-.np-sheet-tools .pill-btn {
-  height: 36px;
-  padding: 0 14px;
-  font-size: 13px;
-  background: var(--zs-fill-subtle, transparent);
-  border-color: transparent;
+.np-dock-btn:active {
+  transform: scale(0.93);
+  background: var(--zs-fill, var(--pod-chip-bg));
+}
+
+.np-dock-btn.is-active {
+  color: var(--zoet-text);
+}
+
+.np-dock-btn.is-active::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: calc(50% - 14px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--zoet-accent);
+}
+
+.np-dock-btn.is-open {
+  background: var(--zoet-accent);
+  color: var(--zoet-accent-fg);
+}
+
+.np-dock-btn.is-open::after {
+  display: none;
+}
+
+.np-dock-icon {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-dock-val {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.np-dock-label {
+  max-width: 100%;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-height: 540px) {
@@ -2407,10 +2587,11 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .show-hero-play-btn {
-  width: 100%;
-  height: 44px;
-  border-radius: 12px;
-  font-size: 15px;
+  min-width: 176px;
+  height: 40px;
+  padding: 0 24px;
+  border-radius: 999px;
+  font-size: 14.5px;
 }
 
 .zs-layout[data-compact="true"] .show-sort-btn {
@@ -2427,17 +2608,16 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .empty-actions {
-  width: 100%;
-  max-width: 320px;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 
 .zs-layout[data-compact="true"] .empty-actions .btn {
-  width: 100%;
-  height: 44px;
-  border-radius: 12px;
-  font-size: 14.5px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -2515,11 +2695,11 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .episode-detail-actions .btn-xs {
-  flex: 1 1 auto;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  font-size: 13px;
+  flex: 0 1 auto;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
   font-weight: 550;
 }
 
@@ -2534,62 +2714,63 @@ button svg {
 .zs-layout[data-compact="true"] .discover-card {
   border-radius: 18px;
   border-width: 0.5px;
-  padding: 15px;
+  padding: 14px 15px;
 }
 
 .zs-layout[data-compact="true"] .rss-form {
-  flex-direction: column;
-  gap: 10px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 
 .zs-layout[data-compact="true"] .rss-input-wrap {
-  flex: none;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .zs-layout[data-compact="true"] .rss-form .text-input {
-  flex: none;
-  width: 100%;
-  height: 44px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 12px;
   font-size: 16px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--zs-fill-subtle);
   border: 0.5px solid var(--zoet-border);
 }
 
 .zs-layout[data-compact="true"] .rss-form .text-input.has-clear {
-  padding-right: 42px;
+  padding-right: 38px;
 }
 
 .zs-layout[data-compact="true"] .discover-search-field .search-input {
-  height: 44px;
-  padding: 0 14px 0 40px;
+  height: 40px;
+  padding: 0 14px 0 38px;
   font-size: 16px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--zs-fill-subtle);
   border: 0.5px solid var(--zoet-border);
 }
 
 .zs-layout[data-compact="true"] .discover-search-field .search-input.has-clear {
-  padding-right: 42px;
+  padding-right: 38px;
 }
 
 .zs-layout[data-compact="true"] .search-field-icon {
-  left: 13px;
+  left: 12px;
 }
 
 .zs-layout[data-compact="true"] .search-clear-btn {
-  right: 8px;
+  right: 6px;
   width: 28px;
   height: 28px;
 }
 
 .zs-layout[data-compact="true"] .rss-form .btn {
-  height: 44px;
-  border-radius: 12px;
-  width: 100%;
-  font-size: 15px;
+  flex: 0 0 auto;
+  width: auto;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -2678,8 +2859,8 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .np-inner {
-  height: 58px;
-  padding: 0 10px 0 12px;
+  height: 60px;
+  padding: 0 8px 0 10px;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
@@ -2689,7 +2870,7 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .np-transport {
-  gap: 6px;
+  gap: 4px;
 }
 
 .zs-layout[data-compact="true"] .np-transport .np-skip-btn:first-child,
@@ -2698,14 +2879,27 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .np-play-btn {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
+}
+
+.zs-layout[data-compact="true"] .np-play-btn:hover {
+  opacity: 1;
 }
 
 .zs-layout[data-compact="true"] .np-skip-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
+}
+
+.zs-layout[data-compact="true"] .np-skip-btn:hover {
+  background: transparent;
+}
+
+.zs-layout[data-compact="true"] .np-skip-btn:active {
+  background: var(--zs-fill-subtle, var(--pod-chip-bg));
+  transform: scale(0.9);
 }
 
 .zs-layout[data-compact="true"] .toast-pill {
@@ -2736,16 +2930,8 @@ button svg {
 :root[data-platform="ios"] .modal-btn-row .btn {
   flex: 1 1 0;
   min-width: 0;
-  height: 42px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-:root[data-platform="ios"] .file-pick-label {
-  width: 100%;
-  height: 42px;
-  border-radius: 12px;
+  height: 40px;
+  border-radius: 11px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -2783,16 +2969,8 @@ button svg {
   .modal-btn-row .btn {
     flex: 1 1 0;
     min-width: 0;
-    height: 42px;
-    border-radius: 12px;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .file-pick-label {
-    width: 100%;
-    height: 42px;
-    border-radius: 12px;
+    height: 40px;
+    border-radius: 11px;
     font-size: 14px;
     font-weight: 600;
   }
@@ -2810,6 +2988,7 @@ button svg {
 @media (prefers-reduced-motion: reduce) {
   .boot-spinner::after,
   .np-seek-shimmer::after,
+  .np-play-btn.is-buffering::after,
   .pod-art.is-loading::after,
   .skeleton-result,
   .btn.is-busy::after,
