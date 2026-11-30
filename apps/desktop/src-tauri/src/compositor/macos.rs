@@ -1,24 +1,229 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use objc2::ffi::{
+    objc_getAssociatedObject, objc_setAssociatedObject, OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, MessageReceiver};
-use objc2::{msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2::runtime::{AnyClass, AnyObject, Bool, MessageReceiver, NSObject};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSApplication, NSAutoresizingMaskOptions, NSColor,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode,
     NSWindowStyleMask,
 };
-use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSNumber, NSPoint, NSRect, NSSize, NSString,
+};
 use objc2_quartz_core::CAMetalLayer;
 use tauri::WebviewWindow;
 use tracing::{debug, info, warn};
 use zoet_player_core::{ViewportRect, WindowMode};
 
 use super::{GlassMaterial, HudGlassSurface};
+
+/// Unified header height across Browse, Play TopBar, and Settings windows.
+const ZOET_HEADER_HEIGHT: f64 = 48.0;
+const ZOET_TRAFFIC_LIGHT_LEFT: f64 = 16.0;
+
+static TRAFFIC_LIGHT_KEEPER_KEY: u8 = 0;
+
+struct TrafficLightKeeperIvars {
+    window: *const NSWindow, // non-owning; associated object releases when window deallocates
+    header_height: f64,
+    left_inset: f64,
+    applying: Cell<bool>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = TrafficLightKeeperIvars]
+    #[name = "ZoetTrafficLightKeeper"]
+    struct ZoetTrafficLightKeeper;
+
+    impl ZoetTrafficLightKeeper {
+        #[unsafe(method(realign:))]
+        fn realign(&self, _note: Option<&NSNotification>) {
+            self.realign_now();
+        }
+    }
+);
+
+impl Drop for ZoetTrafficLightKeeper {
+    fn drop(&mut self) {
+        let nc = NSNotificationCenter::defaultCenter();
+        unsafe {
+            nc.removeObserver(self);
+        }
+    }
+}
+
+impl ZoetTrafficLightKeeper {
+    fn new(
+        mtm: MainThreadMarker,
+        window: &NSWindow,
+        header_height: f64,
+        left_inset: f64,
+    ) -> Retained<Self> {
+        let this = mtm.alloc::<Self>().set_ivars(TrafficLightKeeperIvars {
+            window: window as *const NSWindow,
+            header_height,
+            left_inset,
+            applying: Cell::new(false),
+        });
+        let keeper: Retained<Self> = unsafe { msg_send![super(this), init] };
+
+        let nc = NSNotificationCenter::defaultCenter();
+        let names = [
+            "NSWindowDidResizeNotification",
+            "NSWindowDidEndLiveResizeNotification",
+            "NSWindowDidBecomeKeyNotification",
+            "NSWindowDidResignKeyNotification",
+            "NSWindowDidExitFullScreenNotification",
+            "NSWindowDidDeminiaturizeNotification",
+        ];
+        let win_obj: &AnyObject = window;
+        for name in names {
+            let ns_name = NSString::from_str(name);
+            unsafe {
+                nc.addObserver_selector_name_object(
+                    &keeper,
+                    sel!(realign:),
+                    Some(&ns_name),
+                    Some(win_obj),
+                );
+            }
+        }
+        if let Some(container) = window
+            .standardWindowButton(NSWindowButton::CloseButton)
+            .and_then(|b| unsafe { b.superview() })
+            .and_then(|tb| unsafe { tb.superview() })
+        {
+            container.setPostsFrameChangedNotifications(true);
+            let container_obj: &AnyObject = &container;
+            let frame_note = NSString::from_str("NSViewFrameDidChangeNotification");
+            unsafe {
+                nc.addObserver_selector_name_object(
+                    &keeper,
+                    sel!(realign:),
+                    Some(&frame_note),
+                    Some(container_obj),
+                );
+            }
+        }
+        keeper.realign_now();
+        keeper
+    }
+
+    fn realign_now(&self) {
+        let ivars = self.ivars();
+        if ivars.applying.get() || ivars.window.is_null() {
+            return;
+        }
+        ivars.applying.set(true);
+        let win: &NSWindow = unsafe { &*ivars.window };
+        align_traffic_lights_on_window(win, ivars.header_height, ivars.left_inset);
+        ivars.applying.set(false);
+    }
+}
+
+/// Aligns native traffic-light frames vertically on `header_height` without attaching an
+/// `NSToolbar` (keeping macOS 26 corners compact) and without touching button alpha/enabled
+/// state (preserving Play Mode HUD auto-hide).
+fn align_traffic_lights_on_window(window: &NSWindow, header_height: f64, left_inset: f64) -> bool {
+    let mask = window.styleMask();
+    if !mask.contains(NSWindowStyleMask::Titled) || mask.contains(NSWindowStyleMask::FullScreen) {
+        return false;
+    }
+    let (Some(close_btn), Some(mini_btn), Some(zoom_btn)) = (
+        window.standardWindowButton(NSWindowButton::CloseButton),
+        window.standardWindowButton(NSWindowButton::MiniaturizeButton),
+        window.standardWindowButton(NSWindowButton::ZoomButton),
+    ) else {
+        return false;
+    };
+    let Some(titlebar_view) = (unsafe { close_btn.superview() }) else {
+        return false;
+    };
+    let Some(container) = (unsafe { titlebar_view.superview() }) else {
+        return false;
+    };
+    let Some(theme_frame) = (unsafe { container.superview() }) else {
+        return false;
+    };
+
+    let mut c_frame = container.frame();
+    let tf_bounds = theme_frame.bounds();
+    let close_frame = close_btn.frame();
+    if c_frame.size.height <= 0.0 || close_frame.size.height <= 0.0 {
+        return false;
+    }
+
+    let target_origin_y = tf_bounds.size.height - header_height;
+    if (c_frame.origin.y - target_origin_y).abs() > 0.5
+        || (c_frame.size.height - header_height).abs() > 0.5
+    {
+        c_frame.origin.y = target_origin_y;
+        c_frame.size.height = header_height;
+        container.setFrame(c_frame);
+    }
+
+    let tb_bounds = titlebar_view.bounds();
+    let top_inset = ((header_height - close_frame.size.height) / 2.0).round();
+    let target_y = (tb_bounds.size.height - top_inset - close_frame.size.height).round();
+    let raw_pitch = mini_btn.frame().origin.x - close_frame.origin.x;
+    let pitch = if raw_pitch > 0.0 { raw_pitch } else { 20.0 };
+
+    for (i, btn) in [close_btn, mini_btn, zoom_btn].into_iter().enumerate() {
+        let mut bf = btn.frame();
+        let target_x = left_inset + pitch * (i as f64);
+        if (bf.origin.x - target_x).abs() > 0.5 || (bf.origin.y - target_y).abs() > 0.5 {
+            bf.origin.x = target_x;
+            bf.origin.y = target_y;
+            btn.setFrame(bf);
+        }
+    }
+    true
+}
+
+fn install_traffic_light_keeper(
+    mtm: MainThreadMarker,
+    window: &NSWindow,
+    header_height: f64,
+    left_inset: f64,
+) -> bool {
+    if !window.styleMask().contains(NSWindowStyleMask::Titled)
+        || window
+            .standardWindowButton(NSWindowButton::CloseButton)
+            .is_none()
+    {
+        return false;
+    }
+    let win_ptr = (window as *const NSWindow) as *mut AnyObject;
+    let key_ptr = &raw const TRAFFIC_LIGHT_KEEPER_KEY as *const c_void;
+    let existing = unsafe { objc_getAssociatedObject(win_ptr, key_ptr) };
+    if !existing.is_null() {
+        let keeper: &ZoetTrafficLightKeeper =
+            unsafe { &*(existing as *const ZoetTrafficLightKeeper) };
+        keeper.realign_now();
+        return true;
+    }
+    let keeper = ZoetTrafficLightKeeper::new(mtm, window, header_height, left_inset);
+    unsafe {
+        objc_setAssociatedObject(
+            win_ptr,
+            key_ptr,
+            Retained::as_ptr(&keeper) as *mut AnyObject,
+            OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+        );
+    }
+    true
+}
 
 /// macOS 26 `NSGlassEffectViewStyleRegular` raw enum value from `NSGlassEffectView.h`.
 const NS_GLASS_EFFECT_STYLE_REGULAR: isize = 0;
@@ -58,6 +263,7 @@ impl MacCompositor {
         let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
         ns_window.setOpaque(false);
         ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
+        install_traffic_light_keeper(mtm, ns_window, ZOET_HEADER_HEIGHT, ZOET_TRAFFIC_LIGHT_LEFT);
 
         let content_view = ns_window
             .contentView()
@@ -491,6 +697,7 @@ pub fn attach_auxiliary_glass_backdrop(window: &WebviewWindow) {
         let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
         ns_window.setOpaque(false);
         ns_window.setBackgroundColor(Some(&NSColor::clearColor()));
+        install_traffic_light_keeper(mtm, ns_window, ZOET_HEADER_HEIGHT, ZOET_TRAFFIC_LIGHT_LEFT);
         ns_window.setAlphaValue(0.0);
         unsafe {
             let _: () = msg_send![
@@ -776,6 +983,87 @@ mod macos_tests {
                 assert!(disable_60fps_cap_on_preferences(&*prefs));
             }
         }
+    }
+
+    #[test]
+    fn traffic_light_keeper_aligns_48pt_header_and_preserves_alpha() {
+        use objc2::ClassType;
+        use objc2_app_kit::{NSBackingStoreType, NSWindowTitleVisibility};
+
+        let Some(mtm) = MainThreadMarker::new() else {
+            let _ = ZoetTrafficLightKeeper::class();
+            return;
+        };
+
+        let mask = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable
+            | NSWindowStyleMask::FullSizeContentView;
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                mtm.alloc(),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1024.0, 640.0)),
+                mask,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        window.setTitlebarAppearsTransparent(true);
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        window.layoutIfNeeded();
+
+        assert!(install_traffic_light_keeper(
+            mtm,
+            &window,
+            ZOET_HEADER_HEIGHT,
+            ZOET_TRAFFIC_LIGHT_LEFT
+        ));
+
+        let close_btn = window
+            .standardWindowButton(NSWindowButton::CloseButton)
+            .expect("close button");
+        let mini_btn = window
+            .standardWindowButton(NSWindowButton::MiniaturizeButton)
+            .expect("mini button");
+        let container = unsafe { close_btn.superview().unwrap().superview().unwrap() };
+        let theme_frame = unsafe { container.superview().unwrap() };
+
+        let top_gap = theme_frame.bounds().size.height
+            - (container.frame().origin.y + container.frame().size.height);
+        assert!(top_gap.abs() <= 0.5, "container top gap={top_gap}");
+
+        let btn_in_win = close_btn.convertRect_toView(close_btn.bounds(), None);
+        let center_y =
+            window.frame().size.height - (btn_in_win.origin.y + btn_in_win.size.height / 2.0);
+        assert!(
+            (center_y - 24.0).abs() <= 0.5,
+            "expected center_y ~24pt for 48px header, got {center_y}"
+        );
+        assert!(
+            (btn_in_win.origin.x - ZOET_TRAFFIC_LIGHT_LEFT).abs() <= 0.5,
+            "expected left ~16pt, got {}",
+            btn_in_win.origin.x
+        );
+        let pitch = mini_btn.frame().origin.x - close_btn.frame().origin.x;
+        assert!((19.0..=25.0).contains(&pitch), "unexpected pitch={pitch}");
+
+        // Simulate Play Mode HUD hiding traffic lights, then resize: keeper must preserve alpha=0
+        // while keeping buttons vertically centered on 24pt.
+        close_btn.setAlphaValue(0.0);
+        window.setFrame_display(
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(800.0, 500.0)),
+            false,
+        );
+        window.layoutIfNeeded();
+        assert_eq!(close_btn.alphaValue(), 0.0);
+        let after_in_win = close_btn.convertRect_toView(close_btn.bounds(), None);
+        let after_center_y =
+            window.frame().size.height - (after_in_win.origin.y + after_in_win.size.height / 2.0);
+        assert!(
+            (after_center_y - 24.0).abs() <= 0.5,
+            "expected keeper to preserve center_y ~24pt after resize, got {after_center_y}"
+        );
     }
 }
 

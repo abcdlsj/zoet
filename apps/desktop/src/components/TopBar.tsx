@@ -79,7 +79,7 @@ export function TopBar(props: TopBarProps) {
       }}
     >
       <div class="top-bar-left">
-        <Show when={isMac()}>
+        <Show when={isMac() && !props.fullscreen}>
           <div class="traffic-light-spacer" />
         </Show>
         <button
