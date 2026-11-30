@@ -2232,6 +2232,7 @@ export function App() {
     let unlistenSettings: (() => void) | undefined;
     let unlistenHubSummary: (() => void) | undefined;
     let unlistenIosRemote: (() => void) | undefined;
+    let unlistenWindowHidden: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
@@ -2244,6 +2245,7 @@ export function App() {
         settingsCleanup,
         hubSummaryCleanup,
         iosRemoteCleanup,
+        windowHiddenCleanup,
       ] = await Promise.all([
         ipc.listenFileDrop(
           (hovering) => setDragOver(hovering),
@@ -2284,6 +2286,11 @@ export function App() {
           else if (command === "play") void ipc.setPaused(false);
           else if (command === "pause") void ipc.setPaused(true);
         }),
+        ipc.listenWindowHidden(() => {
+          if (mode() !== "browse") {
+            void stopAndReturnToBrowse();
+          }
+        }),
       ]);
 
       if (disposed) {
@@ -2295,6 +2302,7 @@ export function App() {
         settingsCleanup();
         hubSummaryCleanup();
         iosRemoteCleanup();
+        windowHiddenCleanup();
         return;
       }
       unlistenMenu = menuCleanup;
@@ -2305,6 +2313,7 @@ export function App() {
       unlistenSettings = settingsCleanup;
       unlistenHubSummary = hubSummaryCleanup;
       unlistenIosRemote = iosRemoteCleanup;
+      unlistenWindowHidden = windowHiddenCleanup;
 
       const [info, pluginList, initialSummaries, initialUpscale, initialSnap] = await Promise.all([
         ipc.getPlatformInfo(),
@@ -2441,6 +2450,7 @@ export function App() {
       unlistenSettings?.();
       unlistenHubSummary?.();
       unlistenIosRemote?.();
+      unlistenWindowHidden?.();
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);

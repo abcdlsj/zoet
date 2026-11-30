@@ -423,10 +423,23 @@ impl MacCompositor {
     }
 }
 
+/// Activates Zoet on macOS, preferring macOS 14+ Cooperative Activation `[NSApp activate]`
+/// so activation yields granted by launchers (Beck / Raycast / Spotlight) or Dock reopen are
+/// honored cleanly, with fallback to `activateIgnoringOtherApps:` on macOS < 14.
+fn activate_application(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: Valid AppKit main-thread activation selectors.
+    unsafe {
+        let responds_activate: bool = msg_send![&*app, respondsToSelector: sel!(activate)];
+        if responds_activate {
+            let _: () = msg_send![&*app, activate];
+        } else {
+            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
 /// Reliably brings Zoet and its main window to the foreground on macOS.
-/// Calling `activateIgnoringOtherApps:` + `makeKeyAndOrderFront:` resolves the race with
-/// non-activating launchers (Raycast / Spotlight) that return focus to the previous app
-/// while dismissing their floating panel.
 pub fn activate_and_focus_window(window: &WebviewWindow) {
     let win_handle = window.clone();
     let _ = window.run_on_main_thread(move || {
@@ -435,11 +448,7 @@ pub fn activate_and_focus_window(window: &WebviewWindow) {
         };
         let _ = win_handle.unminimize();
         let _ = win_handle.show();
-        let app = NSApplication::sharedApplication(mtm);
-        // SAFETY: Valid AppKit main-thread activation selector.
-        unsafe {
-            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
-        }
+        activate_application(mtm);
         if let Ok(host_raw) = win_handle.ns_window() {
             if !host_raw.is_null() {
                 let ns_window: &NSWindow = unsafe { &*(host_raw as *const NSWindow) };
@@ -529,10 +538,7 @@ pub fn present_auxiliary_window(window: &WebviewWindow, anchor: Option<&WebviewW
             return;
         }
 
-        let app = NSApplication::sharedApplication(mtm);
-        unsafe {
-            let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
-        }
+        activate_application(mtm);
 
         let ns_window: &NSWindow = unsafe { &*(raw_window as *const NSWindow) };
         let minimized = win_handle.is_minimized().unwrap_or(false);

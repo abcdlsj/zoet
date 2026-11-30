@@ -393,6 +393,21 @@ pub fn run() {
                 WindowEvent::ScaleFactorChanged { .. } => {
                     comp_for_events.sync_bounds(&win_for_events);
                 }
+                #[cfg(target_os = "macos")]
+                WindowEvent::CloseRequested { api, .. } => {
+                    if !exiting_for_events.load(Ordering::Acquire) {
+                        // Resident-window behavior on macOS: Cmd+W hides immediately (<5ms)
+                        // instead of blocking the UI thread on libmpv/WebView teardown, so
+                        // reopening from Beck/Spotlight/Dock is instantaneous. Cmd+Q still quits.
+                        api.prevent_close();
+                        let _ = engine_for_events.set_paused(true);
+                        let _ = win_for_events.hide();
+                        if let Some(settings_win) = app_for_events.get_webview_window("settings") {
+                            let _ = settings_win.hide();
+                        }
+                        let _ = win_for_events.emit("zoet://window-hidden", ());
+                    }
+                }
                 WindowEvent::Destroyed => {
                     exiting_for_events.store(true, Ordering::Release);
                     if let Some(settings_win) = app_for_events.get_webview_window("settings") {
@@ -523,6 +538,13 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.app_exiting.store(true, Ordering::Release);
+                }
+                // Hide windows immediately on Cmd+Q so libmpv/WebView teardown never feels sluggish.
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+                if let Some(settings_win) = app.get_webview_window("settings") {
+                    let _ = settings_win.hide();
                 }
             }
             #[cfg(target_os = "macos")]

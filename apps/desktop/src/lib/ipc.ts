@@ -267,6 +267,13 @@ export async function listenSettingsShown(onShown: () => void): Promise<() => vo
   });
 }
 
+export async function listenWindowHidden(onHidden: () => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<void>("zoet://window-hidden", () => {
+    onHidden();
+  });
+}
+
 export async function setAutoFitWindow(enabled: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("set_auto_fit_window", { enabled });
