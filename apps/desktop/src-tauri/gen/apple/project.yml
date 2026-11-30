@@ -63,8 +63,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.5.4
-        CFBundleVersion: "0.5.4"
+        CFBundleShortVersionString: 0.5.5
+        CFBundleVersion: "0.5.5"
     entitlements:
       path: zoet-desktop_iOS/zoet-desktop_iOS.entitlements
     scheme:

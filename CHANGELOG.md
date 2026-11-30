@@ -2,6 +2,12 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.5.5] - 2026-11-30
+
+### Highlights
+- **Unified 48px macOS Chrome:** Browse, Play and Settings now share one 48px header height, with the `ZoetTrafficLightKeeper` aligning the window controls to it and the Settings tabs optically centered.
+- **macOS 26 Tahoe Corners & Fullscreen:** Compact Tahoe window corners are no longer clipped by the header, and the fullscreen spacer now collapses so the header content stays centered.
+
 ## [0.5.4] - 2026-11-30
 
 ### Highlights
