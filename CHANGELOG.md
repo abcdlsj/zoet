@@ -2,6 +2,14 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.5.2] - 2026-11-30
+
+### Highlights
+- **Desktop & iOS UI/UX Redesign:** Refined visual hierarchy, native segmented controls, centered macOS Settings toolbar, editorial Browse Home empty state, stacked equal-width iOS Settings controls, and optical alignment across all buttons, icons, and text.
+- **Cohesive Surface & Theme System:** Added deterministic `[data-theme]` Light/Dark/System synchronization across macOS, Windows, Linux, iOS, and sandboxed plugin iframes, eliminating mismatched color blocks in Light Mode and iOS embedded plugin cards.
+- **Full End-to-End EN/ZH i18n:** Completed bilingual localization across Desktop, iOS (`MobileShell`, `MobilePlayerHud`), quick language switching (`EN/中` toolbar button, Settings, Command Palette), and live `locale:update` synchronization into all official plugins (Emby, Podcasts, WebDAV).
+- **iOS AppIcon Refresh:** Generated the full iOS AppIcon set from the Zoet machined-metal icon source.
+
 ## [0.5.0] - 2026-11-28
 
 ### Highlights
