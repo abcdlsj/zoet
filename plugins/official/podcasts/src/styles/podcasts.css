@@ -1478,12 +1478,39 @@ button svg {
 }
 
 .boot-spinner {
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--zoet-border);
-  border-top-color: var(--zoet-text);
-  border-radius: 50%;
-  animation: pod-spin 700ms linear infinite;
+  position: relative;
+  width: 120px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--zoet-border);
+  overflow: hidden;
+}
+
+.boot-spinner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 46%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--zoet-text-secondary) 32%,
+    var(--zoet-text) 50%,
+    var(--zoet-text-secondary) 68%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: pod-rail-shimmer 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes pod-rail-shimmer {
+  0% {
+    transform: translateX(-115%);
+  }
+  100% {
+    transform: translateX(265%);
+  }
 }
 
 .btn-spinner {

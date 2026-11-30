@@ -8,7 +8,7 @@ mod updater;
 mod window_geometry;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::http::{header, Response, StatusCode};
@@ -364,6 +364,7 @@ pub fn run() {
             let settings_open_requested = Arc::new(AtomicBool::new(false));
             let settings_prewarm_started = Arc::new(AtomicBool::new(false));
             let app_exiting = Arc::new(AtomicBool::new(false));
+            let upscale_apply_gen = Arc::new(AtomicU64::new(0));
 
             // Synchronize native video surface geometry & upscaling auto-bypass on resize/DPI changes.
             let comp_for_events = Arc::clone(&compositor);
@@ -371,6 +372,7 @@ pub fn run() {
             let app_for_events = app.handle().clone();
             let engine_for_events = Arc::clone(&engine);
             let upscale_for_events = Arc::clone(&upscale);
+            let upscale_gen_for_events = Arc::clone(&upscale_apply_gen);
             let exiting_for_events = Arc::clone(&app_exiting);
             window.on_window_event(move |event| match event {
                 WindowEvent::Resized(size) => {
@@ -382,8 +384,21 @@ pub fn run() {
                         (status.effective_preset != prev).then_some((status, shaders, deband))
                     });
                     if let Some((status, shaders, deband)) = changed {
-                        let _ = engine_for_events.set_glsl_shaders(&shaders);
-                        let _ = engine_for_events.set_deband(deband);
+                        let gen = upscale_gen_for_events.fetch_add(1, Ordering::AcqRel) + 1;
+                        let gen_ref = Arc::clone(&upscale_gen_for_events);
+                        let eng = Arc::clone(&engine_for_events);
+                        let status_bg = status.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if gen_ref.load(Ordering::Acquire) != gen {
+                                return;
+                            }
+                            let _ = CommandCore::apply_upscale_chain_to(
+                                eng.as_ref(),
+                                &status_bg,
+                                &shaders,
+                                deband,
+                            );
+                        });
                         let _ = win_for_events.emit("zoet://upscale-status", status);
                     }
                 }
@@ -431,6 +446,7 @@ pub fn run() {
                 settings_open_requested,
                 settings_prewarm_started,
                 app_exiting,
+                upscale_apply_gen,
                 updater: Arc::clone(&updater),
             });
 

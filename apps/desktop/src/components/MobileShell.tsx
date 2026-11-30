@@ -262,7 +262,10 @@ export function MobileShell(props: MobileShellProps) {
                                             }
                                           >
                                             {(src) => (
-                                              <img src={src()} alt={item.title} loading="lazy" />
+                                              <>
+                                                <span class="mobile-art-shimmer" aria-hidden="true" />
+                                                <img src={src()} alt={item.title} loading="lazy" />
+                                              </>
                                             )}
                                           </Show>
                                           <Show when={item.badge}>
@@ -321,7 +324,10 @@ export function MobileShell(props: MobileShellProps) {
                                             }
                                           >
                                             {(src) => (
-                                              <img src={src()} alt={item.title} loading="lazy" />
+                                              <>
+                                                <span class="mobile-art-shimmer" aria-hidden="true" />
+                                                <img src={src()} alt={item.title} loading="lazy" />
+                                              </>
                                             )}
                                           </Show>
                                         </div>

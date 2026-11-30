@@ -483,6 +483,8 @@ export const zhMessages: Messages = {
 
   // Mobile Player HUD
   "mobilePlayer.connecting": "正在连接…",
+  "mobilePlayer.buffering": "正在缓冲…",
+  "mobilePlayer.upscale": "超分",
   "mobilePlayer.fastForward": "{speed} » 倍速快进",
   "mobilePlayer.zoomToFill": "全屏填充",
   "mobilePlayer.originalAspect": "原始比例",

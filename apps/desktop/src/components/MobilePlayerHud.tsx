@@ -5,7 +5,7 @@ import type {
 } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatRemainingTime, formatSignedSeconds, formatSpeed, formatTimecode } from "../lib/format";
-import { t } from "../lib/i18n";
+import { t, type MessageKey } from "../lib/i18n";
 import * as ipc from "../lib/ipc";
 import {
   classifyPinchScale,
@@ -42,6 +42,31 @@ import {
 type MobileSheet = "none" | "speed" | "tracks" | "upscale";
 
 const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+
+const MOBILE_UPSCALE_PRESETS: ReadonlyArray<{
+  preset: UpscalePreset;
+  labelKey: MessageKey;
+  captionKey: MessageKey;
+}> = [
+  { preset: "off", labelKey: "osc.upscaleOff", captionKey: "osc.upscaleMobileOffCaption" },
+  { preset: "animeClean", labelKey: "osc.upscaleClean", captionKey: "osc.upscaleMobileCleanCaption" },
+  { preset: "animeDenoise", labelKey: "osc.upscaleDenoise", captionKey: "osc.upscaleMobileDenoiseCaption" },
+  { preset: "cinemaSharp", labelKey: "osc.upscaleCinema", captionKey: "osc.upscaleMobileCinemaCaption" },
+];
+
+function formatDelayReadout(seconds: number): string {
+  const rounded = Math.round(seconds * 10) / 10;
+  if (Math.abs(rounded) < 0.05) return "0.0s";
+  const sign = rounded > 0 ? "+" : "−";
+  return `${sign}${Math.abs(rounded).toFixed(1)}s`;
+}
+
+function markerLabel(marker: TimelineMarker): string {
+  if (marker.label) return marker.label;
+  if (marker.kind === "intro") return t("osc.markerIntro");
+  if (marker.kind === "outro") return t("osc.markerCredits");
+  return t("osc.markerChapter");
+}
 
 function mobileUpscalePresetLabel(preset: UpscalePreset): string {
   switch (preset) {
@@ -82,6 +107,7 @@ interface MobilePlayerHudProps {
   onSelectSubTrack: (id: number | null) => void;
   onToggleSubVisibility: () => void;
   onAddSubDelay: (delta: number) => void;
+  onResetSubDelay?: () => void;
   onPrevEpisode: () => void;
   onNextEpisode: () => void;
   onSkipMarker: () => void;
@@ -135,6 +161,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
   let startPos = 0;
   let startBrightness = 0.5;
   let startVolume = 100;
+  let lastMeterIpcAt = 0;
   let prevSpeedBeforeHold = 1.0;
   let initialPinchDist = 0;
   let pinchApplied = false;
@@ -143,6 +170,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
   let doubleTapChainTotal = 0;
   let doubleTapChainAt = 0;
 
+  const isLoading = () => !props.streamReady || Boolean(props.snapshot.buffering);
   const displayPos = () => scrubTime() ?? seekPreview()?.target ?? props.snapshot.position;
   const duration = () => Math.max(0, props.snapshot.duration);
 
@@ -158,12 +186,25 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     return Math.min(100, Math.max(playedPct(), (props.snapshot.cacheTime / d) * 100));
   });
 
+  const scrubbedMarker = createMemo<TimelineMarker | null>(() => {
+    const tPos = scrubTime();
+    if (tPos === null || props.markers.length === 0) return null;
+    return props.markers.find((m) => tPos >= m.startSeconds && tPos <= m.endSeconds) ?? null;
+  });
+
   const audioTracks = createMemo<MediaTrack[]>(() =>
     props.snapshot.tracks.filter((t) => t.trackType === "audio"),
   );
   const nativeSubTracks = createMemo<MediaTrack[]>(() =>
     props.snapshot.tracks.filter((t) => t.trackType === "sub"),
   );
+  const subtitlesActive = () =>
+    props.snapshot.subVisible &&
+    (props.snapshot.activeSubId !== null || selectedExternalSubUrl() !== null);
+  const isUpscaleLit = () => props.upscaleStatus.effectivePreset !== "off";
+  const isUpscaleBypassed = () =>
+    props.upscaleStatus.selectedPreset !== "off" && props.upscaleStatus.autoBypassed;
+  const hasSubDelay = () => Math.abs(props.snapshot.subDelay) > 0.001;
 
   const activeExternalSubtitleText = createMemo(() => {
     if (!props.snapshot.subVisible || !selectedExternalSubUrl()) return null;
@@ -178,17 +219,27 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
   function scheduleAutoHide() {
     clearTimeout(hideTimer);
-    if (props.snapshot.paused || sheet() !== "none" || scrubTime() !== null) return;
+    if (props.snapshot.paused || !props.streamReady || sheet() !== "none" || scrubTime() !== null) {
+      return;
+    }
     hideTimer = setTimeout(() => {
       setHudVisible(false);
-    }, 3000);
+    }, 3200);
   }
 
-  // Keep HUD visible while paused or sheet open; auto-hide once playing resumes.
+  /** Resets the auto-hide countdown whenever the user taps any HUD control. */
+  function bumpHudTimeout() {
+    if (hudVisible() && !locked()) {
+      scheduleAutoHide();
+    }
+  }
+
+  // Keep HUD visible while connecting, paused, or sheet open; auto-hide once playing resumes.
   createEffect(() => {
     const paused = props.snapshot.paused;
+    const ready = props.streamReady;
     const openSheet = sheet();
-    if (paused || openSheet !== "none") {
+    if (paused || !ready || openSheet !== "none") {
       clearTimeout(hideTimer);
       setHudVisible(true);
     } else if (hudVisible()) {
@@ -311,9 +362,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     startY = e.clientY;
     startPos = props.snapshot.position;
     startVolume = props.snapshot.volume;
-    void ipc.iosGetBrightness().then((b) => {
-      startBrightness = b;
-    });
+    lastMeterIpcAt = 0;
 
     clearLongPress();
     longPressTimer = setTimeout(() => {
@@ -358,6 +407,12 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
       clearLongPress();
       clearTimeout(singleTapTimer);
       gesture = axis;
+      if (axis === "brightness") {
+        // Fetch current brightness lazily only when a brightness swipe actually begins.
+        void ipc.iosGetBrightness().then((b) => {
+          startBrightness = b;
+        });
+      }
     }
 
     if (gesture === "seek" && duration() > 0) {
@@ -368,12 +423,20 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
       const delta = computeVerticalRatioDelta(dy, h);
       const next = Math.max(0.05, Math.min(1.0, startBrightness + delta));
       setMeterOverlay({ kind: "brightness", percent: Math.round(next * 100) });
-      void ipc.iosSetBrightness(next);
+      const now = performance.now();
+      if (now - lastMeterIpcAt >= 32) {
+        lastMeterIpcAt = now;
+        void ipc.iosSetBrightness(next);
+      }
     } else if (gesture === "volume") {
       const delta = computeVerticalRatioDelta(dy, h);
       const next = Math.max(0, Math.min(100, Math.round(startVolume + delta * 100)));
       setMeterOverlay({ kind: "volume", percent: next });
-      void props.onSetVolume(next);
+      const now = performance.now();
+      if (now - lastMeterIpcAt >= 32) {
+        lastMeterIpcAt = now;
+        void props.onSetVolume(next);
+      }
     }
   }
 
@@ -399,6 +462,15 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     }
 
     if (gesture === "brightness" || gesture === "volume") {
+      const finalOverlay = meterOverlay();
+      if (finalOverlay) {
+        if (finalOverlay.kind === "brightness") {
+          startBrightness = finalOverlay.percent / 100;
+          void ipc.iosSetBrightness(startBrightness);
+        } else {
+          void props.onSetVolume(finalOverlay.percent);
+        }
+      }
       setMeterOverlay(null);
       gesture = "none";
       return;
@@ -507,6 +579,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     setOrientationMode(next);
     void ipc.iosSetOrientation(next);
     void ipc.iosHaptic("light");
+    bumpHudTimeout();
   }
 
   function toggleVideoFill() {
@@ -515,6 +588,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     void ipc.iosSetVideoGravity(next ? "fill" : "fit");
     void ipc.iosHaptic("light");
     showToast(next ? t("mobilePlayer.zoomToFill") : t("mobilePlayer.originalAspect"));
+    bumpHudTimeout();
   }
 
   return (
@@ -526,15 +600,17 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
       onPointerUp={handleCanvasPointerUp}
       onPointerCancel={handleCanvasPointerCancel}
     >
-      {/* Startup frosted backdrop */}
+      {/* Minimal cinematic startup veil with sleek progress-bar shimmer (no spinner/radar wave) */}
       <div
-        class="play-startup-backdrop"
+        class="play-startup-backdrop is-mobile"
         classList={{ "is-ready": props.streamReady }}
         aria-hidden={props.streamReady}
       >
         <div class="play-startup-center">
-          <div class="play-startup-spinner" />
           <div class="play-startup-title">{props.title || t("play.loadingVideo")}</div>
+          <div class="play-loading-bar" aria-hidden="true">
+            <div class="play-loading-shimmer" />
+          </div>
           <div class="play-startup-sub">
             {props.startupPhase === "buffering"
               ? t("play.startingPlayback")
@@ -543,9 +619,20 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
         </div>
       </div>
 
+      {/* Whisper-thin bottom shimmer while buffering mid-playback with HUD hidden */}
+      <Show when={props.streamReady && Boolean(props.snapshot.buffering) && (!hudVisible() || locked())}>
+        <div class="mobile-edge-loading-bar" aria-hidden="true">
+          <div class="play-loading-shimmer" />
+        </div>
+      </Show>
+
       {/* A/B Split-Screen corner labels */}
       <Show when={props.upscaleStatus.splitCompare && props.upscaleStatus.effectivePreset !== "off"}>
-        <div class="mobile-split-badges" aria-hidden="true">
+        <div
+          class="mobile-split-badges"
+          classList={{ "is-hud-up": hudVisible() && !locked() }}
+          aria-hidden="true"
+        >
           <span class="mobile-split-badge">{t("play.splitOriginal")}</span>
           <span class="mobile-split-badge is-enhanced">
             {mobileUpscalePresetLabel(props.upscaleStatus.effectivePreset)}
@@ -631,15 +718,15 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
       {/* Main Touch HUD */}
       <div class="mobile-hud" classList={{ "is-visible": hudVisible() && !locked() }}>
-        {/* Top bar */}
+        {/* Top bar — airy title + compact system output capsule (PiP & AirPlay) */}
         <header class="mobile-hud-top">
           <button
             type="button"
-            class="mobile-hud-btn"
+            class="mobile-hud-circle-btn"
             aria-label={t("mobilePlayer.closeVideo")}
             onClick={props.onBack}
           >
-            <BackIcon size={21} />
+            <BackIcon size={20} />
           </button>
           <div class="mobile-hud-titles">
             <div class="mobile-hud-title">{props.title || t("common.untitledVideo")}</div>
@@ -647,77 +734,62 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               {(sub) => <div class="mobile-hud-subtitle">{sub()}</div>}
             </Show>
           </div>
-          <div class="mobile-hud-top-actions">
-            <button
-              type="button"
-              class="mobile-hud-btn mobile-upscale-btn"
-              classList={{
-                "is-upscale-active": props.upscaleStatus.effectivePreset !== "off",
-                "is-upscale-bypassed":
-                  props.upscaleStatus.selectedPreset !== "off" && props.upscaleStatus.autoBypassed,
-              }}
-              aria-label={t("osc.upscaleMobileHeader")}
-              onClick={() => {
-                setSheet(sheet() === "upscale" ? "none" : "upscale");
-                void ipc.iosHaptic("light");
-              }}
-            >
-              <UpscaleIcon
-                size={19}
-                active={props.upscaleStatus.effectivePreset !== "off"}
-              />
-            </button>
+          <div class="mobile-hud-top-capsule">
             <button
               type="button"
               class="mobile-hud-btn"
               aria-label={t("mobilePlayer.pip")}
-              onClick={() => void ipc.iosStartPip()}
+              onClick={() => {
+                void ipc.iosStartPip();
+                void ipc.iosHaptic("light");
+                bumpHudTimeout();
+              }}
             >
-              <PipIcon size={19} />
+              <PipIcon size={18} />
             </button>
+            <span class="mobile-hud-capsule-sep" aria-hidden="true" />
             <button
               type="button"
               class="mobile-hud-btn"
               aria-label={t("mobilePlayer.airplay")}
-              onClick={() => void ipc.iosShowAirplay()}
-            >
-              <AirplayIcon size={19} />
-            </button>
-            <button
-              type="button"
-              class="mobile-hud-btn"
-              aria-label={t("mobilePlayer.lockControls")}
               onClick={() => {
-                setLocked(true);
-                setHudVisible(false);
-                setSheet("none");
-                void ipc.iosHaptic("medium");
+                void ipc.iosShowAirplay();
+                void ipc.iosHaptic("light");
+                bumpHudTimeout();
               }}
             >
-              <LockIcon size={18} />
+              <AirplayIcon size={18} />
             </button>
           </div>
         </header>
 
-        {/* Center spacious transport cluster */}
-        <div class="mobile-hud-center">
+        {/* Center spacious transport cluster — hidden while initial startup veil is active */}
+        <div class="mobile-hud-center" classList={{ "is-hidden": !props.streamReady }}>
           <Show when={props.capabilities.canPrev}>
             <button
               type="button"
               class="mobile-transport-btn"
               aria-label={t("play.prevEpisode")}
-              onClick={props.onPrevEpisode}
+              onClick={() => {
+                props.onPrevEpisode();
+                void ipc.iosHaptic("light");
+                bumpHudTimeout();
+              }}
             >
-              <PrevTrackIcon size={22} />
+              <PrevTrackIcon size={20} />
             </button>
           </Show>
           <button
             type="button"
             class="mobile-transport-btn"
             aria-label={t("mobilePlayer.rewindSec", { sec: props.doubleTapSeekSeconds })}
-            onClick={() => props.onSeekRelative(-props.doubleTapSeekSeconds)}
+            onClick={() => {
+              props.onSeekRelative(-props.doubleTapSeekSeconds);
+              void ipc.iosHaptic("light");
+              bumpHudTimeout();
+            }}
           >
-            <RewindIcon size={23} />
+            <RewindIcon size={21} />
           </button>
           <button
             type="button"
@@ -727,35 +799,44 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             onClick={() => {
               props.onTogglePause();
               void ipc.iosHaptic("light");
+              bumpHudTimeout();
             }}
           >
             {props.snapshot.paused || props.snapshot.eofReached ? (
-              <PlayIcon size={28} />
+              <PlayIcon size={26} />
             ) : (
-              <PauseIcon size={28} />
+              <PauseIcon size={26} />
             )}
           </button>
           <button
             type="button"
             class="mobile-transport-btn"
             aria-label={t("mobilePlayer.forwardSec", { sec: props.doubleTapSeekSeconds })}
-            onClick={() => props.onSeekRelative(props.doubleTapSeekSeconds)}
+            onClick={() => {
+              props.onSeekRelative(props.doubleTapSeekSeconds);
+              void ipc.iosHaptic("light");
+              bumpHudTimeout();
+            }}
           >
-            <ForwardIcon size={23} />
+            <ForwardIcon size={21} />
           </button>
           <Show when={props.capabilities.canNext}>
             <button
               type="button"
               class="mobile-transport-btn"
               aria-label={t("play.nextEpisode")}
-              onClick={props.onNextEpisode}
+              onClick={() => {
+                props.onNextEpisode();
+                void ipc.iosHaptic("light");
+                bumpHudTimeout();
+              }}
             >
-              <NextTrackIcon size={22} />
+              <NextTrackIcon size={20} />
             </button>
           </Show>
         </div>
 
-        {/* Bottom seek & action bar */}
+        {/* Bottom seek & balanced action toolbar */}
         <footer class="mobile-hud-bottom">
           <div class="mobile-seek-row">
             <span class="mobile-time tabular-nums">{formatTimecode(displayPos())}</span>
@@ -768,8 +849,22 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               onPointerUp={handleSeekUp}
               onPointerCancel={handleSeekUp}
             >
-              <div class="mobile-seek-rail">
+              <Show when={scrubTime() !== null}>
+                <div
+                  class="mobile-scrub-tooltip tabular-nums"
+                  style={{ left: `${Math.min(88, Math.max(12, playedPct()))}%` }}
+                >
+                  <span>{formatTimecode(scrubTime() ?? 0)}</span>
+                  <Show when={scrubbedMarker()}>
+                    {(m) => <span class="mobile-scrub-marker">· {markerLabel(m())}</span>}
+                  </Show>
+                </div>
+              </Show>
+              <div class="mobile-seek-rail" classList={{ "is-loading": isLoading() }}>
                 <div class="mobile-seek-buffered" style={{ width: `${bufferedPct()}%` }} />
+                <Show when={isLoading()}>
+                  <div class="mobile-seek-shimmer" aria-hidden="true" />
+                </Show>
                 <Show when={duration() > 0}>
                   <For each={props.markers}>
                     {(marker) => {
@@ -793,8 +888,12 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             </div>
             <button
               type="button"
-              class="mobile-time tabular-nums"
-              onClick={() => setShowRemaining((v) => !v)}
+              class="mobile-time mobile-time-btn tabular-nums"
+              onClick={() => {
+                setShowRemaining((v) => !v);
+                void ipc.iosHaptic("selection");
+                bumpHudTimeout();
+              }}
             >
               {showRemaining()
                 ? formatRemainingTime(displayPos(), duration())
@@ -803,40 +902,88 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
           </div>
 
           <div class="mobile-hud-actions">
-            <button
-              type="button"
-              class="mobile-action-pill tabular-nums"
-              classList={{ "is-active": Math.abs(props.snapshot.speed - 1.0) > 0.01 }}
-              onClick={() => setSheet(sheet() === "speed" ? "none" : "speed")}
-            >
-              {formatSpeed(props.snapshot.speed)}
-            </button>
-            <button
-              type="button"
-              class="mobile-action-pill"
-              classList={{ "is-active": sheet() === "tracks" }}
-              onClick={() => setSheet(sheet() === "tracks" ? "none" : "tracks")}
-            >
-              <SubtitlesIcon size={16} />
-              <span>{t("mobilePlayer.tracks")}</span>
-            </button>
-            <button
-              type="button"
-              class="mobile-action-pill"
-              classList={{ "is-active": videoFill() }}
-              onClick={toggleVideoFill}
-            >
-              <AspectIcon size={16} fill={videoFill()} />
-              <span>{videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}</span>
-            </button>
-            <button
-              type="button"
-              class="mobile-action-pill"
-              onClick={toggleOrientation}
-            >
-              <RotateIcon size={16} />
-              <span>{t("mobilePlayer.rotate")}</span>
-            </button>
+            <div class="mobile-hud-action-group">
+              <button
+                type="button"
+                class="mobile-action-btn is-icon-only"
+                aria-label={t("mobilePlayer.lockControls")}
+                onClick={() => {
+                  setLocked(true);
+                  setHudVisible(false);
+                  setSheet("none");
+                  void ipc.iosHaptic("medium");
+                }}
+              >
+                <LockIcon size={16} />
+              </button>
+              <button
+                type="button"
+                class="mobile-action-btn"
+                classList={{ "is-active": videoFill() }}
+                aria-label={videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}
+                onClick={toggleVideoFill}
+              >
+                <AspectIcon size={16} fill={videoFill()} />
+                <span class="mobile-action-label">
+                  {videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}
+                </span>
+              </button>
+            </div>
+
+            <div class="mobile-hud-action-group">
+              <button
+                type="button"
+                class="mobile-action-btn mobile-speed-btn tabular-nums"
+                classList={{ "is-active": Math.abs(props.snapshot.speed - 1.0) > 0.01 || sheet() === "speed" }}
+                onClick={() => {
+                  setSheet(sheet() === "speed" ? "none" : "speed");
+                  void ipc.iosHaptic("light");
+                }}
+              >
+                {formatSpeed(props.snapshot.speed)}
+              </button>
+              <button
+                type="button"
+                class="mobile-action-btn mobile-upscale-pill"
+                classList={{
+                  "is-active": sheet() === "upscale",
+                  "is-upscale-lit": isUpscaleLit(),
+                  "is-upscale-bypassed": isUpscaleBypassed(),
+                }}
+                aria-label={t("osc.upscaleMobileHeader")}
+                onClick={() => {
+                  setSheet(sheet() === "upscale" ? "none" : "upscale");
+                  void ipc.iosHaptic("light");
+                }}
+              >
+                <UpscaleIcon size={16} active={isUpscaleLit()} />
+                <span class="mobile-action-label">{t("mobilePlayer.upscale")}</span>
+              </button>
+              <button
+                type="button"
+                class="mobile-action-btn mobile-tracks-pill"
+                classList={{
+                  "is-active": sheet() === "tracks",
+                  "has-sub-active": subtitlesActive(),
+                }}
+                aria-label={t("mobilePlayer.tracks")}
+                onClick={() => {
+                  setSheet(sheet() === "tracks" ? "none" : "tracks");
+                  void ipc.iosHaptic("light");
+                }}
+              >
+                <SubtitlesIcon size={16} />
+                <span class="mobile-action-label">{t("mobilePlayer.tracks")}</span>
+              </button>
+              <button
+                type="button"
+                class="mobile-action-btn is-icon-only"
+                aria-label={t("mobilePlayer.rotate")}
+                onClick={toggleOrientation}
+              >
+                <RotateIcon size={16} />
+              </button>
+            </div>
           </div>
         </footer>
       </div>
@@ -885,53 +1032,32 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 {(reason) => <div class="mobile-upscale-bypass-note">{reason()}</div>}
               </Show>
               <div class="mobile-sheet-list">
-                {(
-                  [
-                    {
-                      preset: "off" as UpscalePreset,
-                      label: t("osc.upscaleOff"),
-                      caption: t("osc.upscaleMobileOffCaption"),
-                    },
-                    {
-                      preset: "animeClean" as UpscalePreset,
-                      label: t("osc.upscaleClean"),
-                      caption: t("osc.upscaleMobileCleanCaption"),
-                    },
-                    {
-                      preset: "animeDenoise" as UpscalePreset,
-                      label: t("osc.upscaleDenoise"),
-                      caption: t("osc.upscaleMobileDenoiseCaption"),
-                    },
-                    {
-                      preset: "cinemaSharp" as UpscalePreset,
-                      label: t("osc.upscaleCinema"),
-                      caption: t("osc.upscaleMobileCinemaCaption"),
-                    },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    type="button"
-                    class="mobile-sheet-row"
-                    classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.preset }}
-                    onClick={() => {
-                      props.onSelectUpscalePreset(item.preset);
-                      void ipc.iosHaptic("selection");
-                      showToast(
-                        item.preset === "off"
-                          ? t("osc.upscaleTipOff")
-                          : `${mobileUpscalePresetLabel(item.preset)}`,
-                      );
-                    }}
-                  >
-                    <span class="mobile-sheet-row-copy">
-                      <span>{item.label}</span>
-                      <span class="mobile-sheet-row-sub">{item.caption}</span>
-                    </span>
-                    <Show when={props.upscaleStatus.selectedPreset === item.preset}>
-                      <CheckIcon size={16} />
-                    </Show>
-                  </button>
-                ))}
+                <For each={MOBILE_UPSCALE_PRESETS}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      class="mobile-sheet-row"
+                      classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.preset }}
+                      onClick={() => {
+                        props.onSelectUpscalePreset(item.preset);
+                        void ipc.iosHaptic("selection");
+                        showToast(
+                          item.preset === "off"
+                            ? t("osc.upscaleTipOff")
+                            : `${mobileUpscalePresetLabel(item.preset)}`,
+                        );
+                      }}
+                    >
+                      <span class="mobile-sheet-row-copy">
+                        <span>{t(item.labelKey)}</span>
+                        <span class="mobile-sheet-row-sub">{t(item.captionKey)}</span>
+                      </span>
+                      <Show when={props.upscaleStatus.selectedPreset === item.preset}>
+                        <CheckIcon size={16} />
+                      </Show>
+                    </button>
+                  )}
+                </For>
               </div>
               <div class="mobile-sheet-divider" />
               <div class="mobile-upscale-split-row">
@@ -1077,11 +1203,34 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 <div class="mobile-sheet-delay tabular-nums">
                   <span>{t("mobilePlayer.subtitleOffset")}</span>
                   <div class="mobile-delay-btns">
-                    <button type="button" onClick={() => props.onAddSubDelay(-0.1)}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        props.onAddSubDelay(-0.1);
+                        void ipc.iosHaptic("selection");
+                      }}
+                    >
                       −0.1s
                     </button>
-                    <span class="mobile-delay-val">{props.snapshot.subDelay.toFixed(1)}s</span>
-                    <button type="button" onClick={() => props.onAddSubDelay(0.1)}>
+                    <button
+                      type="button"
+                      class="mobile-delay-val-btn"
+                      classList={{ "is-nonzero": hasSubDelay() }}
+                      disabled={!hasSubDelay() || !props.onResetSubDelay}
+                      onClick={() => {
+                        props.onResetSubDelay?.();
+                        void ipc.iosHaptic("selection");
+                      }}
+                    >
+                      {formatDelayReadout(props.snapshot.subDelay)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        props.onAddSubDelay(0.1);
+                        void ipc.iosHaptic("selection");
+                      }}
+                    >
                       +0.1s
                     </button>
                   </div>

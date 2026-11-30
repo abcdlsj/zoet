@@ -32,6 +32,7 @@ interface FloatingOscProps {
   upscaleStatus: UpscaleStatus;
   markers: TimelineMarker[];
   capabilities: PlaybackCapabilities;
+  loading?: boolean;
   visible: boolean;
   fullscreen: boolean;
   seekStepSeconds?: number;
@@ -101,10 +102,74 @@ export function FloatingOsc(props: FloatingOscProps) {
   let trackEl: HTMLDivElement | undefined;
   let capsuleEl: HTMLDivElement | undefined;
   let endOscDrag: (() => void) | undefined;
+  let lastSeekSentAt = 0;
+  let pendingSeekTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSeekTarget: number | null = null;
+  let lastVolumeSentAt = 0;
+  let pendingVolumeTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingVolumeTarget: number | null = null;
 
   onCleanup(() => {
     endOscDrag?.();
+    if (pendingSeekTimer) clearTimeout(pendingSeekTimer);
+    if (pendingVolumeTimer) clearTimeout(pendingVolumeTimer);
   });
+
+  function sendThrottledSeek(target: number, immediate = false) {
+    if (immediate) {
+      if (pendingSeekTimer) {
+        clearTimeout(pendingSeekTimer);
+        pendingSeekTimer = undefined;
+      }
+      pendingSeekTarget = null;
+      lastSeekSentAt = performance.now();
+      props.onSeekAbsolute(target);
+      return;
+    }
+    const now = performance.now();
+    const elapsed = now - lastSeekSentAt;
+    if (elapsed >= 60) {
+      lastSeekSentAt = now;
+      pendingSeekTarget = null;
+      props.onSeekAbsolute(target);
+      return;
+    }
+    pendingSeekTarget = target;
+    if (!pendingSeekTimer) {
+      pendingSeekTimer = setTimeout(() => {
+        pendingSeekTimer = undefined;
+        if (pendingSeekTarget !== null) {
+          const t = pendingSeekTarget;
+          pendingSeekTarget = null;
+          lastSeekSentAt = performance.now();
+          props.onSeekAbsolute(t);
+        }
+      }, 60 - elapsed);
+    }
+  }
+
+  function sendThrottledVolume(vol: number) {
+    const now = performance.now();
+    const elapsed = now - lastVolumeSentAt;
+    if (elapsed >= 32) {
+      lastVolumeSentAt = now;
+      pendingVolumeTarget = null;
+      props.onSetVolume(vol);
+      return;
+    }
+    pendingVolumeTarget = vol;
+    if (!pendingVolumeTimer) {
+      pendingVolumeTimer = setTimeout(() => {
+        pendingVolumeTimer = undefined;
+        if (pendingVolumeTarget !== null) {
+          const v = pendingVolumeTarget;
+          pendingVolumeTarget = null;
+          lastVolumeSentAt = performance.now();
+          props.onSetVolume(v);
+        }
+      }, 32 - elapsed);
+    }
+  }
 
   const isMac = () => (props.os ?? "macos") === "macos";
   const displayPos = () => scrubTime() ?? props.snapshot.position;
@@ -164,7 +229,7 @@ export function FloatingOsc(props: FloatingOscProps) {
     setScrubTime(target);
     setHoverPercent(ratio * 100);
     setHoverTime(target);
-    props.onSeekAbsolute(target);
+    sendThrottledSeek(target, true);
   }
 
   function handleTrackPointerMove(e: PointerEvent) {
@@ -175,16 +240,18 @@ export function FloatingOsc(props: FloatingOscProps) {
 
     if (scrubTime() !== null) {
       setScrubTime(target);
-      props.onSeekAbsolute(target);
+      sendThrottledSeek(target, false);
     }
   }
 
   function handleTrackPointerUp(e: PointerEvent) {
-    if (scrubTime() === null) return;
+    const finalTarget = scrubTime();
+    if (finalTarget === null) return;
     if (trackEl?.hasPointerCapture(e.pointerId)) {
       trackEl.releasePointerCapture(e.pointerId);
     }
     setScrubTime(null);
+    sendThrottledSeek(finalTarget, true);
     props.onScrubbingChange(false);
   }
 
@@ -570,8 +637,11 @@ export function FloatingOsc(props: FloatingOscProps) {
             </div>
           </Show>
 
-          <div class="seek-rail">
+          <div class="seek-rail" classList={{ "is-loading": Boolean(props.loading) }}>
             <div class="seek-buffered" style={{ width: `${bufferedPct()}%` }} />
+            <Show when={props.loading}>
+              <div class="seek-shimmer" aria-hidden="true" />
+            </Show>
             <Show when={hoverTime() !== null && scrubTime() === null}>
               <div class="seek-hover-preview" style={{ width: `${hoverPercent()}%` }} />
             </Show>
@@ -632,7 +702,7 @@ export function FloatingOsc(props: FloatingOscProps) {
                   }}
                   aria-label={t("osd.volume")}
                   aria-valuetext={`${effectiveVolume()}%`}
-                  onInput={(e) => props.onSetVolume(Number(e.currentTarget.value))}
+                  onInput={(e) => sendThrottledVolume(Number(e.currentTarget.value))}
                 />
               </div>
               <Show when={isVolumeBoosted()}>

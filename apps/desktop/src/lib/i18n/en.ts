@@ -483,6 +483,8 @@ export const enMessages = {
 
   // Mobile Player HUD
   "mobilePlayer.connecting": "Connecting…",
+  "mobilePlayer.buffering": "Buffering…",
+  "mobilePlayer.upscale": "Upscale",
   "mobilePlayer.fastForward": "{speed} » Fast Forward",
   "mobilePlayer.zoomToFill": "Zoom to Fill",
   "mobilePlayer.originalAspect": "Original Aspect",

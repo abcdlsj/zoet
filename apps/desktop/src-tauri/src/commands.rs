@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -300,13 +300,40 @@ impl CommandCore {
         self.upscale.lock().map(|m| m.status()).unwrap_or_default()
     }
 
-    pub fn set_upscale_preset(&self, preset: UpscalePreset) -> Result<UpscaleStatus, String> {
-        let (status, shaders, deband) = self
+    pub fn plan_upscale_preset(
+        &self,
+        preset: UpscalePreset,
+    ) -> Result<(UpscaleStatus, Vec<String>, bool), String> {
+        Ok(self
             .upscale
             .lock()
             .map_err(|_| "upscale state lock poisoned".to_string())?
-            .set_preset(preset);
-        self.apply_upscale_chain(&status, &shaders, deband)?;
+            .set_preset(preset))
+    }
+
+    pub fn plan_upscale_split_compare(
+        &self,
+        enabled: bool,
+    ) -> Result<(UpscaleStatus, Vec<String>, bool), String> {
+        Ok(self
+            .upscale
+            .lock()
+            .map_err(|_| "upscale state lock poisoned".to_string())?
+            .set_split_compare(enabled))
+    }
+
+    pub fn plan_downgrade_upscale(&self) -> Result<(UpscaleStatus, Vec<String>, bool), String> {
+        let mut mgr = self
+            .upscale
+            .lock()
+            .map_err(|_| "upscale state lock poisoned".to_string())?;
+        let next = mgr.status().selected_preset.lighter_fallback();
+        Ok(mgr.set_preset(next))
+    }
+
+    pub fn set_upscale_preset(&self, preset: UpscalePreset) -> Result<UpscaleStatus, String> {
+        let (status, shaders, deband) = self.plan_upscale_preset(preset)?;
+        Self::apply_upscale_chain_to(self.engine.as_ref(), &status, &shaders, deband)?;
         tracing::info!(
             selected = ?status.selected_preset,
             effective = ?status.effective_preset,
@@ -316,21 +343,6 @@ impl CommandCore {
             "applied GPU super-resolution preset"
         );
         Ok(status)
-    }
-
-    pub fn set_upscale_split_compare(&self, enabled: bool) -> Result<UpscaleStatus, String> {
-        let (status, shaders, deband) = self
-            .upscale
-            .lock()
-            .map_err(|_| "upscale state lock poisoned".to_string())?
-            .set_split_compare(enabled);
-        self.apply_upscale_chain(&status, &shaders, deband)?;
-        Ok(status)
-    }
-
-    pub fn downgrade_upscale(&self) -> Result<UpscaleStatus, String> {
-        let next = self.get_upscale_status().selected_preset.lighter_fallback();
-        self.set_upscale_preset(next)
     }
 
     pub fn dismiss_upscale_overload(&self) -> UpscaleStatus {
@@ -375,17 +387,15 @@ impl CommandCore {
             .map_err(|e| e.to_string())
     }
 
-    fn apply_upscale_chain(
-        &self,
+    pub fn apply_upscale_chain_to(
+        engine: &dyn PlayerController,
         status: &UpscaleStatus,
         shaders: &[String],
         deband: bool,
     ) -> Result<(), String> {
-        self.engine
-            .set_glsl_shaders(shaders)
-            .map_err(|e| e.to_string())?;
-        self.engine.set_deband(deband).map_err(|e| e.to_string())?;
-        self.engine
+        engine.set_glsl_shaders(shaders).map_err(|e| e.to_string())?;
+        engine.set_deband(deband).map_err(|e| e.to_string())?;
+        engine
             .set_upscale_mode(status.effective_preset, status.split_compare)
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -422,14 +432,22 @@ impl CommandCore {
                 // Query window height BEFORE locking `upscale` to avoid AB-BA deadlock with
                 // `WindowEvent::Resized` on the UI thread (which locks `upscale` on resize).
                 let vp_h = host.viewport_physical_height();
-                let upscale_update = upscale
-                    .lock()
-                    .ok()
-                    .map(|mut mgr| mgr.update_geometry(Some(dims.height), vp_h));
-                if let Some((status, shaders, deband)) = upscale_update {
-                    let _ = engine.set_glsl_shaders(&shaders);
-                    let _ = engine.set_deband(deband);
-                    let _ = engine.set_upscale_mode(status.effective_preset, status.split_compare);
+                let upscale_update = upscale.lock().ok().and_then(|mut mgr| {
+                    let prev = mgr.status();
+                    let (status, shaders, deband) = mgr.update_geometry(Some(dims.height), vp_h);
+                    let chain_changed = prev.effective_preset != status.effective_preset
+                        || prev.split_compare != status.split_compare;
+                    let status_changed = prev != status;
+                    (chain_changed || status_changed)
+                        .then_some((status, shaders, deband, chain_changed))
+                });
+                if let Some((status, shaders, deband, chain_changed)) = upscale_update {
+                    if chain_changed {
+                        let _ = engine.set_glsl_shaders(&shaders);
+                        let _ = engine.set_deband(deband);
+                        let _ =
+                            engine.set_upscale_mode(status.effective_preset, status.split_compare);
+                    }
                     out.push(HudEvent::UpscaleStatusChanged { status });
                 }
                 return out;
@@ -567,6 +585,7 @@ pub struct AppState {
     #[cfg_attr(not(desktop), allow(dead_code))]
     pub settings_prewarm_started: Arc<AtomicBool>,
     pub app_exiting: Arc<AtomicBool>,
+    pub upscale_apply_gen: Arc<AtomicU64>,
     pub updater: Arc<UpdateManager>,
 }
 
@@ -1089,6 +1108,40 @@ pub async fn get_media_thumbnail(
 
 // ---------- GPU Super-Resolution Commands ----------
 
+/// Applies the latest planned upscale shader chain on a blocking worker thread so rapid
+/// preset toggles coalesce (skipping superseded compilations) and IPC returns immediately.
+fn dispatch_upscale_apply(
+    state: &AppState,
+    status: UpscaleStatus,
+    shaders: Vec<String>,
+    deband: bool,
+) -> UpscaleStatus {
+    let gen = state.upscale_apply_gen.fetch_add(1, Ordering::AcqRel) + 1;
+    let gen_ref = Arc::clone(&state.upscale_apply_gen);
+    let engine = Arc::clone(&state.core.engine);
+    let status_bg = status.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if gen_ref.load(Ordering::Acquire) != gen {
+            return;
+        }
+        if let Err(err) =
+            CommandCore::apply_upscale_chain_to(engine.as_ref(), &status_bg, &shaders, deband)
+        {
+            tracing::warn!(error = %err, "failed to apply GPU super-resolution chain");
+            return;
+        }
+        tracing::info!(
+            selected = ?status_bg.selected_preset,
+            effective = ?status_bg.effective_preset,
+            auto_bypassed = status_bg.auto_bypassed,
+            shader_count = shaders.len(),
+            deband,
+            "applied GPU super-resolution preset"
+        );
+    });
+    status
+}
+
 #[tauri::command]
 pub async fn get_upscale_status(state: State<'_, AppState>) -> Result<UpscaleStatus, String> {
     Ok(state.core.get_upscale_status())
@@ -1099,7 +1152,8 @@ pub async fn set_upscale_preset(
     state: State<'_, AppState>,
     preset: UpscalePreset,
 ) -> Result<UpscaleStatus, String> {
-    state.core.set_upscale_preset(preset)
+    let (status, shaders, deband) = state.core.plan_upscale_preset(preset)?;
+    Ok(dispatch_upscale_apply(&state, status, shaders, deband))
 }
 
 #[tauri::command]
@@ -1107,12 +1161,14 @@ pub async fn set_upscale_split_compare(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<UpscaleStatus, String> {
-    state.core.set_upscale_split_compare(enabled)
+    let (status, shaders, deband) = state.core.plan_upscale_split_compare(enabled)?;
+    Ok(dispatch_upscale_apply(&state, status, shaders, deband))
 }
 
 #[tauri::command]
 pub async fn downgrade_upscale(state: State<'_, AppState>) -> Result<UpscaleStatus, String> {
-    state.core.downgrade_upscale()
+    let (status, shaders, deband) = state.core.plan_downgrade_upscale()?;
+    Ok(dispatch_upscale_apply(&state, status, shaders, deband))
 }
 
 #[tauri::command]
@@ -2181,5 +2237,33 @@ mod tests {
         );
         assert!(std::path::Path::new(&second).is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn video_dimensions_changed_skips_redundant_shader_reapply_when_off() {
+        let player = Arc::new(FakePlayer::default());
+        let core = make_core(player.clone());
+        let host = FakeWindowBridge::default();
+
+        CommandCore::handle_engine_event(
+            core.engine.as_ref(),
+            core.upscale.as_ref(),
+            core.auto_fit_window.as_ref(),
+            &host,
+            HudEvent::VideoDimensionsChanged {
+                dimensions: VideoDimensions {
+                    width: 1920,
+                    height: 1080,
+                },
+            },
+        );
+        // Upscale is Off before and after, so no redundant set_glsl_shaders IPC is sent.
+        assert!(player.shaders_applied.lock().unwrap().is_empty());
+
+        // Switching to a real preset via plan_upscale_preset returns the new status immediately.
+        let (status, _shaders, _deband) = core
+            .plan_upscale_preset(UpscalePreset::AnimeClean)
+            .unwrap();
+        assert_eq!(status.selected_preset, UpscalePreset::AnimeClean);
     }
 }

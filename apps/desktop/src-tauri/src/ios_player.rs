@@ -40,9 +40,13 @@ pub enum IosNativeEvent {
         duration: f64,
         cache_time: f64,
         paused: bool,
+        #[serde(default)]
+        buffering: bool,
     },
     State {
         paused: bool,
+        #[serde(default)]
+        buffering: bool,
         eof_reached: bool,
         speed: f64,
         volume: f64,
@@ -160,6 +164,7 @@ impl IosEngineState {
             snap.state = PlaybackState::Loading;
             snap.path = Some(url.to_string());
             snap.title = title;
+            snap.buffering = false;
             snap.eof_reached = false;
             snap.dimensions = None;
             snap.tracks.clear();
@@ -179,6 +184,7 @@ impl IosEngineState {
             snap.state = PlaybackState::Idle;
             snap.path = None;
             snap.paused = false;
+            snap.buffering = false;
             snap.eof_reached = false;
             snap.position = 0.0;
             snap.duration = 0.0;
@@ -195,6 +201,7 @@ impl IosEngineState {
                 duration,
                 cache_time,
                 paused,
+                buffering,
             } => {
                 let (plugin_payload, should_hud, should_plugin) = {
                     if let Ok(mut snap) = self.snapshot.write() {
@@ -204,6 +211,7 @@ impl IosEngineState {
                         }
                         snap.cache_time = cache_time.max(0.0);
                         snap.paused = paused;
+                        snap.buffering = buffering;
                         if snap.state == PlaybackState::Loading && duration > 0.0 {
                             snap.state = if paused {
                                 PlaybackState::Paused
@@ -242,6 +250,7 @@ impl IosEngineState {
                         duration: plugin_payload.duration,
                         cache_time: cache_time.max(0.0),
                         paused: plugin_payload.paused,
+                        buffering,
                     });
                 }
                 if should_plugin {
@@ -250,6 +259,7 @@ impl IosEngineState {
             }
             IosNativeEvent::State {
                 paused,
+                buffering,
                 eof_reached,
                 speed,
                 volume,
@@ -263,6 +273,7 @@ impl IosEngineState {
                     };
                     let prev_paused = g.paused;
                     g.paused = paused;
+                    g.buffering = buffering;
                     g.eof_reached = eof_reached;
                     if speed > 0.0 {
                         g.speed = speed;
@@ -321,6 +332,7 @@ impl IosEngineState {
                     let Ok(mut g) = self.snapshot.write() else {
                         return;
                     };
+                    g.buffering = false;
                     if g.state == PlaybackState::Loading {
                         g.state = if g.paused {
                             PlaybackState::Paused
@@ -388,6 +400,7 @@ impl IosEngineState {
                     let Ok(mut g) = self.snapshot.write() else {
                         return;
                     };
+                    g.buffering = false;
                     g.eof_reached = reason == EndFileReason::Eof;
                     g.state = match reason {
                         EndFileReason::Eof => PlaybackState::Ended,
@@ -781,6 +794,9 @@ impl PlayerController for IosPlayerEngine {
         if let Some(vt) = vtable() {
             unsafe { (vt.set_sub_visibility)(visible) };
         }
+        self.state.emit_hud(HudEvent::StateChanged {
+            snapshot: self.state.snapshot(),
+        });
         Ok(())
     }
 
@@ -804,6 +820,9 @@ impl PlayerController for IosPlayerEngine {
         if let Ok(mut g) = self.state.snapshot.write() {
             g.sub_delay = delay_seconds;
         }
+        self.state.emit_hud(HudEvent::StateChanged {
+            snapshot: self.state.snapshot(),
+        });
         Ok(())
     }
 
@@ -921,6 +940,7 @@ mod tests {
                 duration: 120.0,
                 cache_time: 15.0,
                 paused: false,
+                buffering: false,
             },
             t0,
         );
@@ -931,6 +951,7 @@ mod tests {
                 duration: 120.0,
                 cache_time: 15.0,
                 paused: false,
+                buffering: false,
             },
             t0 + Duration::from_millis(20),
         );
@@ -941,6 +962,7 @@ mod tests {
         state.handle_native_event(
             IosNativeEvent::State {
                 paused: true,
+                buffering: false,
                 eof_reached: false,
                 speed: 1.0,
                 volume: 100.0,
@@ -1013,5 +1035,49 @@ mod tests {
         );
         assert!(state.snapshot().eof_reached);
         assert_eq!(state.snapshot().state, PlaybackState::Ended);
+        assert!(!state.snapshot().buffering);
+    }
+
+    #[test]
+    fn ios_engine_state_propagates_buffering_across_progress_and_state() {
+        let state = IosEngineState::new();
+        let last_progress_buffering = Arc::new(Mutex::new(None::<bool>));
+        let lpb = Arc::clone(&last_progress_buffering);
+        state.set_hud_sink(Arc::new(move |ev| {
+            if let HudEvent::Progress { buffering, .. } = ev {
+                *lpb.lock().unwrap() = Some(buffering);
+            }
+        }));
+
+        state.mark_loading("https://example.com/stream.m3u8", "Stream".into());
+        let t0 = Instant::now();
+        state.handle_native_event(
+            IosNativeEvent::Progress {
+                position: 10.0,
+                duration: 120.0,
+                cache_time: 2.0,
+                paused: false,
+                buffering: true,
+            },
+            t0,
+        );
+        assert!(state.snapshot().buffering);
+        assert_eq!(*last_progress_buffering.lock().unwrap(), Some(true));
+
+        state.handle_native_event(
+            IosNativeEvent::State {
+                paused: false,
+                buffering: false,
+                eof_reached: false,
+                speed: 1.0,
+                volume: 100.0,
+                muted: false,
+                duration: Some(120.0),
+                position: Some(10.5),
+            },
+            t0 + Duration::from_millis(50),
+        );
+        assert!(!state.snapshot().buffering);
+        assert!(!state.snapshot().paused);
     }
 }

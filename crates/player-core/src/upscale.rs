@@ -2,7 +2,7 @@
 //! auto-bypass, dropped-frame circuit breaker, and A/B split-screen shader chain
 //! construction (`docs/DESIGN.md` section 4.1).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -116,6 +116,18 @@ pub fn resolve_shader_chain(
     preset: UpscalePreset,
     split_compare: bool,
 ) -> Vec<String> {
+    resolve_shader_chain_with_filter(shader_dir, preset, split_compare, |path| path.exists())
+}
+
+fn resolve_shader_chain_with_filter<F>(
+    shader_dir: &Path,
+    preset: UpscalePreset,
+    split_compare: bool,
+    mut exists: F,
+) -> Vec<String>
+where
+    F: FnMut(&Path) -> bool,
+{
     if preset == UpscalePreset::Off {
         return Vec::new();
     }
@@ -150,7 +162,7 @@ pub fn resolve_shader_chain(
     files
         .into_iter()
         .map(|name| shader_dir.join(name))
-        .filter(|path| path.exists())
+        .filter(|path| exists(path))
         .map(|path| path.to_string_lossy().into_owned())
         .collect()
 }
@@ -254,6 +266,7 @@ impl DropFrameGuard {
 #[derive(Debug)]
 pub struct UpscaleManager {
     shader_dir: PathBuf,
+    available_shaders: HashSet<String>,
     selected_preset: UpscalePreset,
     split_compare: bool,
     source_height: Option<u32>,
@@ -265,8 +278,16 @@ pub struct UpscaleManager {
 
 impl UpscaleManager {
     pub fn new(shader_dir: PathBuf) -> Self {
+        let available_shaders = std::fs::read_dir(&shader_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect();
         Self {
             shader_dir,
+            available_shaders,
             selected_preset: UpscalePreset::Off,
             split_compare: false,
             source_height: None,
@@ -364,10 +385,15 @@ impl UpscaleManager {
 
     fn compute_effective(&self) -> (UpscaleStatus, Vec<String>, bool) {
         let status = self.status();
-        let shaders = resolve_shader_chain(
+        let shaders = resolve_shader_chain_with_filter(
             &self.shader_dir,
             status.effective_preset,
             status.split_compare,
+            |path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| self.available_shaders.contains(name))
+            },
         );
         let deband = status.effective_preset.uses_deband();
         (status, shaders, deband)

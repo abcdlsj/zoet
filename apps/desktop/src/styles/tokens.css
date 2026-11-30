@@ -73,6 +73,9 @@
   --focus-ring: rgba(140, 196, 255, 0.65);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+  --shimmer-track: rgba(255, 255, 255, 0.14);
+  --shimmer-surface-a: rgba(255, 255, 255, 0.02);
+  --shimmer-surface-b: rgba(255, 255, 255, 0.11);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -110,6 +113,9 @@
   --focus-ring: rgba(37, 99, 235, 0.52);
   --scrollbar-thumb: rgba(0, 0, 0, 0.15);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.26);
+  --shimmer-track: rgba(0, 0, 0, 0.10);
+  --shimmer-surface-a: rgba(0, 0, 0, 0.025);
+  --shimmer-surface-b: rgba(0, 0, 0, 0.09);
 }
 
 @media (prefers-color-scheme: light) {
@@ -146,6 +152,9 @@
     --focus-ring: rgba(37, 99, 235, 0.52);
     --scrollbar-thumb: rgba(0, 0, 0, 0.15);
     --scrollbar-thumb-hover: rgba(0, 0, 0, 0.26);
+    --shimmer-track: rgba(0, 0, 0, 0.10);
+    --shimmer-surface-a: rgba(0, 0, 0, 0.025);
+    --shimmer-surface-b: rgba(0, 0, 0, 0.09);
   }
 }
 

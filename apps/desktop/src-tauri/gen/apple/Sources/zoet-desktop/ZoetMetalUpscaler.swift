@@ -45,12 +45,15 @@ final class ZoetMetalUpscaler: NSObject {
 
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
+    private let renderQueue = DispatchQueue(label: "dev.zoet.metal-upscaler", qos: .userInteractive)
+    private let inFlightFrame = DispatchSemaphore(value: 1)
     private var textureCache: CVMetalTextureCache?
 
     private var animeCleanPSO: MTLComputePipelineState?
     private var animeDenoisePSO: MTLComputePipelineState?
     private var bicubicPSO: MTLComputePipelineState?
     private var presentPSO: MTLRenderPipelineState?
+    private var pipelinesReady: Bool = false
 
     private var spatialScalerObj: AnyObject?
     private var spatialScalerKey: (Int, Int, Int, Int)?
@@ -61,6 +64,7 @@ final class ZoetMetalUpscaler: NSObject {
     private weak var attachedItem: AVPlayerItem?
     private var displayLink: CADisplayLink?
     private var lastPixelBuffer: CVPixelBuffer?
+    private var memoryWarningObserver: NSObjectProtocol?
 
     private var preset: Preset = .off
     private var splitCompare: Bool = false
@@ -69,6 +73,7 @@ final class ZoetMetalUpscaler: NSObject {
     private var fillMode: Bool = false
     private var needsRedraw: Bool = false
     private var hasPresentedFirstFrame: Bool = false
+    private var renderGeneration: UInt64 = 0
 
     private static let maxLongEdgePx: Int = 2560
 
@@ -93,6 +98,10 @@ final class ZoetMetalUpscaler: NSObject {
         mtk.autoResizeDrawable = true
         mtk.clearColor = MTLClearColorMake(0, 0, 0, 1)
         mtk.isHidden = true
+        if let metalLayer = mtk.layer as? CAMetalLayer {
+            metalLayer.presentsWithTransaction = false
+            metalLayer.allowsNextDrawableTimeout = true
+        }
         self.view = mtk
 
         super.init()
@@ -101,10 +110,29 @@ final class ZoetMetalUpscaler: NSObject {
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &cache)
         self.textureCache = cache
 
-        compilePipelines()
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            if !self.isEffectivelyActive {
+                self.renderQueue.async { [weak self] in
+                    self?.releaseAllGpuResourcesOnRenderQueue()
+                }
+            }
+        }
+
+        // Compile inline Metal shaders off the main thread so app startup and first tap never hitch.
+        renderQueue.async { [weak self] in
+            self?.compilePipelinesOnRenderQueue()
+        }
     }
 
     deinit {
+        if let obs = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
         stopDisplayLink()
         detachVideoOutput()
     }
@@ -146,17 +174,20 @@ final class ZoetMetalUpscaler: NSObject {
         fillMode = fill
         needsRedraw = true
         if isEffectivelyActive {
-            renderTick()
+            scheduleRenderTick()
         }
     }
 
     func attach(to item: AVPlayerItem?) {
         detachVideoOutput()
         attachedItem = item
-        lastPixelBuffer = nil
+        renderGeneration &+= 1
         hasPresentedFirstFrame = false
         view.isHidden = true
         needsRedraw = true
+        renderQueue.async { [weak self] in
+            self?.lastPixelBuffer = nil
+        }
         syncLifecycle()
     }
 
@@ -164,28 +195,37 @@ final class ZoetMetalUpscaler: NSObject {
         detachVideoOutput()
         attachedItem = nil
         viewportActive = false
-        lastPixelBuffer = nil
+        renderGeneration &+= 1
         hasPresentedFirstFrame = false
-        syncLifecycle()
+        view.isHidden = true
+        stopDisplayLink()
+        renderQueue.async { [weak self] in
+            self?.lastPixelBuffer = nil
+            self?.releaseAllGpuResourcesOnRenderQueue()
+        }
     }
 
     // MARK: - Lifecycle & Output Attachment
 
     private func syncLifecycle() {
+        renderGeneration &+= 1
         if isEffectivelyActive {
             ensureVideoOutputAttached()
             startDisplayLink()
             if needsRedraw {
-                renderTick()
+                scheduleRenderTick()
             }
         } else {
             stopDisplayLink()
             view.isHidden = true
             hasPresentedFirstFrame = false
-            releaseTransientGpuResources()
-            if preset == .off || attachedItem == nil {
+            // Keep the compiled MetalFX spatial scaler warm across quick Off/On toggles
+            // within the same playback session; release only transient textures immediately.
+            renderQueue.async { [weak self] in
+                self?.releaseTransientTexturesOnRenderQueue()
+            }
+            if attachedItem == nil {
                 detachVideoOutput()
-                lastPixelBuffer = nil
             }
         }
     }
@@ -212,14 +252,18 @@ final class ZoetMetalUpscaler: NSObject {
         videoOutput = nil
     }
 
-    private func releaseTransientGpuResources() {
+    private func releaseTransientTexturesOnRenderQueue() {
         sourceEnhancedTex = nil
         upscaledTex = nil
-        spatialScalerObj = nil
-        spatialScalerKey = nil
         if let cache = textureCache {
             CVMetalTextureCacheFlush(cache, 0)
         }
+    }
+
+    private func releaseAllGpuResourcesOnRenderQueue() {
+        releaseTransientTexturesOnRenderQueue()
+        spatialScalerObj = nil
+        spatialScalerKey = nil
     }
 
     private func startDisplayLink() {
@@ -241,38 +285,80 @@ final class ZoetMetalUpscaler: NSObject {
     }
 
     @objc private func handleDisplayLink() {
-        renderTick()
+        scheduleRenderTick()
     }
 
-    // MARK: - Frame Pull & Metal Rendering
+    // MARK: - Frame Pull & Off-Main-Thread Metal Rendering
 
-    private func renderTick() {
+    private func scheduleRenderTick() {
         guard isEffectivelyActive,
               let output = videoOutput,
-              let presentPSO
+              let metalLayer = view.layer as? CAMetalLayer
         else { return }
 
-        let hostTime = CACurrentMediaTime()
-        let itemTime = output.itemTime(forHostTime: hostTime)
+        // Drop tick if the previous GPU frame is still encoding so UI touches never stall.
+        guard inFlightFrame.wait(timeout: .now()) == .success else { return }
 
+        let drawableSize = view.drawableSize
+        let dstW = Int(drawableSize.width.rounded())
+        let dstH = Int(drawableSize.height.rounded())
+        guard dstW >= 16, dstH >= 16 else {
+            inFlightFrame.signal()
+            return
+        }
+
+        let currentPreset = preset
+        let currentSplit = splitCompare
+        let currentFill = fillMode
+        let forceRedraw = needsRedraw
+        let gen = renderGeneration
+        let hostTime = CACurrentMediaTime()
+        needsRedraw = false
+
+        renderQueue.async { [weak self] in
+            guard let self else { return }
+            defer { self.inFlightFrame.signal() }
+            self.renderFrameOnRenderQueue(
+                output: output,
+                metalLayer: metalLayer,
+                hostTime: hostTime,
+                dstW: dstW,
+                dstH: dstH,
+                preset: currentPreset,
+                splitCompare: currentSplit,
+                fillMode: currentFill,
+                forceRedraw: forceRedraw,
+                generation: gen
+            )
+        }
+    }
+
+    private func renderFrameOnRenderQueue(
+        output: AVPlayerItemVideoOutput,
+        metalLayer: CAMetalLayer,
+        hostTime: CFTimeInterval,
+        dstW: Int,
+        dstH: Int,
+        preset: Preset,
+        splitCompare: Bool,
+        fillMode: Bool,
+        forceRedraw: Bool,
+        generation: UInt64
+    ) {
+        guard pipelinesReady, let presentPSO else { return }
+
+        let itemTime = output.itemTime(forHostTime: hostTime)
         var pixelBuffer: CVPixelBuffer?
         if itemTime.isValid && output.hasNewPixelBuffer(forItemTime: itemTime) {
             if let fresh = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil) {
                 lastPixelBuffer = fresh
                 pixelBuffer = fresh
             }
-        } else if needsRedraw {
+        } else if forceRedraw {
             pixelBuffer = lastPixelBuffer
         }
 
         guard let buffer = pixelBuffer else { return }
-        needsRedraw = false
-
-        let drawableSize = view.drawableSize
-        let dstW = Int(drawableSize.width.rounded())
-        let dstH = Int(drawableSize.height.rounded())
-        guard dstW >= 16, dstH >= 16 else { return }
-
         guard let srcTex = makeMetalTexture(from: buffer) else { return }
         let srcW = srcTex.width
         let srcH = srcTex.height
@@ -331,16 +417,22 @@ final class ZoetMetalUpscaler: NSObject {
         }
 
         // Stage 3: Aspect-matched presentation + output-space CAS + optional live A/B split compare.
-        guard let renderPass = view.currentRenderPassDescriptor,
-              let drawable = view.currentDrawable,
-              let renderEnc = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass)
-        else { return }
+        guard let drawable = metalLayer.nextDrawable() else { return }
+        let renderPass = MTLRenderPassDescriptor()
+        renderPass.colorAttachments[0].texture = drawable.texture
+        renderPass.colorAttachments[0].loadAction = .clear
+        renderPass.colorAttachments[0].storeAction = .store
+        renderPass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+
+        guard let renderEnc = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
+            return
+        }
 
         let (uvScale, uvOffset, videoWidthPx) = computeAspectTransform(
             srcW: Float(srcW),
             srcH: Float(srcH),
-            dstW: Float(dstW),
-            dstH: Float(dstH),
+            dstW: Float(drawable.texture.width),
+            dstH: Float(drawable.texture.height),
             fill: fillMode
         )
 
@@ -371,9 +463,14 @@ final class ZoetMetalUpscaler: NSObject {
         commandBuffer.present(drawable)
         commandBuffer.commit()
 
-        if !hasPresentedFirstFrame {
-            hasPresentedFirstFrame = true
-            view.isHidden = false
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.renderGeneration == generation, self.isEffectivelyActive else {
+                return
+            }
+            if !self.hasPresentedFirstFrame {
+                self.hasPresentedFirstFrame = true
+                self.view.isHidden = false
+            }
         }
     }
 
@@ -549,9 +646,9 @@ final class ZoetMetalUpscaler: NSObject {
         encoder.dispatchThreadgroups(grid, threadsPerThreadgroup: tg)
     }
 
-    // MARK: - Inline Metal Shader Compilation
+    // MARK: - Inline Metal Shader Compilation (Off-Main-Thread)
 
-    private func compilePipelines() {
+    private func compilePipelinesOnRenderQueue() {
         let options = MTLCompileOptions()
         options.fastMathEnabled = true
         guard let lib = try? device.makeLibrary(source: Self.metalShaderSource, options: options) else {
@@ -574,6 +671,14 @@ final class ZoetMetalUpscaler: NSObject {
             desc.fragmentFunction = ffn
             desc.colorAttachments[0].pixelFormat = .bgra8Unorm
             presentPSO = try? device.makeRenderPipelineState(descriptor: desc)
+        }
+        pipelinesReady = (presentPSO != nil)
+        if pipelinesReady {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isEffectivelyActive else { return }
+                self.needsRedraw = true
+                self.scheduleRenderTick()
+            }
         }
     }
 

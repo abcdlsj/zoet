@@ -140,6 +140,8 @@ pub struct PlaybackSnapshot {
     pub duration: f64,
     pub cache_time: f64,
     pub paused: bool,
+    #[serde(default)]
+    pub buffering: bool,
     pub eof_reached: bool,
     pub volume: f64,
     pub muted: bool,
@@ -164,6 +166,7 @@ impl Default for PlaybackSnapshot {
             duration: 0.0,
             cache_time: 0.0,
             paused: false,
+            buffering: false,
             eof_reached: false,
             volume: 100.0,
             muted: false,
@@ -201,6 +204,8 @@ pub enum HudEvent {
         duration: f64,
         cache_time: f64,
         paused: bool,
+        #[serde(default)]
+        buffering: bool,
     },
     /// Discrete state change (pause, volume, speed, tracks, metadata).
     StateChanged { snapshot: PlaybackSnapshot },

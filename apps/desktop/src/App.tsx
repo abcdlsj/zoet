@@ -218,6 +218,8 @@ export function App() {
   let pendingDropSubtitles: string[] = [];
   // Re-apply paused state once `fileLoaded` arrives after an auto-update handoff restore.
   let pendingRestorePaused = false;
+  // Monotonic sequence guarding rapid upscale toggles so stale responses never overwrite newer picks.
+  let upscaleReqSeq = 0;
   let miniSyncRaf: number | undefined;
   let browseToastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -615,6 +617,7 @@ export function App() {
   }
 
   let lastGlassSyncKey = "";
+  const glassRadiusCache = new Map<string, number>();
 
   function scheduleGlassSync() {
     if (glassMaterial() === "css") return;
@@ -650,7 +653,11 @@ export function App() {
         if (!visible) continue;
         const rect = el.getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) continue;
-        const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+        let radius = glassRadiusCache.get(id);
+        if (radius === undefined) {
+          radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+          glassRadiusCache.set(id, radius);
+        }
         surfaces.push({
           id,
           x: Math.round(rect.left * 2) / 2,
@@ -897,6 +904,7 @@ export function App() {
           duration: event.duration,
           cacheTime: event.cacheTime,
           paused: event.paused,
+          buffering: Boolean(event.buffering),
         }));
         break;
       case "stateChanged":
@@ -1192,21 +1200,136 @@ export function App() {
   }
 
   async function selectUpscalePreset(preset: UpscalePreset) {
+    const seq = ++upscaleReqSeq;
+    const prev = upscaleStatus();
+    const optimisticBypassed = preset !== "off" && prev.autoBypassed;
+    setUpscaleStatus({
+      ...prev,
+      selectedPreset: preset,
+      effectivePreset: preset === "off" || optimisticBypassed ? "off" : preset,
+      autoBypassed: optimisticBypassed,
+      bypassReason: preset === "off" ? null : prev.bypassReason,
+      overloadAlert: null,
+    });
     try {
       // The upscale-status effect announces the change as OSD.
-      setUpscaleStatus(await ipc.setUpscalePreset(preset));
+      const authoritative = await ipc.setUpscalePreset(preset);
+      if (seq === upscaleReqSeq) {
+        setUpscaleStatus(authoritative);
+      }
     } catch (err) {
-      showOsd(t("osd.upscaleError"), String(err));
+      if (seq === upscaleReqSeq) {
+        setUpscaleStatus(prev);
+        showOsd(t("osd.upscaleError"), String(err));
+      }
     }
   }
 
   async function toggleSplitCompare(enabled: boolean) {
+    const seq = ++upscaleReqSeq;
+    const prev = upscaleStatus();
+    setUpscaleStatus({ ...prev, splitCompare: enabled });
+    showOsd(t("osd.splitCompare"), enabled ? t("common.on") : t("common.off"));
     try {
       const next = await ipc.setUpscaleSplitCompare(enabled);
-      setUpscaleStatus(next);
-      showOsd(t("osd.splitCompare"), enabled ? t("common.on") : t("common.off"));
+      if (seq === upscaleReqSeq) {
+        setUpscaleStatus(next);
+      }
     } catch (err) {
-      showOsd(t("osd.splitError"), String(err));
+      if (seq === upscaleReqSeq) {
+        setUpscaleStatus(prev);
+        showOsd(t("osd.splitError"), String(err));
+      }
+    }
+  }
+
+  function handleTogglePauseOptimistic(withOsd = false) {
+    const snap = snapshot();
+    const nextPaused = snap.eofReached ? false : !snap.paused;
+    setSnapshot((prev) => ({
+      ...prev,
+      paused: nextPaused,
+      eofReached: nextPaused ? prev.eofReached : false,
+    }));
+    void ipc.togglePause();
+    if (withOsd) {
+      showOsd(nextPaused ? t("common.pause") : t("common.play"));
+    }
+  }
+
+  function handleToggleMuteOptimistic(withOsd = false) {
+    const nextMuted = !snapshot().muted;
+    setSnapshot((prev) => ({ ...prev, muted: nextMuted }));
+    void ipc.toggleMute();
+    if (withOsd) {
+      showOsd(nextMuted ? t("osd.muted") : t("osd.unmuted"));
+    }
+  }
+
+  function handleSetSpeedOptimistic(speed: number, withOsd = false) {
+    setSnapshot((prev) => ({ ...prev, speed }));
+    void ipc.setSpeed(speed);
+    if (withOsd) {
+      showOsd(t("osd.speed"), formatSpeed(speed));
+    }
+  }
+
+  function handleSetVolumeOptimistic(volume: number, withOsd = false) {
+    const rounded = Math.max(0, Math.min(200, Math.round(volume)));
+    setSnapshot((prev) => ({
+      ...prev,
+      volume: rounded,
+      muted: rounded > 0 ? false : prev.muted,
+    }));
+    void ipc.setVolume(rounded);
+    if (withOsd) {
+      showOsd(t("osd.volume"), `${rounded}%`, false, {
+        value: rounded,
+        max: 200,
+        notchAt: 100,
+      });
+    }
+  }
+
+  function handleToggleSubVisibilityOptimistic(withOsd = false) {
+    const nextVisible = !snapshot().subVisible;
+    setSnapshot((prev) => ({ ...prev, subVisible: nextVisible }));
+    void ipc.toggleSubVisibility();
+    if (withOsd) {
+      showOsd(nextVisible ? t("osd.subtitlesOn") : t("osd.subtitlesOff"));
+    }
+  }
+
+  function handleSelectSubTrackOptimistic(id: number | null, withOsd = false) {
+    setSnapshot((prev) => ({ ...prev, activeSubId: id }));
+    void ipc.setSubTrack(id);
+    if (withOsd) {
+      showOsd(t("osd.subtitles"), describeTrackChoice(snapshot().tracks, id, "sub"));
+    }
+  }
+
+  function handleSelectAudioTrackOptimistic(id: number | null, withOsd = false) {
+    setSnapshot((prev) => ({ ...prev, activeAudioId: id }));
+    void ipc.setAudioTrack(id);
+    if (withOsd) {
+      showOsd(t("osd.audio"), describeTrackChoice(snapshot().tracks, id, "audio"));
+    }
+  }
+
+  function handleAddSubDelayOptimistic(delta: number, withOsd = false) {
+    const next = Math.round((snapshot().subDelay + delta) * 10) / 10;
+    setSnapshot((prev) => ({ ...prev, subDelay: next }));
+    void ipc.addSubDelay(delta);
+    if (withOsd) {
+      showOsd(t("osd.subDelay"), formatSignedSeconds(next));
+    }
+  }
+
+  function handleResetSubDelayOptimistic(withOsd = false) {
+    setSnapshot((prev) => ({ ...prev, subDelay: 0 }));
+    void ipc.setSubDelay(0);
+    if (withOsd) {
+      showOsd(t("osd.subDelay"), formatSignedSeconds(0));
     }
   }
 
@@ -1952,8 +2075,7 @@ export function App() {
     } else if (result === "pending-single-click") {
       singleClickTimer = setTimeout(() => {
         singleClickTimer = undefined;
-        void ipc.togglePause();
-        showOsd(snapshot().paused ? t("common.play") : t("common.pause"));
+        handleTogglePauseOptimistic(true);
       }, DOUBLE_CLICK_WINDOW_MS);
     }
   }
@@ -2027,8 +2149,7 @@ export function App() {
         await togglePin();
         break;
       case "togglePause":
-        await ipc.togglePause();
-        showOsd(snapshot().paused ? t("common.play") : t("common.pause"));
+        handleTogglePauseOptimistic(true);
         break;
       case "seekRelative": {
         const delta =
@@ -2062,19 +2183,16 @@ export function App() {
         await adjustVolume(action.delta);
         break;
       case "toggleMute":
-        await ipc.toggleMute();
-        showOsd(snapshot().muted ? t("osd.unmuted") : t("osd.muted"));
+        handleToggleMuteOptimistic(true);
         break;
       case "speedDelta":
         await adjustSpeed(action.delta);
         break;
       case "resetSpeed":
-        await ipc.setSpeed(1.0);
-        showOsd(t("osd.speed"), "1.0x");
+        handleSetSpeedOptimistic(1.0, true);
         break;
       case "toggleSubVisibility":
-        await ipc.toggleSubVisibility();
-        showOsd(snapshot().subVisible ? t("osd.subtitlesOff") : t("osd.subtitlesOn"));
+        handleToggleSubVisibilityOptimistic(true);
         break;
       case "cycleSubTrack": {
         const hasSubs = snapshot().tracks.some((tr) => tr.trackType === "sub");
@@ -2571,17 +2689,18 @@ export function App() {
               doubleTapSeekSeconds={appSettings().mobileSeekStepSeconds}
               autoLandscape={appSettings().mobileAutoLandscape}
               onBack={() => void stopAndReturnToBrowse()}
-              onTogglePause={() => void ipc.togglePause()}
+              onTogglePause={() => handleTogglePauseOptimistic(false)}
               onSeekAbsolute={(secs) => void ipc.seekAbsolute(secs)}
               onSeekRelative={(delta) => void ipc.seekRelative(delta)}
-              onSetVolume={(v) => void ipc.setVolume(v)}
-              onSetSpeed={(spd) => void ipc.setSpeed(spd)}
+              onSetVolume={(v) => handleSetVolumeOptimistic(v, false)}
+              onSetSpeed={(spd) => handleSetSpeedOptimistic(spd, false)}
               onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
               onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}
-              onSelectAudioTrack={(id) => void ipc.setAudioTrack(id)}
-              onSelectSubTrack={(id) => void ipc.setSubTrack(id)}
-              onToggleSubVisibility={() => void ipc.toggleSubVisibility()}
-              onAddSubDelay={(delta) => void ipc.addSubDelay(delta)}
+              onSelectAudioTrack={(id) => handleSelectAudioTrackOptimistic(id, false)}
+              onSelectSubTrack={(id) => handleSelectSubTrackOptimistic(id, false)}
+              onToggleSubVisibility={() => handleToggleSubVisibilityOptimistic(false)}
+              onAddSubDelay={(delta) => handleAddSubDelayOptimistic(delta, false)}
+              onResetSubDelay={() => handleResetSubDelayOptimistic(false)}
               onPrevEpisode={() => triggerPluginEpisode("prev")}
               onNextEpisode={() => triggerPluginEpisode("next")}
               onSkipMarker={() => void skipActiveMarker()}
@@ -2599,15 +2718,17 @@ export function App() {
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerCancel}
         >
-          {/* Fixed-geometry frosted startup backdrop; crossfades out once real frames arrive with zero jump */}
+          {/* Minimal cinematic startup veil with sleek progress-bar shimmer (no spinner) */}
           <div
             class="play-startup-backdrop"
             classList={{ "is-ready": streamReady() }}
             aria-hidden={streamReady()}
           >
             <div class="play-startup-center">
-              <div class="play-startup-spinner" />
               <div class="play-startup-title">{displayTitle() || t("play.loadingVideo")}</div>
+              <div class="play-loading-bar" aria-hidden="true">
+                <div class="play-loading-shimmer" />
+              </div>
               <div class="play-startup-sub">
                 {startupPhase() === "buffering"
                   ? t("play.startingPlayback")
@@ -2617,6 +2738,13 @@ export function App() {
               </div>
             </div>
           </div>
+
+          {/* Unobtrusive whisper-thin bottom shimmer while buffering mid-playback with HUD hidden */}
+          <Show when={streamReady() && Boolean(snapshot().buffering) && !hudVisible()}>
+            <div class="play-edge-loading-bar" aria-hidden="true">
+              <div class="play-loading-shimmer" />
+            </div>
+          </Show>
 
           <div
             class="hud-scrim"
@@ -2730,6 +2858,7 @@ export function App() {
             upscaleStatus={upscaleStatus()}
             markers={activeMarkers()}
             capabilities={activeCapabilities()}
+            loading={!streamReady() || Boolean(snapshot().buffering)}
             visible={hudVisible()}
             fullscreen={fullscreen()}
             seekStepSeconds={appSettings().seekStepSeconds}
@@ -2739,10 +2868,7 @@ export function App() {
               setActivePopover(popover);
               applyHudLockPatch({ popoverOpen: popover !== "none" });
             }}
-            onTogglePause={() => {
-              void ipc.togglePause();
-              showOsd(snapshot().paused ? t("common.play") : t("common.pause"));
-            }}
+            onTogglePause={() => handleTogglePauseOptimistic(true)}
             onSeekAbsolute={(secs) => void ipc.seekAbsolute(secs)}
             onSeekRelative={(delta) => {
               void ipc.seekRelative(delta);
@@ -2753,44 +2879,14 @@ export function App() {
             }}
             onPrevEpisode={() => triggerPluginEpisode("prev")}
             onNextEpisode={() => triggerPluginEpisode("next")}
-            onSetVolume={(v) => {
-              const rounded = Math.round(v);
-              void ipc.setVolume(rounded);
-              showOsd(t("osd.volume"), `${rounded}%`, false, {
-                value: rounded,
-                max: 200,
-                notchAt: 100,
-              });
-            }}
-            onToggleMute={() => {
-              void ipc.toggleMute();
-              showOsd(snapshot().muted ? t("osd.unmuted") : t("osd.muted"));
-            }}
-            onSetSpeed={(s) => {
-              void ipc.setSpeed(s);
-              showOsd(t("osd.speed"), formatSpeed(s));
-            }}
-            onToggleSubVisibility={() => {
-              void ipc.toggleSubVisibility();
-              showOsd(snapshot().subVisible ? t("osd.subtitlesOff") : t("osd.subtitlesOn"));
-            }}
-            onSelectSubTrack={(id) => {
-              void ipc.setSubTrack(id);
-              showOsd(t("osd.subtitles"), describeTrackChoice(snapshot().tracks, id, "sub"));
-            }}
-            onSelectAudioTrack={(id) => {
-              void ipc.setAudioTrack(id);
-              showOsd(t("osd.audio"), describeTrackChoice(snapshot().tracks, id, "audio"));
-            }}
-            onAddSubDelay={(delta) => {
-              const next = Math.round((snapshot().subDelay + delta) * 10) / 10;
-              void ipc.addSubDelay(delta);
-              showOsd(t("osd.subDelay"), formatSignedSeconds(next));
-            }}
-            onResetSubDelay={() => {
-              void ipc.setSubDelay(0);
-              showOsd(t("osd.subDelay"), formatSignedSeconds(0));
-            }}
+            onSetVolume={(v) => handleSetVolumeOptimistic(v, true)}
+            onToggleMute={() => handleToggleMuteOptimistic(true)}
+            onSetSpeed={(s) => handleSetSpeedOptimistic(s, true)}
+            onToggleSubVisibility={() => handleToggleSubVisibilityOptimistic(true)}
+            onSelectSubTrack={(id) => handleSelectSubTrackOptimistic(id, true)}
+            onSelectAudioTrack={(id) => handleSelectAudioTrackOptimistic(id, true)}
+            onAddSubDelay={(delta) => handleAddSubDelayOptimistic(delta, true)}
+            onResetSubDelay={() => handleResetSubDelayOptimistic(true)}
             onLoadExternalSubtitle={() => void loadExternalSubtitle()}
             onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
             onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}

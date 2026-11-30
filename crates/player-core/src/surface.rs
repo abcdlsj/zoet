@@ -106,6 +106,9 @@ pub fn baseline_mpv_options(hwdec: &str, backend: RenderBackend) -> Vec<(&'stati
             "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5".to_string(),
         ),
         ("swapchain-depth", "3".to_string()),
+        // Persist compiled libplacebo/MoltenVK shader pipelines on disk so toggling
+        // super-resolution presets skips redundant SPIR-V/MSL recompilation stalls.
+        ("gpu-shader-cache", "yes".to_string()),
         // Default subtitle styling aligned with DESIGN.md 6.2 minimalist captions.
         ("sub-font", default_subtitle_font().to_string()),
         ("sub-color", "#FAFAFA".to_string()),
@@ -155,5 +158,6 @@ mod tests {
         assert_eq!(get("demuxer-readahead-secs"), Some("60"));
         assert_eq!(get("cache-pause-wait"), Some("2"));
         assert_eq!(get("swapchain-depth"), Some("3"));
+        assert_eq!(get("gpu-shader-cache"), Some("yes"));
     }
 }

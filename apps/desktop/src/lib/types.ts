@@ -106,6 +106,7 @@ export interface PlaybackSnapshot {
   duration: number;
   cacheTime: number;
   paused: boolean;
+  buffering?: boolean;
   eofReached: boolean;
   volume: number;
   muted: boolean;
@@ -135,6 +136,7 @@ export type HudEvent =
       duration: number;
       cacheTime: number;
       paused: boolean;
+      buffering?: boolean;
     }
   | {
       kind: "stateChanged";
@@ -204,6 +206,7 @@ export const INITIAL_SNAPSHOT: PlaybackSnapshot = {
   duration: 0,
   cacheTime: 0,
   paused: false,
+  buffering: false,
   eofReached: false,
   volume: 100,
   muted: false,

@@ -195,7 +195,21 @@ function localizeStatsLabel(label: string): string {
       </header>
       <Show
         when={rows().length > 0}
-        fallback={<div class="stats-empty">{error() ?? t("stats.waiting")}</div>}
+        fallback={
+          <Show
+            when={error()}
+            fallback={
+              <div class="stats-loading-wrap">
+                <div class="stats-loading-bar" aria-hidden="true">
+                  <div class="play-loading-shimmer" />
+                </div>
+                <div class="stats-empty">{t("stats.waiting")}</div>
+              </div>
+            }
+          >
+            {(err) => <div class="stats-error">{err()}</div>}
+          </Show>
+        }
       >
         <dl class="stats-grid">
           <For each={rows()}>

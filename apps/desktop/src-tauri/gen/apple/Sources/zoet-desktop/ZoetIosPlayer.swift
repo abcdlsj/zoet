@@ -89,8 +89,14 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     private var subVisible: Bool = true
     private var lastSelectedSubIndex: Int?
 
+    private var audioGroup: AVMediaSelectionGroup?
+    private var subGroup: AVMediaSelectionGroup?
     private var audioOptions: [AVMediaSelectionOption] = []
     private var subOptions: [AVMediaSelectionOption] = []
+
+    private lazy var lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private lazy var mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private lazy var selectionHaptic = UISelectionFeedbackGenerator()
 
     private override init() {
         super.init()
@@ -205,6 +211,8 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         desiredSpeed = Float(max(0.25, min(4.0, payload.speed ?? 1.0)))
         pendingStartPosition = (payload.startPosition ?? 0) > 0.5 ? payload.startPosition : nil
         sentReadyForCurrentItem = false
+        audioGroup = nil
+        subGroup = nil
         audioOptions = []
         subOptions = []
 
@@ -310,9 +318,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         var activeAudioId: Int?
         var activeSubId: Int?
 
-        if let audioGroup = asset.mediaSelectionGroup(forMediaCharacteristic: .audible) {
-            audioOptions = audioGroup.options
-            let selected = item.currentMediaSelection.selectedMediaOption(in: audioGroup)
+        if let group = audioGroup ?? asset.mediaSelectionGroup(forMediaCharacteristic: .audible) {
+            audioGroup = group
+            audioOptions = group.options
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
             for (idx, opt) in audioOptions.enumerated() {
                 let id = idx + 1
                 let isSel = (opt == selected)
@@ -330,9 +339,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             }
         }
 
-        if let subGroup = asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
-            subOptions = subGroup.options
-            let selected = item.currentMediaSelection.selectedMediaOption(in: subGroup)
+        if let group = subGroup ?? asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
+            subGroup = group
+            subOptions = group.options
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
             for (idx, opt) in subOptions.enumerated() {
                 let id = idx + 1
                 let isSel = (opt == selected)
@@ -460,8 +470,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func setAudioTrack(_ trackId: Int64) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let item = self.player.currentItem,
-                  let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
+                  let group = self.audioGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
             else { return }
+            self.audioGroup = group
             if trackId > 0 && Int(trackId) <= self.audioOptions.count {
                 item.select(self.audioOptions[Int(trackId) - 1], in: group)
             } else {
@@ -474,8 +485,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func setSubTrack(_ trackId: Int64) {
         DispatchQueue.main.async { [weak self] in
             guard let self, let item = self.player.currentItem,
-                  let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
+                  let group = self.subGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
             else { return }
+            self.subGroup = group
             if trackId > 0 && Int(trackId) <= self.subOptions.count {
                 self.lastSelectedSubIndex = Int(trackId)
                 if self.subVisible {
@@ -494,8 +506,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             guard let self else { return }
             self.subVisible = visible
             guard let item = self.player.currentItem,
-                  let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
+                  let group = self.subGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
             else { return }
+            self.subGroup = group
             if visible, let idx = self.lastSelectedSubIndex, idx > 0, idx <= self.subOptions.count {
                 item.select(self.subOptions[idx - 1], in: group)
             } else {
@@ -627,17 +640,18 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     }
 
     func haptic(_ style: String) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             switch style {
             case "medium":
-                let gen = UIImpactFeedbackGenerator(style: .medium)
-                gen.impactOccurred()
+                self.mediumHaptic.impactOccurred()
+                self.mediumHaptic.prepare()
             case "selection":
-                let gen = UISelectionFeedbackGenerator()
-                gen.selectionChanged()
+                self.selectionHaptic.selectionChanged()
+                self.selectionHaptic.prepare()
             default:
-                let gen = UIImpactFeedbackGenerator(style: .light)
-                gen.impactOccurred()
+                self.lightHaptic.impactOccurred()
+                self.lightHaptic.prepare()
             }
         }
     }
@@ -795,12 +809,14 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 if end.isFinite { cacheEnd = max(pos, end) }
             }
             let paused = self.player.timeControlStatus == .paused
+            let buffering = self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             self.emitEvent([
                 "kind": "progress",
                 "position": pos,
                 "duration": dur,
                 "cacheTime": cacheEnd,
                 "paused": paused,
+                "buffering": buffering,
             ])
         }
 
@@ -820,13 +836,15 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     }
 
     private func pushStateSnapshot() {
-        let paused = player.timeControlStatus == .paused || player.rate == 0
+        let buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        let paused = player.timeControlStatus == .paused
         UIApplication.shared.isIdleTimerDisabled = (!currentAudioOnly && !paused && player.currentItem != nil)
         let pos = player.currentTime().seconds
         let dur = player.currentItem?.duration.seconds ?? 0
         var ev: [String: Any] = [
             "kind": "state",
             "paused": paused,
+            "buffering": buffering,
             "eofReached": false,
             "speed": Double(desiredSpeed),
             "volume": Double(player.volume * 100.0),

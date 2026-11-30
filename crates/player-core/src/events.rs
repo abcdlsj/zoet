@@ -55,6 +55,7 @@ struct ProgressSample {
     duration: f64,
     cache_time: f64,
     paused: bool,
+    buffering: bool,
 }
 
 /// Output produced by processing a single `MpvCoreEvent` or flushing due timers.
@@ -135,6 +136,7 @@ impl EventProcessor {
                 snapshot.state = PlaybackState::Loading;
                 snapshot.position = 0.0;
                 snapshot.cache_time = 0.0;
+                snapshot.buffering = false;
                 snapshot.eof_reached = false;
 
                 out.hud_events.push(HudEvent::StateChanged {
@@ -183,6 +185,7 @@ impl EventProcessor {
                 self.paused_for_cache = false;
                 self.ready_emitted = false;
                 self.initial_time_pos = None;
+                snapshot.buffering = false;
                 snapshot.state = match reason {
                     EndFileReason::Eof => PlaybackState::Ended,
                     EndFileReason::Error => PlaybackState::Error,
@@ -428,6 +431,12 @@ impl EventProcessor {
             }
             MpvPropertyUpdate::PausedForCache(paused) => {
                 self.paused_for_cache = paused;
+                if snapshot.buffering != paused {
+                    snapshot.buffering = paused;
+                    out.hud_events.push(HudEvent::StateChanged {
+                        snapshot: snapshot.clone(),
+                    });
+                }
                 self.maybe_emit_playback_ready(snapshot, out);
             }
             MpvPropertyUpdate::Path(path) => {
@@ -491,6 +500,7 @@ fn sample_from(s: &PlaybackSnapshot) -> ProgressSample {
         duration: s.duration,
         cache_time: s.cache_time,
         paused: s.paused,
+        buffering: s.buffering,
     }
 }
 
@@ -500,6 +510,7 @@ fn progress_event(sample: ProgressSample) -> HudEvent {
         duration: sample.duration,
         cache_time: sample.cache_time,
         paused: sample.paused,
+        buffering: sample.buffering,
     }
 }
 
@@ -869,6 +880,47 @@ mod tests {
         assert!(path_batch.hud_events.iter().any(|e| matches!(
             e,
             HudEvent::StateChanged { snapshot } if snapshot.path.as_deref() == Some("https://emby.local/ep2.mkv")
+        )));
+    }
+
+    #[test]
+    fn paused_for_cache_updates_buffering_and_emits_state_changed() {
+        let mut proc = processor();
+        let mut snap = PlaybackSnapshot {
+            path: Some("https://emby.local/stream.mkv".into()),
+            state: PlaybackState::Playing,
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+
+        let enter = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::PausedForCache(true)),
+            &mut snap,
+            t0,
+        );
+        assert!(snap.buffering);
+        assert!(enter.hud_events.iter().any(|e| matches!(
+            e,
+            HudEvent::StateChanged { snapshot } if snapshot.buffering
+        )));
+
+        // Duplicate true does not spam extra StateChanged events.
+        let dup = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::PausedForCache(true)),
+            &mut snap,
+            t0,
+        );
+        assert!(dup.hud_events.is_empty());
+
+        let leave = proc.process(
+            MpvCoreEvent::Property(MpvPropertyUpdate::PausedForCache(false)),
+            &mut snap,
+            t0,
+        );
+        assert!(!snap.buffering);
+        assert!(leave.hud_events.iter().any(|e| matches!(
+            e,
+            HudEvent::StateChanged { snapshot } if !snapshot.buffering
         )));
     }
 }
