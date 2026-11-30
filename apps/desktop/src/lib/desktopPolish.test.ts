@@ -25,7 +25,9 @@ import {
 } from "./miniPlayer";
 import { buildPlayerContextMenu } from "./playerContextMenuModel";
 import { LongPressSpeedController, resolveShortcut } from "./shortcuts";
+import { applyThemePreference, resolveThemePreference } from "./themePreference";
 import { INITIAL_SNAPSHOT, INITIAL_UPSCALE_STATUS } from "./types";
+import { upscaleBadge } from "./upscaleBadge";
 import {
   RECENT_INPUT_GUARD_MS,
   shouldAutoCommitRestart,
@@ -252,6 +254,40 @@ describe("extensible i18n engine and en/zh catalog parity", () => {
     expect(zhMenu.find((n) => n.id === "togglePause")).toMatchObject({ label: "暂停" });
     expect(zhMenu.find((n) => n.id === "stats")).toMatchObject({ label: "播放统计" });
     expect(zhMenu.find((n) => n.id === "copyPath")).toMatchObject({ label: "复制文件路径" });
+
+    // Mobile & upscale badge localization
+    expect(formatMessage("zh", "mobile.tabHub")).toBe("主页");
+    expect(formatMessage("en", "mobile.tabHub")).toBe("Home");
+    expect(formatMessage("zh", "mobilePlayer.zoomToFill")).toBe("全屏填充");
+    expect(
+      upscaleBadge(
+        {
+          ...INITIAL_UPSCALE_STATUS,
+          selectedPreset: "animeClean",
+          effectivePreset: "animeClean",
+          splitCompare: true,
+        },
+        "zh",
+      )?.text,
+    ).toBe("ArtCNN · 清晰线条 · A/B");
+  });
+
+  it("resolves and applies explicit light/dark/system theme deterministically", () => {
+    expect(resolveThemePreference("light", false)).toBe("light");
+    expect(resolveThemePreference("dark", true)).toBe("dark");
+    expect(resolveThemePreference("system", true)).toBe("light");
+    expect(resolveThemePreference("system", false)).toBe("dark");
+
+    const fakeRoot = {
+      dataset: {} as DOMStringMap,
+      style: { colorScheme: "" },
+    } as unknown as HTMLElement;
+    expect(applyThemePreference("light", fakeRoot)).toBe("light");
+    expect(fakeRoot.dataset.theme).toBe("light");
+    expect(fakeRoot.style.colorScheme).toBe("light");
+    expect(applyThemePreference("dark", fakeRoot)).toBe("dark");
+    expect(fakeRoot.dataset.theme).toBe("dark");
+    expect(fakeRoot.style.colorScheme).toBe("dark");
   });
 });
 

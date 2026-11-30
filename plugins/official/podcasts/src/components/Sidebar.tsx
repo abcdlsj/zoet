@@ -1,5 +1,6 @@
 import { handleSidebarKeyDown, type SidebarMode } from "@zoet/plugin-sdk/sidebar";
 import { For, type JSX, Show } from "solid-js";
+import { t } from "../lib/i18n.ts";
 import type { PodcastShow } from "../types.ts";
 import { Artwork } from "./Artwork.tsx";
 import { CompassIcon, GridIcon, OpmlIcon, QueueIcon, RefreshIcon, SidebarIcon } from "./Icons.tsx";
@@ -64,17 +65,17 @@ export function Sidebar(props: SidebarProps) {
   return (
     <aside
       class="zs-sidebar"
-      aria-label="Podcasts navigation"
+      aria-label={t("sidebar.navAria")}
       onKeyDown={(e) => handleSidebarKeyDown(e, e.currentTarget)}
     >
       <div class="zs-sidebar-header">
         <div class="zs-header-row">
-          <span class="zs-brand zs-full-only">Podcasts</span>
+          <span class="zs-brand zs-full-only">{t("app.name")}</span>
           <button
             type="button"
             class="zs-icon-btn"
-            title={rail() ? "Show Sidebar (⌘\\)" : "Hide Sidebar (⌘\\)"}
-            aria-label={rail() ? "Show sidebar" : "Hide sidebar"}
+            title={rail() ? t("sidebar.showTooltip") : t("sidebar.hideTooltip")}
+            aria-label={rail() ? t("sidebar.show") : t("sidebar.hide")}
             onClick={props.onToggleSidebar}
           >
             <SidebarIcon />
@@ -83,9 +84,9 @@ export function Sidebar(props: SidebarProps) {
       </div>
 
       <div class="zs-sidebar-body">
-        <nav class="zs-section" aria-label="Browse">
+        <nav class="zs-section" aria-label={t("sidebar.browse")}>
           <SidebarItem
-            label="Up Next"
+            label={t("nav.upNext")}
             icon={icon(<QueueIcon />)}
             selected={props.section === "queue"}
             badge={props.queueCount}
@@ -93,14 +94,14 @@ export function Sidebar(props: SidebarProps) {
             onSelect={() => props.onSelectSection("queue")}
           />
           <SidebarItem
-            label="Library"
+            label={t("nav.library")}
             icon={icon(<GridIcon />)}
             selected={props.section === "library"}
             rail={rail()}
             onSelect={() => props.onSelectSection("library")}
           />
           <SidebarItem
-            label="Discover"
+            label={t("nav.discover")}
             icon={icon(<CompassIcon />)}
             selected={props.section === "discover"}
             rail={rail()}
@@ -109,8 +110,8 @@ export function Sidebar(props: SidebarProps) {
         </nav>
 
         <Show when={props.shows.length > 0}>
-          <nav class="zs-section" aria-label="Shows">
-            <div class="zs-section-label">Shows</div>
+          <nav class="zs-section" aria-label={t("sidebar.shows")}>
+            <div class="zs-section-label">{t("sidebar.shows")}</div>
             <For each={props.shows}>
               {(show) => (
                 <SidebarItem
@@ -129,18 +130,18 @@ export function Sidebar(props: SidebarProps) {
 
       <div class="zs-sidebar-footer">
         <SidebarItem
-          label={props.refreshing ? "Refreshing…" : "Refresh All"}
+          label={props.refreshing ? t("sidebar.refreshing") : t("sidebar.refreshAll")}
           icon={icon(<RefreshIcon size={16} class={props.refreshing ? "is-spinning" : ""} />)}
           rail={rail()}
-          title="Refresh all podcast feeds"
+          title={t("sidebar.refreshAllTitle")}
           disabled={props.refreshing || props.shows.length === 0}
           onSelect={props.onRefreshAll}
         />
         <SidebarItem
-          label="Import / Export OPML"
+          label={t("sidebar.opml")}
           icon={icon(<OpmlIcon size={16} />)}
           rail={rail()}
-          title="Import or export OPML"
+          title={t("sidebar.opmlTitle")}
           onSelect={props.onOpenOpml}
         />
       </div>

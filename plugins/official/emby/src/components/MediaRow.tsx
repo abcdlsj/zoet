@@ -1,5 +1,6 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import type { MediaItem } from "../api/types.ts";
+import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 import { ChevronLeftIcon, ChevronRightIcon } from "./Icons.tsx";
 import { MediaCard } from "./MediaCard.tsx";
@@ -48,7 +49,7 @@ export function MediaRow(props: MediaRowProps) {
         <div class="media-row-controls">
           <Show when={props.onViewAll}>
             <button type="button" class="text-link-btn" onClick={props.onViewAll}>
-              <span>View All</span>
+              <span>{t("row.viewAll")}</span>
               <ChevronRightIcon size={13} />
             </button>
           </Show>
@@ -58,7 +59,7 @@ export function MediaRow(props: MediaRowProps) {
                 type="button"
                 class="icon-btn icon-btn-sm"
                 disabled={!canLeft()}
-                aria-label={`Scroll ${props.title} left`}
+                aria-label={t("row.scrollLeft", { title: props.title })}
                 onClick={() => scrollByPage(-1)}
               >
                 <ChevronLeftIcon size={15} />
@@ -67,7 +68,7 @@ export function MediaRow(props: MediaRowProps) {
                 type="button"
                 class="icon-btn icon-btn-sm"
                 disabled={!canRight()}
-                aria-label={`Scroll ${props.title} right`}
+                aria-label={t("row.scrollRight", { title: props.title })}
                 onClick={() => scrollByPage(1)}
               >
                 <ChevronRightIcon size={15} />

@@ -49,6 +49,7 @@ function createFakeHost(
       onOpen: () => () => {},
     },
     onThemeChange: () => () => {},
+    onLocaleChange: () => () => {},
     dispose: () => {},
   };
   return { host, requests };

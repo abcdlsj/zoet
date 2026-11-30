@@ -1,3 +1,5 @@
+import { currentLocale, t } from "./i18n.ts";
+
 export function formatTimecode(seconds: number): string {
   const s = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   const hrs = Math.floor(s / 3600);
@@ -14,27 +16,28 @@ export function formatDurationCompact(seconds: number): string {
   const totalMins = Math.max(1, Math.round(seconds / 60));
   const hrs = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
-  if (hrs === 0) return `${mins}m`;
-  if (mins === 0) return `${hrs}h`;
-  return `${hrs}h ${mins}m`;
+  if (hrs === 0) return t("time.durationMin", { minutes: mins });
+  if (mins === 0) return t("time.durationHr", { hours: hrs });
+  return t("time.durationHrMin", { hours: hrs, minutes: mins });
 }
 
 export function formatRemaining(durationSeconds: number, positionSeconds: number): string {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return "";
   const left = Math.max(0, durationSeconds - Math.max(0, positionSeconds));
-  if (left <= 0) return "Done";
-  return `${formatDurationCompact(left)} left`;
+  if (left <= 0) return t("time.done");
+  return t("time.remaining", { duration: formatDurationCompact(left) });
 }
 
 export function formatPublishedDate(epochMs: number): string {
   if (!epochMs || !Number.isFinite(epochMs)) return "";
   const date = new Date(epochMs);
   const diffDays = Math.floor((Date.now() - epochMs) / 86_400_000);
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays > 1 && diffDays < 7) return `${diffDays}d ago`;
+  if (diffDays === 0) return t("time.today");
+  if (diffDays === 1) return t("time.yesterday");
+  if (diffDays > 1 && diffDays < 7) return t("time.daysAgo", { days: diffDays });
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString("en-US", {
+  const localeTag = currentLocale() === "zh" ? "zh-CN" : "en-US";
+  return date.toLocaleDateString(localeTag, {
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),

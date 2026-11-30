@@ -62,6 +62,7 @@ interface BrowseViewProps {
   snapshot: PlaybackSnapshot;
   updateStatus?: UpdateStatus;
   onActivateUpdate?: () => void;
+  onToggleLanguage?: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
   onOpenUrlDialog: () => void;
@@ -251,16 +252,19 @@ export function BrowseView(props: BrowseViewProps) {
           when={!isHome()}
           fallback={<span class="browse-brand">Zoet</span>}
         >
-          <button
-            type="button"
-            class="strip-back-btn"
-            title={openedPlugin() ? t("browse.backToPlugins") : t("browse.backToHome")}
-            onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
-          >
-            <BackIcon size={15} />
-            <span>{openedPlugin() ? t("common.plugins") : "Zoet"}</span>
-          </button>
-          <span class="strip-title">{openedPlugin()?.name ?? t("common.plugins")}</span>
+          <div class="strip-breadcrumb">
+            <button
+              type="button"
+              class="strip-back-btn"
+              title={openedPlugin() ? t("browse.backToPlugins") : t("browse.backToHome")}
+              onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
+            >
+              <BackIcon size={15} />
+              <span>{openedPlugin() ? t("common.plugins") : "Zoet"}</span>
+            </button>
+            <span class="strip-breadcrumb-sep" aria-hidden="true">/</span>
+            <span class="strip-title">{openedPlugin()?.name ?? t("common.plugins")}</span>
+          </div>
         </Show>
         <div class="browse-strip-actions">
           <Show when={props.updateStatus && props.onActivateUpdate}>
@@ -268,6 +272,21 @@ export function BrowseView(props: BrowseViewProps) {
               status={props.updateStatus!}
               onActivate={() => props.onActivateUpdate?.()}
             />
+          </Show>
+          <Show when={props.onToggleLanguage}>
+            <button
+              type="button"
+              class="strip-lang-btn"
+              title={t("browse.languageSwitchTip", {
+                label: currentLocale() === "zh" ? "English" : "简体中文",
+              })}
+              aria-label={t("browse.languageSwitchTip", {
+                label: currentLocale() === "zh" ? "English" : "简体中文",
+              })}
+              onClick={() => props.onToggleLanguage?.()}
+            >
+              {currentLocale() === "zh" ? "中" : "EN"}
+            </button>
           </Show>
           <button
             type="button"
@@ -281,12 +300,16 @@ export function BrowseView(props: BrowseViewProps) {
           <Show when={isHome()}>
             <button
               type="button"
-              class="icon-btn browse-settings-btn"
+              class="icon-btn browse-settings-btn browse-plugins-btn"
+              classList={{ "has-count": enabledPlugins().length > 0 }}
               title={pluginsTooltip()}
               aria-label={pluginsTooltip()}
               onClick={() => props.onSelectTab(PLUGINS_TAB)}
             >
-              <PluginsIcon size={16} />
+              <PluginsIcon size={15} />
+              <Show when={enabledPlugins().length > 0}>
+                <span class="browse-plugins-count tabular-nums">{enabledPlugins().length}</span>
+              </Show>
             </button>
           </Show>
           <button
@@ -296,7 +319,7 @@ export function BrowseView(props: BrowseViewProps) {
             aria-label={t("common.settings")}
             onClick={props.onOpenSettings}
           >
-            <SettingsIcon size={16} />
+            <SettingsIcon size={15} />
           </button>
           <Show when={props.os !== "macos"}>
             <div class="win-controls is-browse">
@@ -342,12 +365,30 @@ export function BrowseView(props: BrowseViewProps) {
             classList={{ "is-empty-home": props.recentItems.length === 0 }}
             style={{ display: isHome() ? "flex" : "none" }}
           >
-            <section class="welcome-card">
+            <section
+              class="welcome-card"
+              classList={{ "is-hero": props.recentItems.length === 0 }}
+            >
+              <Show when={props.recentItems.length === 0}>
+                <div class="welcome-emblem" aria-hidden="true">
+                  <PlayIcon size={22} />
+                </div>
+              </Show>
               <div class="welcome-copy">
                 <h1 class="welcome-title">{t("browse.welcomeTitle")}</h1>
                 <p class="welcome-subtitle">{t("browse.welcomeSubtitle")}</p>
               </div>
               <div class="welcome-actions">
+                <button
+                  type="button"
+                  class="primary-btn"
+                  title={t("browse.openVideoTip", { mod: modKey() })}
+                  onClick={props.onOpenDialog}
+                >
+                  <FolderOpenIcon size={15} />
+                  <span>{t("browse.openVideo")}</span>
+                  <kbd class="kbd-hint">{modKey()}O</kbd>
+                </button>
                 <button
                   type="button"
                   class="secondary-btn"
@@ -356,16 +397,6 @@ export function BrowseView(props: BrowseViewProps) {
                 >
                   <LinkIcon size={14} />
                   <span>{t("browse.streamUrl")}</span>
-                </button>
-                <button
-                  type="button"
-                  class="primary-btn"
-                  title={t("browse.openVideoTip", { mod: modKey() })}
-                  onClick={props.onOpenDialog}
-                >
-                  <FolderOpenIcon size={16} />
-                  <span>{t("browse.openVideo")}</span>
-                  <kbd class="kbd-hint">{modKey()}O</kbd>
                 </button>
               </div>
             </section>

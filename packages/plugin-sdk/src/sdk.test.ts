@@ -250,6 +250,39 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     unsub();
     host.dispose();
   });
+
+  it("routes locale:update events to host.onLocaleChange listeners", () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+    });
+
+    const received: string[] = [];
+    const unsub = host.onLocaleChange((loc) => received.push(loc));
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "locale:update",
+      payload: { locale: "zh" },
+    });
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "locale:update",
+      payload: { locale: "en" },
+    });
+    unsub();
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "locale:update",
+      payload: { locale: "zh" },
+    });
+
+    assert.deepEqual(received, ["zh", "en"]);
+    host.dispose();
+  });
 });
 
 describe("handleContextMenu", () => {

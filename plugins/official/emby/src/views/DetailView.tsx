@@ -8,6 +8,7 @@ import {
   formatRuntime,
   formatTimecode,
 } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 import { ArtworkImage } from "../components/ArtworkImage.tsx";
 import { EpisodeRow } from "../components/EpisodeRow.tsx";
@@ -39,7 +40,7 @@ interface DetailViewProps {
   useProxy?: boolean;
 }
 
-function formatStreamLabel(stream: MediaStreamInfo, fallbackPrefix: string): string {
+function formatStreamLabel(stream: MediaStreamInfo, kind: "Audio" | "Subtitle"): string {
   if (stream.displayTitle) return stream.displayTitle;
   const parts: string[] = [];
   if (stream.title) parts.push(stream.title);
@@ -53,13 +54,16 @@ function formatStreamLabel(stream: MediaStreamInfo, fallbackPrefix: string): str
           ? "5.1"
           : stream.channels === 2
             ? "2.0"
-            : `${stream.channels}ch`,
+            : t("detail.streamChannels", { count: stream.channels }),
     );
   }
   if (stream.type === "Subtitle" && stream.isExternal) {
-    parts.push("External");
+    parts.push(t("detail.streamExternal"));
   }
-  return parts.length > 0 ? parts.join(" · ") : `${fallbackPrefix} #${stream.index}`;
+  if (parts.length > 0) return parts.join(" · ");
+  return kind === "Audio"
+    ? t("detail.streamAudioFallback", { index: stream.index })
+    : t("detail.streamSubtitleFallback", { index: stream.index });
 }
 
 export function DetailView(props: DetailViewProps) {
@@ -237,10 +241,10 @@ export function DetailView(props: DetailViewProps) {
             : cur,
         );
       }
-      props.onNotify(nextPlayed ? "Marked as played" : "Marked as unplayed");
+      props.onNotify(nextPlayed ? t("toast.markedPlayed") : t("toast.markedUnplayed"));
       props.onMutated?.();
     } catch (err) {
-      props.onNotify(err instanceof Error ? err.message : "Failed to update played state");
+      props.onNotify(err instanceof Error ? err.message : t("toast.playedUpdateFailed"));
     }
   };
 
@@ -251,9 +255,9 @@ export function DetailView(props: DetailViewProps) {
     try {
       await props.api.setFavorite(cur.id, nextFav);
       setItem({ ...cur, isFavorite: nextFav });
-      props.onNotify(nextFav ? "Added to favorites" : "Removed from favorites");
+      props.onNotify(nextFav ? t("toast.addedFavorite") : t("toast.removedFavorite"));
     } catch (err) {
-      props.onNotify(err instanceof Error ? err.message : "Failed to update favorite");
+      props.onNotify(err instanceof Error ? err.message : t("toast.favoriteUpdateFailed"));
     }
   };
 
@@ -264,7 +268,7 @@ export function DetailView(props: DetailViewProps) {
           <span>{error()}</span>
           <button type="button" class="btn btn-sm" onClick={() => void loadDetail()}>
             <RefreshIcon size={13} />
-            <span>Retry</span>
+            <span>{t("common.retry")}</span>
           </button>
         </div>
       </Show>
@@ -377,8 +381,13 @@ export function DetailView(props: DetailViewProps) {
                             <PlayIcon size={14} />
                             <span>
                               {ep().resumeSeconds > 0
-                                ? `Resume ${formatEpisodeCode(ep(), false)} · ${formatTimecode(ep().resumeSeconds)}`
-                                : `Play ${formatEpisodeCode(ep(), false)}`}
+                                ? t("detail.resumeEpisode", {
+                                    code: formatEpisodeCode(ep(), false),
+                                    time: formatTimecode(ep().resumeSeconds),
+                                  })
+                                : t("detail.playEpisode", {
+                                    code: formatEpisodeCode(ep(), false),
+                                  })}
                             </span>
                           </button>
                         )}
@@ -408,8 +417,8 @@ export function DetailView(props: DetailViewProps) {
                         <PlayIcon size={14} />
                         <span>
                           {detail().resumeSeconds > 0
-                            ? `Resume ${formatTimecode(detail().resumeSeconds)}`
-                            : "Play"}
+                            ? t("detail.resumeAt", { time: formatTimecode(detail().resumeSeconds) })
+                            : t("detail.play")}
                         </span>
                       </button>
 
@@ -427,7 +436,7 @@ export function DetailView(props: DetailViewProps) {
                             })
                           }
                         >
-                          Play from Start
+                          {t("detail.playFromStart")}
                         </button>
                       </Show>
                     </Show>
@@ -446,7 +455,7 @@ export function DetailView(props: DetailViewProps) {
                         }}
                       >
                         <PlayIcon size={14} />
-                        <span>Play First</span>
+                        <span>{t("detail.playFirst")}</span>
                       </button>
                     </Show>
 
@@ -454,8 +463,8 @@ export function DetailView(props: DetailViewProps) {
                       type="button"
                       class="hero-icon-btn"
                       classList={{ "is-active": detail().played }}
-                      title={detail().played ? "Mark Unplayed" : "Mark Played"}
-                      aria-label={detail().played ? "Mark Unplayed" : "Mark Played"}
+                      title={detail().played ? t("detail.markUnplayed") : t("detail.markPlayed")}
+                      aria-label={detail().played ? t("detail.markUnplayed") : t("detail.markPlayed")}
                       onClick={() => void handleTogglePlayed(detail(), false)}
                     >
                       <CheckIcon size={16} />
@@ -465,8 +474,12 @@ export function DetailView(props: DetailViewProps) {
                       type="button"
                       class="hero-icon-btn"
                       classList={{ "is-active": detail().isFavorite }}
-                      title={detail().isFavorite ? "Remove from Favorites" : "Add to Favorites"}
-                      aria-label={detail().isFavorite ? "Remove from Favorites" : "Add to Favorites"}
+                      title={
+                        detail().isFavorite ? t("detail.removeFavorite") : t("detail.addFavorite")
+                      }
+                      aria-label={
+                        detail().isFavorite ? t("detail.removeFavorite") : t("detail.addFavorite")
+                      }
                       onClick={() => void handleToggleFavorite()}
                     >
                       <HeartIcon size={16} filled={detail().isFavorite} />
@@ -475,7 +488,7 @@ export function DetailView(props: DetailViewProps) {
                     <Show when={detail().mediaSources.length > 1}>
                       <select
                         class="hero-select"
-                        aria-label="Media version"
+                        aria-label={t("detail.mediaVersionAria")}
                         value={selectedSourceId()}
                         onChange={(e) => {
                           const id = e.currentTarget.value;
@@ -499,14 +512,16 @@ export function DetailView(props: DetailViewProps) {
                       <button
                         type="button"
                         class="btn hero-btn-secondary hero-mode-pill"
-                        title="Toggle Direct Play vs Server HLS Transcode"
+                        title={t("detail.playModeToggleTitle")}
                         onClick={() =>
                           setPlayMethodOverride(
                             effectivePlayMethod() === "direct" ? "transcode" : "direct",
                           )
                         }
                       >
-                        {effectivePlayMethod() === "transcode" ? "HLS Transcode" : "Direct Play"}
+                        {effectivePlayMethod() === "transcode"
+                          ? t("detail.hlsTranscode")
+                          : t("detail.directPlay")}
                       </button>
                     </Show>
                   </div>
@@ -523,10 +538,10 @@ export function DetailView(props: DetailViewProps) {
                     <div class="detail-stream-selectors">
                       <Show when={audioStreams().length > 1}>
                         <label class="stream-picker">
-                          <span class="stream-picker-label">Audio</span>
+                          <span class="stream-picker-label">{t("detail.audio")}</span>
                           <select
                             class="hero-select"
-                            aria-label="Audio track"
+                            aria-label={t("detail.audioTrackAria")}
                             value={selectedAudioIndex() !== undefined ? String(selectedAudioIndex()) : ""}
                             onChange={(e) => {
                               const val = Number.parseInt(e.currentTarget.value, 10);
@@ -546,10 +561,10 @@ export function DetailView(props: DetailViewProps) {
 
                       <Show when={subtitleStreams().length > 0}>
                         <label class="stream-picker">
-                          <span class="stream-picker-label">Subtitles</span>
+                          <span class="stream-picker-label">{t("detail.subtitles")}</span>
                           <select
                             class="hero-select"
-                            aria-label="Subtitle track"
+                            aria-label={t("detail.subtitleTrackAria")}
                             value={
                               selectedSubIndex() === null
                                 ? "off"
@@ -567,8 +582,8 @@ export function DetailView(props: DetailViewProps) {
                               }
                             }}
                           >
-                            <option value="auto">Default</option>
-                            <option value="off">Off</option>
+                            <option value="auto">{t("detail.subtitleDefault")}</option>
+                            <option value="off">{t("detail.subtitleOff")}</option>
                             <For each={subtitleStreams()}>
                               {(st) => (
                                 <option value={String(st.index)}>
@@ -593,7 +608,7 @@ export function DetailView(props: DetailViewProps) {
                 </Show>
                 <Show when={detail().studios.length > 0}>
                   <div class="detail-studios">
-                    <span class="muted-label">Studio</span>
+                    <span class="muted-label">{t("detail.studio")}</span>
                     <span>{detail().studios.slice(0, 3).join(" · ")}</span>
                   </div>
                 </Show>
@@ -604,9 +619,9 @@ export function DetailView(props: DetailViewProps) {
             <Show when={detail().type === "Series"}>
               <section class="detail-section">
                 <div class="section-header-row">
-                  <h2 class="section-title">Episodes</h2>
+                  <h2 class="section-title">{t("detail.episodes")}</h2>
                   <Show when={seasons().length > 1}>
-                    <div class="season-tabs" role="tablist" aria-label="Seasons">
+                    <div class="season-tabs" role="tablist" aria-label={t("detail.seasonsAria")}>
                       <For each={seasons()}>
                         {(season) => (
                           <button
@@ -638,7 +653,7 @@ export function DetailView(props: DetailViewProps) {
                 >
                   <Show
                     when={episodes().length > 0}
-                    fallback={<p class="empty-copy">No episodes found for this season.</p>}
+                    fallback={<p class="empty-copy">{t("detail.noEpisodes")}</p>}
                   >
                     <div class="episode-list">
                       <For each={episodes()}>
@@ -664,7 +679,7 @@ export function DetailView(props: DetailViewProps) {
             {/* Collection Items (for BoxSets) */}
             <Show when={detail().type === "BoxSet" && collectionItems().length > 0}>
               <section class="detail-section">
-                <h2 class="section-title">In This Collection</h2>
+                <h2 class="section-title">{t("detail.inCollection")}</h2>
                 <div class="poster-grid">
                   <For each={collectionItems()}>
                     {(child) => (
@@ -686,7 +701,7 @@ export function DetailView(props: DetailViewProps) {
             {/* Cast & Crew */}
             <Show when={detail().people.length > 0}>
               <section class="detail-section">
-                <h2 class="section-title">Cast &amp; Crew</h2>
+                <h2 class="section-title">{t("detail.castAndCrew")}</h2>
                 <div class="cast-strip">
                   <For each={detail().people}>
                     {(person) => (

@@ -154,17 +154,24 @@ body,
   align-items: center;
   justify-content: center;
   gap: 6px;
+  height: 34px;
   border: 1px solid var(--zoet-border);
   background: var(--zoet-surface);
   color: var(--zoet-text);
   border-radius: var(--zoet-radius-btn);
-  padding: 8px 14px;
+  padding: 0 14px;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1;
   font-family: inherit;
   cursor: pointer;
   white-space: nowrap;
   transition: background 120ms ease-out, opacity 120ms ease-out;
+}
+
+button svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .btn:hover:not(:disabled) {

@@ -73,6 +73,7 @@ function createTestHost(
       },
     },
     onThemeChange: () => () => {},
+    onLocaleChange: () => () => {},
     hub: {
       publishSummary: async () => {},
       onOpen: () => () => {},

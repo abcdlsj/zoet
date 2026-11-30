@@ -58,7 +58,14 @@ import {
   onHudPointerMove,
   updateHudLocks,
 } from "./lib/hudStateMachine";
-import { applyLanguagePreference, currentLocale, t } from "./lib/i18n";
+import {
+  applyLanguagePreference,
+  currentLocale,
+  LANGUAGE_PREFERENCES,
+  LOCALE_NATIVE_LABELS,
+  t,
+} from "./lib/i18n";
+import { applyThemePreference } from "./lib/themePreference";
 import * as ipc from "./lib/ipc";
 import {
   computeMiniPlayerRectForCorner,
@@ -513,12 +520,14 @@ export function App() {
   });
 
   createEffect(() => {
+    applyThemePreference(appSettings().theme);
     applyWindowOpacity(appSettings().windowOpacity);
     pluginBridge.pushTheme();
   });
 
   createEffect(() => {
-    applyLanguagePreference(appSettings().language);
+    const resolved = applyLanguagePreference(appSettings().language);
+    pluginBridge.pushLocale(resolved);
   });
 
   // Briefly announce super-resolution pipeline changes (preset, auto-bypass, overload) as OSD;
@@ -530,7 +539,7 @@ export function App() {
     const prev = lastUpscaleKey;
     lastUpscaleKey = key;
     if (prev === null || prev === key || untrack(mode) !== "play") return;
-    const badge = upscaleBadge(status);
+    const badge = upscaleBadge(status, currentLocale());
     showOsd(t("osd.superResolution"), badge?.text ?? t("common.off"));
   });
 
@@ -1753,6 +1762,22 @@ export function App() {
       run: () => ipc.openSettingsWindow(),
     });
 
+    for (const pref of LANGUAGE_PREFERENCES) {
+      const label = pref === "system" ? t("settings.languageSystem") : LOCALE_NATIVE_LABELS[pref];
+      items.push({
+        id: `cmd:lang:${pref}`,
+        label: t("palette.languageItem", { label }),
+        category: "Navigation",
+        active: appSettings().language === pref,
+        keywords: ["language", "locale", "i18n", "english", "chinese", "中文", "英文", "语言", pref],
+        run: () => {
+          const next = saveAppSettings({ ...appSettings(), language: pref });
+          applyExternalSettings(next);
+          void ipc.broadcastSettings(next);
+        },
+      });
+    }
+
     return items;
   });
 
@@ -2122,7 +2147,10 @@ export function App() {
       }
     };
     const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
-    const onThemeChange = () => pluginBridge.pushTheme();
+    const onThemeChange = () => {
+      applyThemePreference(appSettings().theme);
+      pluginBridge.pushTheme();
+    };
 
     const onWindowFocus = () => {
       windowFocusedAt = performance.now();
@@ -2440,6 +2468,12 @@ export function App() {
             snapshot={snapshot()}
             updateStatus={autoUpdate.status()}
             onActivateUpdate={() => void autoUpdate.triggerUpdate()}
+            onToggleLanguage={() => {
+              const nextLang = currentLocale() === "zh" ? "en" : "zh";
+              const next = saveAppSettings({ ...appSettings(), language: nextLang });
+              applyExternalSettings(next);
+              void ipc.broadcastSettings(next);
+            }}
             onOpenSettings={() => void ipc.openSettingsWindow()}
             onOpenCommandPalette={openCommandPalette}
             onOpenUrlDialog={openUrlModal}

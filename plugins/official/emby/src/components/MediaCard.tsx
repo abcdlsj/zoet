@@ -1,9 +1,27 @@
 import { Show } from "solid-js";
 import type { MediaItem } from "../api/types.ts";
 import { formatEpisodeCode, formatRating, formatRemaining, formatRuntime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 import { ArtworkImage } from "./ArtworkImage.tsx";
 import { CheckIcon, InfoIcon, PlayIcon } from "./Icons.tsx";
+
+function localizeItemType(type: MediaItem["type"]): string {
+  switch (type) {
+    case "Movie":
+      return t("media.typeMovie");
+    case "Series":
+      return t("media.typeSeries");
+    case "Episode":
+      return t("media.typeEpisode");
+    case "BoxSet":
+      return t("media.typeCollection");
+    case "Video":
+      return t("media.typeVideo");
+    default:
+      return type;
+  }
+}
 
 interface MediaCardProps {
   item: MediaItem;
@@ -47,7 +65,7 @@ export function MediaCard(props: MediaCardProps) {
         item.productionYear ? String(item.productionYear) : "",
         formatRuntime(item.durationSeconds),
       ].filter(Boolean);
-      return parts.join(" · ") || item.type;
+      return parts.join(" · ") || localizeItemType(item.type);
     }
 
     // Poster card subtitle
@@ -60,9 +78,9 @@ export function MediaCard(props: MediaCardProps) {
     if (rating) parts.push(`★ ${rating}`);
     if (parts.length === 0) {
       if (item.type === "BoxSet" && item.childCount != null) {
-        parts.push(`${item.childCount} items`);
+        parts.push(t("media.itemCount", { count: item.childCount }));
       } else {
-        parts.push(item.type === "BoxSet" ? "Collection" : item.type);
+        parts.push(localizeItemType(item.type));
       }
     }
     return parts.join(" · ");
@@ -129,8 +147,8 @@ export function MediaCard(props: MediaCardProps) {
             <button
               type="button"
               class="card-corner-btn"
-              title="Mark Played"
-              aria-label={`Mark ${primaryTitle()} as played`}
+              title={t("detail.markPlayed")}
+              aria-label={t("media.markPlayedAria", { title: primaryTitle() })}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onMarkPlayed?.(props.item);
@@ -144,8 +162,8 @@ export function MediaCard(props: MediaCardProps) {
             <button
               type="button"
               class="card-corner-btn"
-              title="View Details"
-              aria-label={`View details for ${primaryTitle()}`}
+              title={t("media.viewDetails")}
+              aria-label={t("media.viewDetailsAria", { title: primaryTitle() })}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onOpen(detailTargetItem());
@@ -166,7 +184,7 @@ export function MediaCard(props: MediaCardProps) {
           </Show>
 
           <Show when={props.variant === "poster" && props.item.played}>
-            <span class="played-pill" title="Played" aria-label="Played">
+            <span class="played-pill" title={t("media.played")} aria-label={t("media.played")}>
               <CheckIcon size={11} />
             </span>
           </Show>
@@ -177,8 +195,8 @@ export function MediaCard(props: MediaCardProps) {
           <button
             type="button"
             class="card-play-overlay"
-            title={props.item.resumeSeconds > 0 ? "Resume" : "Play"}
-            aria-label={`Play ${primaryTitle()}`}
+            title={props.item.resumeSeconds > 0 ? t("detail.resume") : t("detail.play")}
+            aria-label={t("media.playAria", { title: primaryTitle() })}
             onClick={(e) => {
               e.stopPropagation();
               props.onQuickPlay?.(props.item);

@@ -4,7 +4,7 @@ import { WebDavApiError, WebDavClient } from "./api/client.ts";
 import { RefreshIcon, SidebarIcon } from "./components/Icons.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { formatRemaining, formatTimecode, stripVideoExtension } from "./lib/format.ts";
-import { detectLocale, getMessages } from "./lib/i18n.ts";
+import { detectLocale, getMessages, type Locale } from "./lib/i18n.ts";
 import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
 import { buildWebDavUrl, getBaseName, getParentPath, normalizeDavPath } from "./lib/url.ts";
@@ -24,8 +24,8 @@ import { BrowserView } from "./views/BrowserView.tsx";
 import { ServerFormView } from "./views/ServerFormView.tsx";
 
 export function App() {
-  const locale = detectLocale();
-  const messages = getMessages(locale);
+  const [locale, setLocale] = createSignal<Locale>(detectLocale());
+  const messages = createMemo(() => getMessages(locale()));
 
   const host = createZoetHost();
   const store = new WebDavStore(host);
@@ -113,7 +113,7 @@ export function App() {
     setDirError("");
 
     try {
-      const list = await api.listDirectory(norm, messages, { force });
+      const list = await api.listDirectory(norm, messages(), { force });
       if (seq !== loadSeq) return;
       setEntries(list);
       setConnectionStatus("online");
@@ -134,7 +134,7 @@ export function App() {
   };
 
   const handleSaveServer = async (input: WebDavServerInput) => {
-    const nextSession = await store.saveServer(input, messages);
+    const nextSession = await store.saveServer(input, messages());
     setServers(store.getServers());
     setSession(nextSession);
     setFormMode("none");
@@ -179,7 +179,7 @@ export function App() {
         sortMode: preferences().sortMode,
       });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : messages.playbackFailed);
+      showToast(err instanceof Error ? err.message : messages().playbackFailed);
     }
   };
 
@@ -199,7 +199,7 @@ export function App() {
 
       // Best-effort parent folder load so external subtitles & next/prev work on resume.
       const dirEntries = await api
-        .listDirectory(record.dirPath, messages)
+        .listDirectory(record.dirPath, messages())
         .catch(() => [] as WebDavEntry[]);
 
       const found = dirEntries.find((e) => e.path === record.path);
@@ -221,7 +221,7 @@ export function App() {
         sortMode: preferences().sortMode,
       });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : messages.playbackFailed);
+      showToast(err instanceof Error ? err.message : messages().playbackFailed);
     }
   };
 
@@ -246,11 +246,13 @@ export function App() {
   createEffect(() => {
     const active = session();
     const allHistory = history();
+    const m = messages();
+    const loc = locale();
 
     if (!active) {
       void host.hub
         .publishSummary({
-          statusText: messages.hubNotConfigured,
+          statusText: m.hubNotConfigured,
           items: [],
           updatedAt: Date.now(),
         })
@@ -271,10 +273,10 @@ export function App() {
         rec.durationSeconds > 0 && rec.positionSeconds > 0
           ? Math.min(0.99, Math.max(0.01, rec.positionSeconds / rec.durationSeconds))
           : undefined;
-      const folderName = getBaseName(rec.dirPath) || messages.rootFolder;
+      const folderName = getBaseName(rec.dirPath) || m.rootFolder;
       const badge =
         rec.durationSeconds > 0
-          ? formatRemaining(rec.durationSeconds, rec.positionSeconds, locale)
+          ? formatRemaining(rec.durationSeconds, rec.positionSeconds, loc)
           : rec.ext
             ? rec.ext.toUpperCase()
             : formatTimecode(rec.positionSeconds);
@@ -292,7 +294,7 @@ export function App() {
     void host.hub
       .publishSummary({
         statusText: active.profile.name,
-        sectionTitle: messages.continueWatching,
+        sectionTitle: m.continueWatching,
         items,
         updatedAt: Date.now(),
       })
@@ -302,6 +304,7 @@ export function App() {
   onMount(() => {
     applyDerivedThemeState({});
     const unsubTheme = host.onThemeChange((vars) => applyDerivedThemeState(vars));
+    const unsubLocale = host.onLocaleChange((next) => setLocale(next));
 
     const unsubHubOpen = host.hub.onOpen(({ itemId }) => {
       const record = store.getHistory().find((h) => h.key === itemId);
@@ -314,7 +317,7 @@ export function App() {
       getAutoPlayNext: () => preferences().autoPlayNext,
       getSortMode: () => preferences().sortMode,
       onHistoryChanged: syncHistoryState,
-      onError: (msg) => showToast(msg || messages.playbackFailed),
+      onError: (msg) => showToast(msg || messages().playbackFailed),
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -365,6 +368,7 @@ export function App() {
     onCleanup(() => {
       window.removeEventListener("keydown", onKeyDown);
       unsubTheme();
+      unsubLocale();
       unsubHubOpen();
       playback.detach();
       if (toastTimer) clearTimeout(toastTimer);
@@ -391,7 +395,7 @@ export function App() {
               editingServer={formMode() === "edit" ? editingServer() : null}
               savedServers={servers()}
               canCancel={Boolean(session()) && formMode() !== "none"}
-              messages={messages}
+              messages={messages()}
               onSave={handleSaveServer}
               onSelectSavedServer={(id) => void handleSwitchServer(id)}
               onCancel={() => {
@@ -415,7 +419,7 @@ export function App() {
               servers={servers()}
               connectionStatus={connectionStatus()}
               preferences={preferences()}
-              messages={messages}
+              messages={messages()}
               onToggleSidebar={sidebar.toggle}
               onResizeWidth={sidebar.setWidth}
               onResizeStateChange={sidebar.setResizing}
@@ -446,7 +450,7 @@ export function App() {
                   <button
                     type="button"
                     class="zs-icon-btn"
-                    aria-label={messages.openMenu}
+                    aria-label={messages().openMenu}
                     onClick={sidebar.toggle}
                   >
                     <SidebarIcon size={18} />
@@ -456,7 +460,7 @@ export function App() {
                     type="button"
                     class="zs-icon-btn"
                     classList={{ "is-spinning": loading() }}
-                    aria-label={messages.refresh}
+                    aria-label={messages().refresh}
                     onClick={() => void loadDirectory(currentPath(), true)}
                   >
                     <RefreshIcon size={17} />
@@ -475,8 +479,8 @@ export function App() {
                   sortMode={preferences().sortMode}
                   continueWatching={continueWatchingForActive()}
                   progressByPath={progressByPath()}
-                  locale={locale}
-                  messages={messages}
+                  locale={locale()}
+                  messages={messages()}
                   searchInputRef={(el) => {
                     searchEl = el;
                   }}

@@ -2,9 +2,17 @@ import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import type { PodcastFeedClient } from "../api/feedClient.ts";
 import { Artwork } from "../components/Artwork.tsx";
 import { CheckIcon, PlusIcon, RssIcon, SearchIcon } from "../components/Icons.tsx";
+import { type MessageKey, t } from "../lib/i18n.ts";
 import type { ItunesSearchResult } from "../types.ts";
 
-const QUICK_TOPICS = ["Technology", "Design", "Science", "History", "News", "Comedy"];
+const QUICK_TOPIC_KEYS: MessageKey[] = [
+  "discover.topicTechnology",
+  "discover.topicDesign",
+  "discover.topicScience",
+  "discover.topicHistory",
+  "discover.topicNews",
+  "discover.topicComedy",
+];
 
 interface DiscoverViewProps {
   client: PodcastFeedClient;
@@ -110,14 +118,14 @@ export function DiscoverView(props: DiscoverViewProps) {
       <section class="discover-card">
         <div class="discover-card-head">
           <RssIcon size={16} />
-          <h2 class="section-title">Subscribe by RSS or Atom URL</h2>
+          <h2 class="section-title">{t("discover.rssTitle")}</h2>
         </div>
         <form class="rss-form" onSubmit={(e) => void handleSubscribeRss(e)}>
           <input
             type="url"
             class="text-input"
             placeholder="https://example.com/podcast/feed.xml"
-            aria-label="Podcast RSS or Atom feed URL"
+            aria-label={t("discover.rssInputAria")}
             value={rssUrl()}
             onInput={(e) => setRssUrl(e.currentTarget.value)}
             required
@@ -131,7 +139,7 @@ export function DiscoverView(props: DiscoverViewProps) {
             <Show when={rssBusy()} fallback={<PlusIcon size={14} />}>
               <span class="btn-spinner" aria-hidden="true" />
             </Show>
-            <span>{rssBusy() ? "Subscribing…" : "Subscribe"}</span>
+            <span>{rssBusy() ? t("discover.subscribing") : t("discover.subscribe")}</span>
           </button>
         </form>
         <Show when={rssError()}>
@@ -142,8 +150,8 @@ export function DiscoverView(props: DiscoverViewProps) {
       {/* Search iTunes Directory */}
       <section class="pod-section">
         <div class="section-header">
-          <h2 class="section-title">Search Podcasts</h2>
-          <span class="section-meta">Powered by iTunes Directory</span>
+          <h2 class="section-title">{t("discover.searchTitle")}</h2>
+          <span class="section-meta">{t("discover.poweredBy")}</span>
         </div>
 
         <div class="discover-search-row">
@@ -153,24 +161,27 @@ export function DiscoverView(props: DiscoverViewProps) {
               ref={searchInputEl}
               type="text"
               class="search-input"
-              placeholder="Search shows, hosts, or topics…"
-              aria-label="Search podcasts"
+              placeholder={t("discover.searchPlaceholder")}
+              aria-label={t("discover.searchAria")}
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value)}
             />
           </div>
           <div class="topic-pills">
-            <For each={QUICK_TOPICS}>
-              {(topic) => (
-                <button
-                  type="button"
-                  class="topic-pill"
-                  classList={{ "is-active": query().toLowerCase() === topic.toLowerCase() }}
-                  onClick={() => setQuery(topic)}
-                >
-                  {topic}
-                </button>
-              )}
+            <For each={QUICK_TOPIC_KEYS}>
+              {(topicKey) => {
+                const label = () => t(topicKey);
+                return (
+                  <button
+                    type="button"
+                    class="topic-pill"
+                    classList={{ "is-active": query().toLowerCase() === label().toLowerCase() }}
+                    onClick={() => setQuery(label())}
+                  >
+                    {label()}
+                  </button>
+                );
+              }}
             </For>
           </div>
         </div>
@@ -194,8 +205,7 @@ export function DiscoverView(props: DiscoverViewProps) {
             fallback={
               <Show when={query().trim()}>
                 <div class="queue-empty-hint">
-                  No podcasts found for “{query().trim()}”. Try another search or paste an RSS URL
-                  above.
+                  {t("discover.noResults", { query: query().trim() })}
                 </div>
               </Show>
             }
@@ -221,12 +231,19 @@ export function DiscoverView(props: DiscoverViewProps) {
                           <span>{item.genre}</span>
                           <Show when={item.episodeCount > 0}>
                             <span class="meta-dot">·</span>
-                            <span>{item.episodeCount} episodes</span>
+                            <span>
+                              {t(
+                                item.episodeCount === 1
+                                  ? "discover.episodeCountOne"
+                                  : "discover.episodeCount",
+                                { count: item.episodeCount },
+                              )}
+                            </span>
                           </Show>
                         </div>
                         <Show when={isBusy()}>
                           <div class="discover-result-status" role="status">
-                            Downloading feed…
+                            {t("discover.downloadingFeed")}
                           </div>
                         </Show>
                         <Show when={!isBusy() && error()}>
@@ -244,7 +261,7 @@ export function DiscoverView(props: DiscoverViewProps) {
                             onClick={() => props.onOpenShow(item.feedUrl)}
                           >
                             <CheckIcon size={13} />
-                            <span>Open</span>
+                            <span>{t("discover.open")}</span>
                           </button>
                         }
                       >
@@ -258,7 +275,13 @@ export function DiscoverView(props: DiscoverViewProps) {
                           <Show when={isBusy()} fallback={<PlusIcon size={13} />}>
                             <span class="btn-spinner" aria-hidden="true" />
                           </Show>
-                          <span>{isBusy() ? "Adding…" : error() ? "Retry" : "Subscribe"}</span>
+                          <span>
+                            {isBusy()
+                              ? t("discover.adding")
+                              : error()
+                                ? t("discover.retry")
+                                : t("discover.subscribe")}
+                          </span>
                         </button>
                       </Show>
                     </div>

@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { decodeBlurHash, isValidBlurHash } from "./blurhash.ts";
-import { formatEpisodeCode, formatMediaBadges, formatRuntime, formatTimecode } from "./format.ts";
+import {
+  formatEpisodeCode,
+  formatMediaBadges,
+  formatRemaining,
+  formatRuntime,
+  formatTimecode,
+} from "./format.ts";
+import { currentLocale, detectLocale, type I18nKey, MESSAGES, setLocale, t } from "./i18n.ts";
 import { deriveThemeState } from "./theme.ts";
 
 describe("BlurHash decoder", () => {
@@ -55,5 +62,72 @@ describe("Host theme derivation", () => {
         "--zoet-text": "#f5f5f7",
       }),
     ).toEqual({ theme: "dark", glass: false });
+  });
+});
+
+describe("i18n", () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  afterEach(() => {
+    setLocale("en");
+    if (originalNavigator) {
+      Object.defineProperty(globalThis, "navigator", originalNavigator);
+    }
+  });
+
+  it("maintains 100% key and placeholder parity between en and zh", () => {
+    const enKeys = Object.keys(MESSAGES.en).sort();
+    const zhKeys = Object.keys(MESSAGES.zh).sort();
+    expect(zhKeys).toEqual(enKeys);
+
+    const extractPlaceholders = (s: string) =>
+      [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+    for (const key of enKeys as I18nKey[]) {
+      expect(MESSAGES.en[key].trim().length, `empty en value for ${key}`).toBeGreaterThan(0);
+      expect(MESSAGES.zh[key].trim().length, `empty zh value for ${key}`).toBeGreaterThan(0);
+      expect(extractPlaceholders(MESSAGES.zh[key]), `placeholder mismatch for ${key}`).toEqual(
+        extractPlaceholders(MESSAGES.en[key]),
+      );
+    }
+  });
+
+  it("detects zh locales from navigator.language and defaults to en", () => {
+    Object.defineProperty(globalThis, "navigator", {
+      value: { language: "zh-CN" },
+      configurable: true,
+    });
+    expect(detectLocale()).toBe("zh");
+
+    Object.defineProperty(globalThis, "navigator", {
+      value: { language: "zh-Hans-SG" },
+      configurable: true,
+    });
+    expect(detectLocale()).toBe("zh");
+
+    Object.defineProperty(globalThis, "navigator", {
+      value: { language: "en-US" },
+      configurable: true,
+    });
+    expect(detectLocale()).toBe("en");
+
+    Object.defineProperty(globalThis, "navigator", {
+      value: { language: "ja-JP" },
+      configurable: true,
+    });
+    expect(detectLocale()).toBe("en");
+  });
+
+  it("updates reactive locale and formats interpolated strings and durations", () => {
+    setLocale("en");
+    expect(currentLocale()).toBe("en");
+    expect(t("home.latestIn", { name: "Movies" })).toBe("Latest in Movies");
+    expect(formatRemaining(3600, 1800)).toBe("30m left");
+
+    setLocale("zh");
+    expect(currentLocale()).toBe("zh");
+    expect(t("home.latestIn", { name: "电影" })).toBe("最近添加 · 电影");
+    expect(formatRuntime(6840)).toBe("1 小时 54 分钟");
+    expect(formatRemaining(3600, 1800)).toBe("剩余 30 分钟");
   });
 });

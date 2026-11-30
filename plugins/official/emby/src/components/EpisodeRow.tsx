@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import type { MediaItem } from "../api/types.ts";
 import { formatEpisodeCode, formatRating, formatRuntime, formatTimecode } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 import { ArtworkImage } from "./ArtworkImage.tsx";
 import { CheckIcon, PlayIcon } from "./Icons.tsx";
@@ -35,7 +36,7 @@ export function EpisodeRow(props: EpisodeRowProps) {
         type="button"
         class="episode-thumb-btn"
         onClick={() => props.onPlay(props.episode, props.episode.resumeSeconds > 0)}
-        aria-label={`Play ${formatEpisodeCode(props.episode, true)}`}
+        aria-label={t("media.playAria", { title: formatEpisodeCode(props.episode, true) })}
       >
         <ArtworkImage
           image={props.episode.landscape ?? props.episode.poster}
@@ -68,7 +69,7 @@ export function EpisodeRow(props: EpisodeRowProps) {
               {(r) => <span class="meta-chip">★ {r()}</span>}
             </Show>
             <Show when={hasIntro()}>
-              <span class="meta-chip">Intro Skip</span>
+              <span class="meta-chip">{t("episode.introSkip")}</span>
             </Show>
           </div>
         </div>
@@ -83,8 +84,8 @@ export function EpisodeRow(props: EpisodeRowProps) {
           type="button"
           class="icon-btn"
           classList={{ "is-active": props.episode.played }}
-          title={props.episode.played ? "Mark Unplayed" : "Mark Played"}
-          aria-label={props.episode.played ? "Mark Unplayed" : "Mark Played"}
+          title={props.episode.played ? t("detail.markUnplayed") : t("detail.markPlayed")}
+          aria-label={props.episode.played ? t("detail.markUnplayed") : t("detail.markPlayed")}
           onClick={() => props.onTogglePlayed(props.episode)}
         >
           <CheckIcon size={15} />
@@ -97,7 +98,7 @@ export function EpisodeRow(props: EpisodeRowProps) {
             onClick={() => props.onPlay(props.episode, true)}
           >
             <PlayIcon size={12} />
-            <span>Resume {formatTimecode(props.episode.resumeSeconds)}</span>
+            <span>{t("detail.resumeAt", { time: formatTimecode(props.episode.resumeSeconds) })}</span>
           </button>
         </Show>
 
@@ -109,7 +110,7 @@ export function EpisodeRow(props: EpisodeRowProps) {
           <Show when={props.episode.resumeSeconds <= 0}>
             <PlayIcon size={12} />
           </Show>
-          <span>{props.episode.resumeSeconds > 0 ? "Start Over" : "Play"}</span>
+          <span>{props.episode.resumeSeconds > 0 ? t("episode.startOver") : t("detail.play")}</span>
         </button>
       </div>
     </div>

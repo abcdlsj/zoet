@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { Artwork } from "../components/Artwork.tsx";
 import { EpisodeItem } from "../components/EpisodeItem.tsx";
 import { CheckIcon, RefreshIcon, TrashIcon } from "../components/Icons.tsx";
+import { t } from "../lib/i18n.ts";
 import type { NowPlayingState } from "../state/playbackController.ts";
 import {
   makeEpisodeKey,
@@ -83,11 +84,11 @@ export function ShowView(props: ShowViewProps) {
               onClick={props.onRefresh}
             >
               <RefreshIcon size={13} class={props.refreshing ? "is-spinning" : ""} />
-              <span>{props.refreshing ? "Refreshing…" : "Refresh Feed"}</span>
+              <span>{props.refreshing ? t("show.refreshing") : t("show.refreshFeed")}</span>
             </button>
             <button type="button" class="btn btn-sm" onClick={props.onMarkAllPlayed}>
               <CheckIcon size={13} />
-              <span>Mark All Played</span>
+              <span>{t("show.markAllPlayed")}</span>
             </button>
             <button
               type="button"
@@ -103,7 +104,7 @@ export function ShowView(props: ShowViewProps) {
               }}
             >
               <TrashIcon size={13} />
-              <span>{confirmUnsub() ? "Confirm Unsubscribe" : "Unsubscribe"}</span>
+              <span>{confirmUnsub() ? t("show.confirmUnsubscribe") : t("show.unsubscribe")}</span>
             </button>
           </div>
         </div>
@@ -113,12 +114,12 @@ export function ShowView(props: ShowViewProps) {
       <section class="pod-section">
         <div class="section-header">
           <div class="section-title-group">
-            <h2 class="section-title">Episodes</h2>
+            <h2 class="section-title">{t("show.episodes")}</h2>
             <span class="count-pill tabular-nums">{filteredEpisodes().length}</span>
           </div>
 
           <div class="show-toolbar">
-            <div class="segmented" role="tablist" aria-label="Filter show episodes">
+            <div class="segmented" role="tablist" aria-label={t("show.filterAria")}>
               <button
                 type="button"
                 role="tab"
@@ -127,7 +128,7 @@ export function ShowView(props: ShowViewProps) {
                 classList={{ "is-active": filter() === "all" }}
                 onClick={() => setFilter("all")}
               >
-                All
+                {t("filter.all")}
               </button>
               <button
                 type="button"
@@ -137,7 +138,7 @@ export function ShowView(props: ShowViewProps) {
                 classList={{ "is-active": filter() === "unplayed" }}
                 onClick={() => setFilter("unplayed")}
               >
-                Unplayed
+                {t("filter.unplayed")}
               </button>
               <button
                 type="button"
@@ -147,7 +148,7 @@ export function ShowView(props: ShowViewProps) {
                 classList={{ "is-active": filter() === "inProgress" }}
                 onClick={() => setFilter("inProgress")}
               >
-                In Progress
+                {t("filter.inProgress")}
               </button>
             </div>
 
@@ -156,14 +157,14 @@ export function ShowView(props: ShowViewProps) {
               class="btn btn-sm"
               onClick={() => setOldestFirst((v) => !v)}
             >
-              {oldestFirst() ? "Oldest First" : "Newest First"}
+              {oldestFirst() ? t("show.oldestFirst") : t("show.newestFirst")}
             </button>
           </div>
         </div>
 
         <Show
           when={filteredEpisodes().length > 0}
-          fallback={<div class="queue-empty-hint">No matching episodes in this feed.</div>}
+          fallback={<div class="queue-empty-hint">{t("show.noMatchingEpisodes")}</div>}
         >
           <div class="episode-list">
             <For each={filteredEpisodes()}>

@@ -1,4 +1,5 @@
 import type { MediaItem, MediaSourceInfo } from "../api/types.ts";
+import { t } from "./i18n.ts";
 
 export function formatTimecode(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -16,15 +17,15 @@ export function formatRuntime(seconds: number): string {
   const totalMins = Math.max(1, Math.round(seconds / 60));
   const hrs = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
-  if (hrs === 0) return `${mins}m`;
-  if (mins === 0) return `${hrs}h`;
-  return `${hrs}h ${mins}m`;
+  if (hrs === 0) return t("media.runtimeMins", { mins });
+  if (mins === 0) return t("media.runtimeHours", { hours: hrs });
+  return t("media.runtimeHoursMins", { hours: hrs, mins });
 }
 
 export function formatRemaining(durationSeconds: number, resumeSeconds: number): string {
   const left = Math.max(0, durationSeconds - resumeSeconds);
   if (left <= 0) return "";
-  return `${formatRuntime(left)} left`;
+  return t("media.remaining", { time: formatRuntime(left) });
 }
 
 export function formatEpisodeCode(

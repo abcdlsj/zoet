@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { currentLocale } from "../lib/i18n";
 import { upscaleBadge } from "../lib/upscaleBadge";
 import type { UpscaleStatus } from "../lib/types";
 import { UpscaleIcon } from "./Icons";
@@ -11,7 +12,7 @@ interface UpscaleBadgeProps {
 /** Top-right HUD pill naming the active super-resolution preset and its pipeline state. */
 export function UpscaleBadge(props: UpscaleBadgeProps) {
   return (
-    <Show when={upscaleBadge(props.status)}>
+    <Show when={upscaleBadge(props.status, currentLocale())}>
       {(badge) => (
         <div
           class="upscale-badge glass-surface"

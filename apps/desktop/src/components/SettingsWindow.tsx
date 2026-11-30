@@ -26,7 +26,11 @@ import {
   type AppSettings,
   type HudAutoHideMs,
 } from "../lib/settingsStore";
-import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
+import {
+  applyThemePreference,
+  THEME_PREFERENCES,
+  type ThemePreference,
+} from "../lib/themePreference";
 import { INITIAL_UPDATE_STATUS, type UpdateStatus, type UpscalePreset } from "../lib/types";
 import { CheckIcon, CloseIcon } from "./Icons";
 
@@ -155,6 +159,7 @@ export function SettingsWindow() {
   }
 
   createEffect(() => {
+    applyThemePreference(settings().theme);
     applyWindowOpacity(settings().windowOpacity);
   });
 
@@ -324,6 +329,9 @@ export function SettingsWindow() {
         void ipc.closeWindow();
       }
     };
+    const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+    const onThemeMediaChange = () => applyThemePreference(settings().theme);
+    themeMedia.addEventListener("change", onThemeMediaChange);
     window.addEventListener("storage", onStorage);
     window.addEventListener("keydown", onKeyDown);
 
@@ -368,6 +376,7 @@ export function SettingsWindow() {
       unlisten?.();
       unlistenShown?.();
       unlistenUpdater?.();
+      themeMedia.removeEventListener("change", onThemeMediaChange);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
@@ -421,17 +430,19 @@ export function SettingsWindow() {
             {t("settings.tabShortcuts")}
           </button>
         </div>
-        <Show when={!isMac()}>
-          <button
-            type="button"
-            class="icon-btn browse-settings-btn win-ctrl-btn win-close-btn"
-            title={t("common.close")}
-            aria-label={t("common.close")}
-            onClick={() => void ipc.closeWindow()}
-          >
-            <CloseIcon size={14} />
-          </button>
-        </Show>
+        <div class="settings-window-trailing">
+          <Show when={!isMac()}>
+            <button
+              type="button"
+              class="icon-btn browse-settings-btn win-ctrl-btn win-close-btn"
+              title={t("common.close")}
+              aria-label={t("common.close")}
+              onClick={() => void ipc.closeWindow()}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </Show>
+        </div>
       </header>
 
       <main class="settings-window-body" classList={{ "is-entering": entering() }}>

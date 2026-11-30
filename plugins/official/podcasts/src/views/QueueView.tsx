@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { EpisodeItem } from "../components/EpisodeItem.tsx";
 import { PodcastIcon, TrashIcon } from "../components/Icons.tsx";
 import { formatDurationCompact } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { NowPlayingState } from "../state/playbackController.ts";
 import { makeEpisodeKey, type EpisodeProgress, type PodcastEpisode, type PodcastShow, type QueueEntry } from "../types.ts";
 
@@ -66,17 +67,14 @@ export function QueueView(props: QueueViewProps) {
             <div class="empty-icon">
               <PodcastIcon size={28} />
             </div>
-            <h2 class="empty-title">No podcast subscriptions yet</h2>
-            <p class="empty-copy">
-              Search the iTunes directory, paste any RSS or Atom feed URL, or import an OPML file
-              from your existing podcast app.
-            </p>
+            <h2 class="empty-title">{t("queue.noSubsTitle")}</h2>
+            <p class="empty-copy">{t("queue.noSubsCopy")}</p>
             <div class="empty-actions">
               <button type="button" class="btn btn-primary" onClick={props.onGoDiscover}>
-                Discover Podcasts
+                {t("common.discoverPodcasts")}
               </button>
               <button type="button" class="btn" onClick={props.onOpenOpml}>
-                Import OPML
+                {t("common.importOpml")}
               </button>
             </div>
           </div>
@@ -86,29 +84,25 @@ export function QueueView(props: QueueViewProps) {
         <section class="pod-section">
           <div class="section-header">
             <div class="section-title-group">
-              <h2 class="section-title">Up Next</h2>
+              <h2 class="section-title">{t("nav.upNext")}</h2>
               <span class="count-pill tabular-nums">{props.queueItems.length}</span>
               <Show when={totalQueueSeconds() > 0}>
                 <span class="section-meta tabular-nums">
-                  {formatDurationCompact(totalQueueSeconds())} remaining
+                  {t("queue.remaining", { duration: formatDurationCompact(totalQueueSeconds()) })}
                 </span>
               </Show>
             </div>
             <Show when={props.queueItems.length > 0}>
               <button type="button" class="btn btn-xs" onClick={props.onClearQueue}>
                 <TrashIcon size={12} />
-                <span>Clear Queue</span>
+                <span>{t("queue.clearQueue")}</span>
               </button>
             </Show>
           </div>
 
           <Show
             when={props.queueItems.length > 0}
-            fallback={
-              <div class="queue-empty-hint">
-                Your Up Next queue is empty. Click the queue icon on any episode below to line it up.
-              </div>
-            }
+            fallback={<div class="queue-empty-hint">{t("queue.emptyHint")}</div>}
           >
             <div class="episode-list">
               <For each={props.queueItems}>
@@ -151,11 +145,11 @@ export function QueueView(props: QueueViewProps) {
         <section class="pod-section">
           <div class="section-header">
             <div class="section-title-group">
-              <h2 class="section-title">New Episodes</h2>
+              <h2 class="section-title">{t("queue.newEpisodes")}</h2>
               <span class="count-pill tabular-nums">{filteredLatest().length}</span>
             </div>
 
-            <div class="segmented" role="tablist" aria-label="Filter episodes">
+            <div class="segmented" role="tablist" aria-label={t("queue.filterAria")}>
               <button
                 type="button"
                 role="tab"
@@ -164,7 +158,7 @@ export function QueueView(props: QueueViewProps) {
                 classList={{ "is-active": filter() === "unplayed" }}
                 onClick={() => setFilter("unplayed")}
               >
-                Unplayed
+                {t("filter.unplayed")}
               </button>
               <button
                 type="button"
@@ -174,7 +168,7 @@ export function QueueView(props: QueueViewProps) {
                 classList={{ "is-active": filter() === "inProgress" }}
                 onClick={() => setFilter("inProgress")}
               >
-                In Progress
+                {t("filter.inProgress")}
               </button>
               <button
                 type="button"
@@ -184,7 +178,7 @@ export function QueueView(props: QueueViewProps) {
                 classList={{ "is-active": filter() === "all" }}
                 onClick={() => setFilter("all")}
               >
-                All
+                {t("filter.all")}
               </button>
             </div>
           </div>
@@ -193,9 +187,7 @@ export function QueueView(props: QueueViewProps) {
             when={filteredLatest().length > 0}
             fallback={
               <div class="queue-empty-hint">
-                {filter() === "inProgress"
-                  ? "No episodes currently in progress."
-                  : "You're all caught up!"}
+                {filter() === "inProgress" ? t("queue.noInProgress") : t("queue.allCaughtUp")}
               </div>
             }
           >

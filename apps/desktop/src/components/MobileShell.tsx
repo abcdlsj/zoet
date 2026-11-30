@@ -2,6 +2,12 @@ import type { HubPreviewItem, PluginHubSummary } from "@zoet/plugin-sdk";
 import { createSignal, For, Show } from "solid-js";
 import { formatTimecode } from "../lib/format";
 import {
+  LANGUAGE_PREFERENCES,
+  LOCALE_NATIVE_LABELS,
+  t,
+  type LanguagePreference,
+} from "../lib/i18n";
+import {
   DEFAULT_SPEED_OPTIONS,
   DEFAULT_UPSCALE_OPTIONS,
   MOBILE_SEEK_STEP_OPTIONS,
@@ -9,8 +15,7 @@ import {
   type DefaultSpeedOption,
   type MobileSeekStepSeconds,
 } from "../lib/settingsStore";
-import { t } from "../lib/i18n";
-import type { ThemePreference } from "../lib/themePreference";
+import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
 import type { PluginDescriptor, RecentMediaItem, UpscalePreset } from "../lib/types";
 import {
   ChevronRightIcon,
@@ -59,11 +64,34 @@ interface MobileShellProps {
   onStopBackgroundAudio: () => void;
 }
 
-const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
-  { value: "system", label: "System" },
-  { value: "dark", label: "Dark" },
-  { value: "light", label: "Light" },
-];
+function mobileThemeLabel(pref: ThemePreference): string {
+  switch (pref) {
+    case "system":
+      return t("settings.themeSystem");
+    case "light":
+      return t("settings.themeLight");
+    case "dark":
+      return t("settings.themeDark");
+  }
+}
+
+function mobileLanguageLabel(pref: LanguagePreference): string {
+  if (pref === "system") return t("settings.languageSystem");
+  return LOCALE_NATIVE_LABELS[pref];
+}
+
+function mobileUpscaleShortLabel(preset: UpscalePreset): string {
+  switch (preset) {
+    case "off":
+      return t("common.off");
+    case "animeClean":
+      return t("settings.upscaleCleanShort");
+    case "animeDenoise":
+      return t("settings.upscaleDenoiseShort");
+    case "cinemaSharp":
+      return t("settings.upscaleCinemaShort");
+  }
+}
 
 export function MobileShell(props: MobileShellProps) {
   const [armedClearRecent, setArmedClearRecent] = createSignal(false);
@@ -108,11 +136,11 @@ export function MobileShell(props: MobileShellProps) {
               <button
                 type="button"
                 class="mobile-header-icon-btn"
-                aria-label="Open local video file"
-                title="Open local video"
+                aria-label={t("mobile.openLocalVideoTip")}
+                title={t("mobile.openLocalVideo")}
                 onClick={props.onOpenDialog}
               >
-                <FolderOpenIcon size={19} />
+                <FolderOpenIcon size={18} />
               </button>
             </header>
 
@@ -120,23 +148,25 @@ export function MobileShell(props: MobileShellProps) {
               when={enabledPlugins().length > 0}
               fallback={
                 <section class="mobile-hub-empty">
-                  <PluginsIcon size={28} />
-                  <h2>No active plugins</h2>
-                  <p>Enable Emby or Podcasts in Settings to bring your media sources here.</p>
+                  <div class="mobile-hub-empty-icon" aria-hidden="true">
+                    <PluginsIcon size={24} />
+                  </div>
+                  <h2>{t("mobile.noActivePlugins")}</h2>
+                  <p>{t("mobile.noActivePluginsDesc")}</p>
                   <div class="mobile-hub-empty-actions">
                     <button
                       type="button"
                       class="mobile-cta-btn"
                       onClick={() => props.onSelectTab(MOBILE_SETTINGS_TAB)}
                     >
-                      Manage Plugins
+                      {t("mobile.managePlugins")}
                     </button>
                     <button
                       type="button"
                       class="mobile-secondary-btn"
                       onClick={props.onOpenDialog}
                     >
-                      Open Local Video
+                      {t("mobile.openLocalVideo")}
                     </button>
                   </div>
                 </section>
@@ -149,6 +179,14 @@ export function MobileShell(props: MobileShellProps) {
                     const items = () => summary()?.items ?? [];
                     const isSquareList = () =>
                       items().length > 0 && items().every((item) => item.aspect === "square");
+                    const sectionSubtitle = () => {
+                      const s = summary();
+                      if (s?.sectionTitle && items().length > 0) {
+                        return s.statusText ? `${s.sectionTitle} · ${s.statusText}` : s.sectionTitle;
+                      }
+                      if (s?.statusText) return s.statusText;
+                      return t("mobile.openPlugin");
+                    };
 
                     return (
                       <section class="mobile-hub-section">
@@ -162,17 +200,11 @@ export function MobileShell(props: MobileShellProps) {
                           </span>
                           <span class="mobile-hub-section-copy">
                             <span class="mobile-hub-section-name">{plugin.name}</span>
-                            <span class="mobile-hub-section-sub">
-                              {summary()?.sectionTitle && items().length > 0
-                                ? summary()?.statusText
-                                  ? `${summary()!.sectionTitle} · ${summary()!.statusText}`
-                                  : summary()!.sectionTitle
-                                : summary()?.statusText || plugin.description || "Open plugin"}
-                            </span>
+                            <span class="mobile-hub-section-sub">{sectionSubtitle()}</span>
                           </span>
                           <span class="mobile-hub-section-open">
-                            <span>Open</span>
-                            <ChevronRightIcon size={15} />
+                            <span>{t("mobile.open")}</span>
+                            <ChevronRightIcon size={14} />
                           </span>
                         </button>
 
@@ -185,10 +217,11 @@ export function MobileShell(props: MobileShellProps) {
                               onClick={() => props.onSelectTab(plugin.id)}
                             >
                               <span class="mobile-hub-entry-desc">
-                                {plugin.description || `Open ${plugin.name} to browse media.`}
+                                {plugin.description ||
+                                  t("mobile.browsePluginDesc", { name: plugin.name })}
                               </span>
                               <span class="mobile-hub-entry-pill">
-                                Launch {plugin.name}
+                                <span>{t("mobile.launchPlugin", { name: plugin.name })}</span>
                                 <ChevronRightIcon size={14} />
                               </span>
                             </button>
@@ -213,7 +246,13 @@ export function MobileShell(props: MobileShellProps) {
                                         classList={{ "is-poster": isPoster }}
                                         onClick={() => props.onOpenHubItem(plugin.id, item)}
                                       >
-                                        <div class="mobile-hub-card-art">
+                                        <div
+                                          class="mobile-hub-card-art"
+                                          classList={{
+                                            "has-progress": pct > 0,
+                                            "has-scrim": pct > 0 || item.actionKind === "play",
+                                          }}
+                                        >
                                           <Show
                                             when={item.artworkUrl}
                                             fallback={
@@ -233,7 +272,7 @@ export function MobileShell(props: MobileShellProps) {
                                           </Show>
                                           <Show when={item.actionKind === "play"}>
                                             <span class="mobile-hub-card-play" aria-hidden="true">
-                                              <PlayIcon size={15} />
+                                              <PlayIcon size={14} />
                                             </span>
                                           </Show>
                                           <Show when={pct > 0}>
@@ -304,10 +343,10 @@ export function MobileShell(props: MobileShellProps) {
                                       <button
                                         type="button"
                                         class="mobile-hub-row-play"
-                                        aria-label={`Play ${item.title}`}
+                                        aria-label={t("mobile.playItem", { title: item.title })}
                                         onClick={() => props.onOpenHubItem(plugin.id, item, "play")}
                                       >
-                                        <PlayIcon size={15} />
+                                        <PlayIcon size={14} />
                                       </button>
                                     </div>
                                   );
@@ -328,11 +367,12 @@ export function MobileShell(props: MobileShellProps) {
               <section class="mobile-hub-section mobile-hub-recent">
                 <div class="mobile-hub-section-head is-static">
                   <span class="mobile-hub-section-copy">
-                    <span class="mobile-hub-section-name">Local Videos</span>
+                    <span class="mobile-hub-section-name">{t("mobile.localVideos")}</span>
                   </span>
                   <button
                     type="button"
                     class="mobile-text-btn"
+                    classList={{ "is-danger": armedClearRecent() }}
                     onClick={() => {
                       if (armedClearRecent()) {
                         setArmedClearRecent(false);
@@ -343,7 +383,7 @@ export function MobileShell(props: MobileShellProps) {
                       }
                     }}
                   >
-                    {armedClearRecent() ? "Tap to clear" : "Clear"}
+                    {armedClearRecent() ? t("mobile.tapToClear") : t("mobile.clear")}
                   </button>
                 </div>
                 <div class="mobile-hub-rail">
@@ -359,7 +399,10 @@ export function MobileShell(props: MobileShellProps) {
                           class="mobile-hub-card"
                           onClick={() => props.onOpenRecent(item)}
                         >
-                          <div class="mobile-hub-card-art">
+                          <div
+                            class="mobile-hub-card-art"
+                            classList={{ "has-progress": pct > 0, "has-scrim": pct > 0 }}
+                          >
                             <div class="mobile-hub-art-fallback">
                               <PlayIcon size={20} />
                             </div>
@@ -376,7 +419,7 @@ export function MobileShell(props: MobileShellProps) {
                           <span class="mobile-hub-card-sub tabular-nums">
                             {item.duration > 0
                               ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                              : "Local file"}
+                              : t("browse.localFile")}
                           </span>
                         </button>
                       );
@@ -392,41 +435,104 @@ export function MobileShell(props: MobileShellProps) {
         <Show when={props.activeTab === MOBILE_SETTINGS_TAB}>
           <main class="mobile-settings">
             <header class="mobile-hub-header">
-              <h1 class="mobile-hub-title">Settings</h1>
+              <h1 class="mobile-hub-title">{t("settings.title")}</h1>
             </header>
 
             <section class="mobile-settings-group">
-              <h2 class="mobile-settings-label">Startup</h2>
+              <h2 class="mobile-settings-label">{t("mobile.groupAppearance")}</h2>
               <div class="mobile-settings-card">
-                <div class="mobile-setting-row">
-                  <span>Open on Launch</span>
-                  <select
-                    class="mobile-select"
-                    value={props.settings.mobileLaunchTarget}
-                    onChange={(e) =>
-                      props.onUpdateSettings({ mobileLaunchTarget: e.currentTarget.value })
-                    }
+                <div class="mobile-setting-row is-stacked">
+                  <span class="mobile-setting-title">{t("settings.theme")}</span>
+                  <div
+                    class="mobile-seg is-full"
+                    role="radiogroup"
+                    aria-label={t("settings.theme")}
                   >
-                    <option value="hub">Plugin Hub</option>
-                    <option value="last">Last Visited</option>
-                    <For each={enabledPlugins()}>
-                      {(p) => <option value={p.id}>{p.name}</option>}
+                    <For each={THEME_PREFERENCES}>
+                      {(pref) => (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={props.settings.theme === pref}
+                          class="mobile-seg-btn"
+                          classList={{ "is-selected": props.settings.theme === pref }}
+                          onClick={() => props.onUpdateSettings({ theme: pref })}
+                        >
+                          {mobileThemeLabel(pref)}
+                        </button>
+                      )}
                     </For>
-                  </select>
+                  </div>
+                </div>
+
+                <div class="mobile-setting-row is-stacked">
+                  <span class="mobile-setting-title">{t("settings.language")}</span>
+                  <div
+                    class="mobile-seg is-full"
+                    role="radiogroup"
+                    aria-label={t("settings.language")}
+                  >
+                    <For each={LANGUAGE_PREFERENCES}>
+                      {(pref) => (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={props.settings.language === pref}
+                          class="mobile-seg-btn"
+                          classList={{ "is-selected": props.settings.language === pref }}
+                          onClick={() => props.onUpdateSettings({ language: pref })}
+                        >
+                          {mobileLanguageLabel(pref)}
+                        </button>
+                      )}
+                    </For>
+                  </div>
                 </div>
               </div>
             </section>
 
             <section class="mobile-settings-group">
-              <h2 class="mobile-settings-label">Playback & Gestures</h2>
+              <h2 class="mobile-settings-label">{t("mobile.groupStartup")}</h2>
               <div class="mobile-settings-card">
                 <div class="mobile-setting-row">
-                  <span>Double-Tap Seek</span>
-                  <div class="mobile-seg">
+                  <span class="mobile-setting-title">{t("mobile.openOnLaunch")}</span>
+                  <div class="mobile-select-wrap">
+                    <select
+                      class="mobile-select"
+                      aria-label={t("mobile.openOnLaunch")}
+                      value={props.settings.mobileLaunchTarget}
+                      onChange={(e) =>
+                        props.onUpdateSettings({ mobileLaunchTarget: e.currentTarget.value })
+                      }
+                    >
+                      <option value="hub">{t("mobile.launchHub")}</option>
+                      <option value="last">{t("mobile.launchLast")}</option>
+                      <For each={enabledPlugins()}>
+                        {(p) => <option value={p.id}>{p.name}</option>}
+                      </For>
+                    </select>
+                    <ChevronRightIcon size={14} class="mobile-select-chevron" />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="mobile-settings-group">
+              <h2 class="mobile-settings-label">{t("mobile.groupPlayback")}</h2>
+              <div class="mobile-settings-card">
+                <div class="mobile-setting-row">
+                  <span class="mobile-setting-title">{t("mobile.doubleTapSeek")}</span>
+                  <div
+                    class="mobile-seg"
+                    role="radiogroup"
+                    aria-label={t("mobile.doubleTapSeek")}
+                  >
                     <For each={MOBILE_SEEK_STEP_OPTIONS}>
                       {(sec: MobileSeekStepSeconds) => (
                         <button
                           type="button"
+                          role="radio"
+                          aria-checked={props.settings.mobileSeekStepSeconds === sec}
                           class="mobile-seg-btn tabular-nums"
                           classList={{ "is-selected": props.settings.mobileSeekStepSeconds === sec }}
                           onClick={() => props.onUpdateSettings({ mobileSeekStepSeconds: sec })}
@@ -438,18 +544,48 @@ export function MobileShell(props: MobileShellProps) {
                   </div>
                 </div>
 
-                <div class="mobile-setting-row">
-                  <span>Default Speed</span>
-                  <div class="mobile-seg">
+                <div class="mobile-setting-row is-stacked">
+                  <span class="mobile-setting-title">{t("settings.defaultSpeed")}</span>
+                  <div
+                    class="mobile-seg is-full"
+                    role="radiogroup"
+                    aria-label={t("settings.defaultSpeed")}
+                  >
                     <For each={DEFAULT_SPEED_OPTIONS}>
                       {(spd: DefaultSpeedOption) => (
                         <button
                           type="button"
+                          role="radio"
+                          aria-checked={props.settings.defaultSpeed === spd}
                           class="mobile-seg-btn tabular-nums"
                           classList={{ "is-selected": props.settings.defaultSpeed === spd }}
                           onClick={() => props.onUpdateSettings({ defaultSpeed: spd })}
                         >
-                          {spd}x
+                          {Number.isInteger(spd) ? `${spd}.0x` : `${spd}x`}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </div>
+
+                <div class="mobile-setting-row is-stacked">
+                  <span class="mobile-setting-title">{t("settings.defaultUpscale")}</span>
+                  <div
+                    class="mobile-seg is-full"
+                    role="radiogroup"
+                    aria-label={t("settings.defaultUpscale")}
+                  >
+                    <For each={DEFAULT_UPSCALE_OPTIONS}>
+                      {(preset: UpscalePreset) => (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={props.settings.defaultUpscale === preset}
+                          class="mobile-seg-btn"
+                          classList={{ "is-selected": props.settings.defaultUpscale === preset }}
+                          onClick={() => props.onUpdateSettings({ defaultUpscale: preset })}
+                        >
+                          {mobileUpscaleShortLabel(preset)}
                         </button>
                       )}
                     </For>
@@ -457,43 +593,12 @@ export function MobileShell(props: MobileShellProps) {
                 </div>
 
                 <div class="mobile-setting-row">
-                  <span>{t("settings.defaultUpscale")}</span>
-                  <div class="mobile-seg">
-                    <For each={DEFAULT_UPSCALE_OPTIONS}>
-                      {(preset: UpscalePreset) => {
-                        const label = () => {
-                          switch (preset) {
-                            case "off":
-                              return t("common.off");
-                            case "animeClean":
-                              return t("settings.upscaleCleanShort");
-                            case "animeDenoise":
-                              return t("settings.upscaleDenoiseShort");
-                            case "cinemaSharp":
-                              return t("settings.upscaleCinemaShort");
-                          }
-                        };
-                        return (
-                          <button
-                            type="button"
-                            class="mobile-seg-btn"
-                            classList={{ "is-selected": props.settings.defaultUpscale === preset }}
-                            onClick={() => props.onUpdateSettings({ defaultUpscale: preset })}
-                          >
-                            {label()}
-                          </button>
-                        );
-                      }}
-                    </For>
-                  </div>
-                </div>
-
-                <div class="mobile-setting-row">
-                  <span>Auto-Landscape for Video</span>
+                  <span class="mobile-setting-title">{t("mobile.autoLandscape")}</span>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={props.settings.mobileAutoLandscape}
+                    aria-label={t("mobile.autoLandscape")}
                     class="switch"
                     classList={{ "is-on": props.settings.mobileAutoLandscape }}
                     onClick={() =>
@@ -505,44 +610,28 @@ export function MobileShell(props: MobileShellProps) {
                     <span class="switch-thumb" />
                   </button>
                 </div>
-
-                <div class="mobile-setting-row">
-                  <span>Appearance</span>
-                  <div class="mobile-seg">
-                    <For each={THEME_OPTIONS}>
-                      {(opt) => (
-                        <button
-                          type="button"
-                          class="mobile-seg-btn"
-                          classList={{ "is-selected": props.settings.theme === opt.value }}
-                          onClick={() => props.onUpdateSettings({ theme: opt.value })}
-                        >
-                          {opt.label}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </div>
               </div>
             </section>
 
             <section class="mobile-settings-group">
-              <h2 class="mobile-settings-label">Local Media</h2>
+              <h2 class="mobile-settings-label">{t("mobile.groupLocalMedia")}</h2>
               <div class="mobile-settings-card">
                 <button
                   type="button"
                   class="mobile-setting-action"
                   onClick={props.onOpenDialog}
                 >
-                  <FolderOpenIcon size={17} />
-                  <span>Open Video from Files…</span>
-                  <ChevronRightIcon size={15} />
+                  <span class="mobile-setting-action-icon" aria-hidden="true">
+                    <FolderOpenIcon size={17} />
+                  </span>
+                  <span class="mobile-setting-action-label">{t("mobile.openFromFiles")}</span>
+                  <ChevronRightIcon size={15} class="mobile-setting-action-chevron" />
                 </button>
               </div>
             </section>
 
             <section class="mobile-settings-group">
-              <h2 class="mobile-settings-label">Plugins</h2>
+              <h2 class="mobile-settings-label">{t("common.plugins")}</h2>
               <div class="mobile-plugins-embed">
                 <PluginsView
                   plugins={props.plugins}
@@ -600,25 +689,25 @@ export function MobileShell(props: MobileShellProps) {
             <button
               type="button"
               class="mobile-bg-audio-btn"
-              aria-label={bg().paused ? "Play" : "Pause"}
+              aria-label={bg().paused ? t("common.play") : t("common.pause")}
               onClick={props.onToggleBackgroundPause}
             >
-              {bg().paused ? <PlayIcon size={17} /> : <PauseIcon size={17} />}
+              {bg().paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
             </button>
             <button
               type="button"
               class="mobile-bg-audio-btn"
-              aria-label="Stop audio"
+              aria-label={t("mobile.stopAudio")}
               onClick={props.onStopBackgroundAudio}
             >
-              <CloseIcon size={16} />
+              <CloseIcon size={15} />
             </button>
           </div>
         )}
       </Show>
 
       {/* Floating Bottom Tab Bar (Plugin-First Navigation) */}
-      <nav class="mobile-tab-bar-wrap" aria-label="Primary navigation">
+      <nav class="mobile-tab-bar-wrap" aria-label={t("mobile.primaryNav")}>
         <div class="mobile-tab-bar">
           <button
             type="button"
@@ -627,7 +716,7 @@ export function MobileShell(props: MobileShellProps) {
             onClick={() => props.onSelectTab(MOBILE_HUB_TAB)}
           >
             <HomeIcon size={20} />
-            <span>Hub</span>
+            <span class="mobile-tab-label">{t("mobile.tabHub")}</span>
           </button>
 
           <For each={pinnedTabPlugins()}>
@@ -641,7 +730,7 @@ export function MobileShell(props: MobileShellProps) {
                 <span class="mobile-tab-plugin-icon" aria-hidden="true">
                   {renderPluginGlyph(plugin)}
                 </span>
-                <span>{plugin.sidebarLabel || plugin.name}</span>
+                <span class="mobile-tab-label">{plugin.sidebarLabel || plugin.name}</span>
               </button>
             )}
           </For>
@@ -653,7 +742,7 @@ export function MobileShell(props: MobileShellProps) {
             onClick={() => props.onSelectTab(MOBILE_SETTINGS_TAB)}
           >
             <SettingsIcon size={20} />
-            <span>Settings</span>
+            <span class="mobile-tab-label">{t("mobile.tabSettings")}</span>
           </button>
         </div>
       </nav>

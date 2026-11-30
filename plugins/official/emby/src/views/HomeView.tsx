@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import type { MediaItem, MediaLibrary } from "../api/types.ts";
+import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 import { RefreshIcon } from "../components/Icons.tsx";
 import { MediaRow } from "../components/MediaRow.tsx";
@@ -47,18 +48,20 @@ export function HomeView(props: HomeViewProps) {
       <Show when={props.error}>
         <div class="inline-error-bar" classList={{ "is-offline": props.offline }}>
           <div class="inline-error-copy">
-            <strong>{props.offline ? "Server unreachable" : "Couldn't load library"}</strong>
+            <strong>
+              {props.offline ? t("home.serverUnreachable") : t("home.loadFailed")}
+            </strong>
             <span>{props.error}</span>
           </div>
           <div class="inline-error-actions">
             <Show when={props.offline}>
               <button type="button" class="btn btn-sm" onClick={props.onSwitchServerAction}>
-                Switch Server
+                {t("home.switchServer")}
               </button>
             </Show>
             <button type="button" class="btn btn-sm" onClick={props.onRefresh}>
               <RefreshIcon size={13} />
-              <span>Retry</span>
+              <span>{t("common.retry")}</span>
             </button>
           </div>
         </div>
@@ -87,20 +90,18 @@ export function HomeView(props: HomeViewProps) {
           when={hasAnyContent()}
           fallback={
             <div class="empty-state">
-              <h2 class="empty-title">Your library is empty</h2>
-              <p class="empty-copy">
-                No playable movies, shows, or recent items were returned by this server.
-              </p>
+              <h2 class="empty-title">{t("home.emptyTitle")}</h2>
+              <p class="empty-copy">{t("home.emptyCopy")}</p>
               <button type="button" class="btn" onClick={props.onRefresh}>
                 <RefreshIcon size={14} />
-                <span>Refresh</span>
+                <span>{t("common.refresh")}</span>
               </button>
             </div>
           }
         >
           <Show when={(props.data?.resume.length ?? 0) > 0}>
             <MediaRow
-              title="Continue Watching"
+              title={t("home.continueWatching")}
               items={props.data!.resume}
               variant="landscape"
               onOpenItem={props.onOpenItem}
@@ -114,7 +115,7 @@ export function HomeView(props: HomeViewProps) {
 
           <Show when={(props.data?.nextUp.length ?? 0) > 0}>
             <MediaRow
-              title="Next Up"
+              title={t("home.nextUp")}
               items={props.data!.nextUp}
               variant="landscape"
               onOpenItem={props.onOpenItem}
@@ -130,7 +131,7 @@ export function HomeView(props: HomeViewProps) {
             {(row) => (
               <Show when={row.items.length > 0}>
                 <MediaRow
-                  title={`Latest in ${row.library.name}`}
+                  title={t("home.latestIn", { name: row.library.name })}
                   items={row.items}
                   variant="poster"
                   onOpenItem={props.onOpenItem}

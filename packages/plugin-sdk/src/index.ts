@@ -165,10 +165,16 @@ export interface HostRpcResponseMessage {
   error?: string;
 }
 
+export type PluginLocale = "en" | "zh";
+
+export interface LocaleUpdatePayload {
+  locale: PluginLocale;
+}
+
 export interface HostRpcEventMessage {
   ns: typeof ZOET_RPC_NAMESPACE;
   kind: "event";
-  event: keyof PlaybackEventMap | "theme:update" | "hub:open";
+  event: keyof PlaybackEventMap | "theme:update" | "hub:open" | "locale:update";
   payload: unknown;
 }
 
@@ -213,6 +219,7 @@ export interface HostBridge {
     onOpen(handler: (event: HubOpenEvent) => void): () => void;
   };
   onThemeChange(handler: (vars: Record<string, string>) => void): () => void;
+  onLocaleChange(handler: (locale: PluginLocale) => void): () => void;
   dispose(): void;
 }
 
@@ -333,6 +340,20 @@ export function createZoetHost(options?: {
       if (msg.event === "theme:update" && msg.payload && typeof msg.payload === "object") {
         applyHostThemeVars(msg.payload as Record<string, string>);
       }
+      if (msg.event === "locale:update" && msg.payload && typeof msg.payload === "object") {
+        const raw = (msg.payload as Partial<LocaleUpdatePayload>).locale;
+        const normalized: PluginLocale = raw === "zh" ? "zh" : "en";
+        if (typeof document !== "undefined") {
+          document.documentElement.lang = normalized === "zh" ? "zh-CN" : "en";
+        }
+        const handlers = listeners.get("locale:update");
+        if (handlers) {
+          for (const fn of handlers) {
+            fn(normalized);
+          }
+        }
+        return;
+      }
       const handlers = listeners.get(msg.event);
       if (handlers) {
         for (const fn of handlers) {
@@ -425,6 +446,8 @@ export function createZoetHost(options?: {
     },
     onThemeChange: (handler) =>
       subscribe("theme:update", handler as (payload: unknown) => void),
+    onLocaleChange: (handler) =>
+      subscribe("locale:update", handler as (payload: unknown) => void),
     dispose: () => {
       selfWin?.removeEventListener("message", handleMessage);
       for (const [, entry] of pending) {

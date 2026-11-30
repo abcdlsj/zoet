@@ -71,6 +71,7 @@ function createMockHost(fetchHandler: (req: HostHttpRequest) => Promise<HostHttp
       onOpen: () => () => {},
     },
     onThemeChange: () => () => {},
+    onLocaleChange: () => () => {},
     dispose: () => {},
   };
 

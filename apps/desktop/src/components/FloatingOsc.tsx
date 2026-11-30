@@ -6,7 +6,7 @@ import {
   formatSpeed,
   formatTimecode,
 } from "../lib/format";
-import { t, type MessageKey } from "../lib/i18n";
+import { currentLocale, t, type MessageKey } from "../lib/i18n";
 import { upscaleBadge } from "../lib/upscaleBadge";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "../lib/types";
 import {
@@ -263,7 +263,7 @@ export function FloatingOsc(props: FloatingOscProps) {
   };
 
   const upscaleTooltip = () => {
-    const badge = upscaleBadge(props.upscaleStatus);
+    const badge = upscaleBadge(props.upscaleStatus, currentLocale());
     return badge ? t("osc.upscaleTipActive", { badge: badge.text }) : t("osc.upscaleTipOff");
   };
 

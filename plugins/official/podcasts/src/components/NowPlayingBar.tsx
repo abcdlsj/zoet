@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { formatSpeed, formatTimecode } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { NowPlayingState } from "../state/playbackController.ts";
 import { Artwork } from "./Artwork.tsx";
 import {
@@ -14,16 +15,22 @@ import {
 } from "./Icons.tsx";
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
-const SLEEP_PRESETS: Array<{ label: string; value: "off" | "endOfEpisode" | number }> = [
-  { label: "Off", value: "off" },
-  { label: "5 min", value: 5 },
-  { label: "10 min", value: 10 },
-  { label: "15 min", value: 15 },
-  { label: "30 min", value: 30 },
-  { label: "45 min", value: 45 },
-  { label: "60 min", value: 60 },
-  { label: "End of Episode", value: "endOfEpisode" },
+const SLEEP_PRESET_VALUES: Array<"off" | "endOfEpisode" | number> = [
+  "off",
+  5,
+  10,
+  15,
+  30,
+  45,
+  60,
+  "endOfEpisode",
 ];
+
+function sleepPresetLabel(value: "off" | "endOfEpisode" | number): string {
+  if (value === "off") return t("player.sleepOff");
+  if (value === "endOfEpisode") return t("player.sleepEndOfEpisode");
+  return t("player.sleepMinutesOption", { minutes: value });
+}
 
 type BarPopover = "none" | "speed" | "sleep" | "chapters";
 
@@ -79,10 +86,10 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
   const sleepLabel = createMemo(() => {
     const timer = props.state.sleepTimer;
     if (timer.kind === "off") return "";
-    if (timer.kind === "endOfEpisode") return "End";
+    if (timer.kind === "endOfEpisode") return t("player.sleepEndShort");
     const remainingSec = Math.max(0, Math.ceil((timer.endsAt - nowTick()) / 1000));
     const mins = Math.ceil(remainingSec / 60);
-    return `${mins}m`;
+    return t("time.minutesShort", { minutes: mins });
   });
 
   const ratioFromEl = (el: HTMLDivElement | undefined, clientX: number) => {
@@ -166,7 +173,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               props.onOpenShow(props.state.show.feedUrl);
             }
           }}
-          title={`Open ${props.state.show.title}`}
+          title={t("player.openShowTitle", { title: props.state.show.title })}
         >
           <div class="np-art">
             <Artwork
@@ -199,8 +206,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           <button
             type="button"
             class="icon-btn np-skip-btn tabular-nums"
-            title={`Skip Back ${props.skipBackSeconds}s`}
-            aria-label={`Skip back ${props.skipBackSeconds} seconds`}
+            title={t("player.skipBackTitle", { seconds: props.skipBackSeconds })}
+            aria-label={t("player.skipBackAria", { seconds: props.skipBackSeconds })}
             onClick={props.onSkipBack}
           >
             <SkipBackIcon size={16} />
@@ -210,8 +217,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           <button
             type="button"
             class="np-play-btn"
-            title={props.state.paused ? "Play" : "Pause"}
-            aria-label={props.state.paused ? "Play" : "Pause"}
+            title={props.state.paused ? t("episode.play") : t("player.pause")}
+            aria-label={props.state.paused ? t("episode.play") : t("player.pause")}
             onClick={props.onTogglePause}
           >
             {props.state.paused ? <PlayIcon size={17} /> : <PauseIcon size={17} />}
@@ -220,8 +227,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           <button
             type="button"
             class="icon-btn np-skip-btn tabular-nums"
-            title={`Skip Forward ${props.skipForwardSeconds}s`}
-            aria-label={`Skip forward ${props.skipForwardSeconds} seconds`}
+            title={t("player.skipForwardTitle", { seconds: props.skipForwardSeconds })}
+            aria-label={t("player.skipForwardAria", { seconds: props.skipForwardSeconds })}
             onClick={props.onSkipForward}
           >
             <SkipForwardIcon size={16} />
@@ -232,8 +239,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
             <button
               type="button"
               class="icon-btn"
-              title="Play Next in Queue"
-              aria-label="Play next in queue"
+              title={t("player.playNextInQueue")}
+              aria-label={t("player.playNextInQueue")}
               onClick={props.onPlayNext}
             >
               <NextTrackIcon size={15} />
@@ -255,15 +262,15 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 type="button"
                 class="icon-btn"
                 classList={{ "is-active": popover() === "chapters" }}
-                title="Chapters"
-                aria-label="Chapters"
+                title={t("episode.chapters")}
+                aria-label={t("episode.chapters")}
                 onClick={() => togglePopover("chapters")}
               >
                 <ChaptersIcon size={15} />
               </button>
               <Show when={popover() === "chapters"}>
                 <div class="np-popover np-popover-chapters" role="menu">
-                  <div class="popover-section-label">Chapters</div>
+                  <div class="popover-section-label">{t("episode.chapters")}</div>
                   <div class="chapter-popover-list">
                     <For each={props.state.chapters}>
                       {(ch) => (
@@ -298,14 +305,15 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               classList={{
                 "is-active": Math.abs(props.state.speed - 1.0) > 0.01 || popover() === "speed",
               }}
-              title="Playback Speed"
+              title={t("player.playbackSpeed")}
+              aria-label={t("player.playbackSpeed")}
               onClick={() => togglePopover("speed")}
             >
               {formatSpeed(props.state.speed)}
             </button>
             <Show when={popover() === "speed"}>
               <div class="np-popover np-popover-speed" role="menu">
-                <div class="popover-section-label">Playback Speed</div>
+                <div class="popover-section-label">{t("player.playbackSpeed")}</div>
                 <div class="speed-grid">
                   <For each={SPEED_OPTIONS}>
                     {(s) => (
@@ -334,8 +342,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               classList={{
                 "is-active": props.state.sleepTimer.kind !== "off" || popover() === "sleep",
               }}
-              title="Sleep Timer"
-              aria-label="Sleep Timer"
+              title={t("player.sleepTimer")}
+              aria-label={t("player.sleepTimer")}
               onClick={() => togglePopover("sleep")}
             >
               <MoonIcon size={14} />
@@ -345,24 +353,24 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
             </button>
             <Show when={popover() === "sleep"}>
               <div class="np-popover np-popover-sleep" role="menu">
-                <div class="popover-section-label">Sleep Timer</div>
-                <For each={SLEEP_PRESETS}>
-                  {(preset) => (
+                <div class="popover-section-label">{t("player.sleepTimer")}</div>
+                <For each={SLEEP_PRESET_VALUES}>
+                  {(presetValue) => (
                     <button
                       type="button"
                       class="popover-item"
                       classList={{
                         "is-selected":
-                          (preset.value === "off" && props.state.sleepTimer.kind === "off") ||
-                          (preset.value === "endOfEpisode" &&
+                          (presetValue === "off" && props.state.sleepTimer.kind === "off") ||
+                          (presetValue === "endOfEpisode" &&
                             props.state.sleepTimer.kind === "endOfEpisode"),
                       }}
                       onClick={() => {
-                        props.onSetSleepTimer(preset.value);
+                        props.onSetSleepTimer(presetValue);
                         setPopover("none");
                       }}
                     >
-                      <span>{preset.label}</span>
+                      <span>{sleepPresetLabel(presetValue)}</span>
                     </button>
                   )}
                 </For>
@@ -373,8 +381,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           <button
             type="button"
             class="icon-btn"
-            title="Stop Playback"
-            aria-label="Stop playback"
+            title={t("player.stopPlayback")}
+            aria-label={t("player.stopPlayback")}
             onClick={props.onStop}
           >
             <CloseIcon size={14} />
@@ -392,7 +400,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 class="np-sheet-dismiss"
                 onClick={() => setExpanded(false)}
               >
-                Done
+                {t("player.done")}
               </button>
               <button
                 type="button"
@@ -402,7 +410,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                   props.onOpenShow(props.state.show.feedUrl);
                 }}
               >
-                Open Show
+                {t("player.openShow")}
               </button>
             </div>
 
@@ -442,6 +450,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               <button
                 type="button"
                 class="icon-btn np-skip-btn tabular-nums"
+                aria-label={t("player.skipBackAria", { seconds: props.skipBackSeconds })}
                 onClick={props.onSkipBack}
               >
                 <SkipBackIcon size={22} />
@@ -450,6 +459,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               <button
                 type="button"
                 class="np-play-btn is-large"
+                aria-label={props.state.paused ? t("episode.play") : t("player.pause")}
                 onClick={props.onTogglePause}
               >
                 {props.state.paused ? <PlayIcon size={26} /> : <PauseIcon size={26} />}
@@ -457,6 +467,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               <button
                 type="button"
                 class="icon-btn np-skip-btn tabular-nums"
+                aria-label={t("player.skipForwardAria", { seconds: props.skipForwardSeconds })}
                 onClick={props.onSkipForward}
               >
                 <SkipForwardIcon size={22} />
@@ -468,6 +479,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
               <button
                 type="button"
                 class="pill-btn tabular-nums"
+                aria-label={t("player.playbackSpeed")}
                 onClick={() => {
                   const idx = SPEED_OPTIONS.findIndex((s) => Math.abs(s - props.state.speed) < 0.01);
                   const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
@@ -484,12 +496,12 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 }
               >
                 <MoonIcon size={14} />
-                <span>{sleepLabel() || "Sleep"}</span>
+                <span>{sleepLabel() || t("player.sleepShort")}</span>
               </button>
               <Show when={props.hasNextInQueue}>
                 <button type="button" class="pill-btn" onClick={props.onPlayNext}>
                   <NextTrackIcon size={14} />
-                  <span>Next</span>
+                  <span>{t("player.next")}</span>
                 </button>
               </Show>
               <button
@@ -501,7 +513,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 }}
               >
                 <CloseIcon size={14} />
-                <span>Stop</span>
+                <span>{t("player.stop")}</span>
               </button>
             </div>
           </div>

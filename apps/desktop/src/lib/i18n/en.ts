@@ -57,6 +57,7 @@ export const enMessages = {
   "browse.toastClearedPlugin": "Cleared {name} data",
   "browse.toastClearPluginFailed": "Failed to clear plugin data",
   "browse.toastCopyFailed": "Copy failed",
+  "browse.languageSwitchTip": "Switch language ({label})",
 
   // Relative & Remaining Time
   "time.justNow": "Just now",
@@ -442,6 +443,65 @@ export const enMessages = {
   "shortcuts.escape": "Minimize to Mini-Player / Close Overlay",
   "shortcuts.tip": "Tip: Press {mod}K anywhere to search and run any command.",
   "shortcuts.holdRight": "Hold →",
+
+  // Upscale Badge & Palette Language
+  "upscale.badgeClean": "ArtCNN · Clear Lines",
+  "upscale.badgeDenoise": "Anime4K · Denoise",
+  "upscale.badgeCinema": "FSRCNNX · Cinema",
+  "upscale.overload": "GPU Overload",
+  "upscale.framesDropped": "{rate}% frames dropped",
+  "palette.languageItem": "Language · {label}",
+
+  // Mobile Shell & Settings
+  "mobile.tabHub": "Home",
+  "mobile.tabSettings": "Settings",
+  "mobile.openLocalVideo": "Open Local Video",
+  "mobile.openLocalVideoTip": "Open local video file",
+  "mobile.noActivePlugins": "No Active Plugins",
+  "mobile.noActivePluginsDesc":
+    "Enable Emby, Podcasts, or WebDAV in Settings to bring your media sources here.",
+  "mobile.managePlugins": "Manage Plugins",
+  "mobile.open": "Open",
+  "mobile.openPlugin": "Open plugin",
+  "mobile.launchPlugin": "Open {name}",
+  "mobile.browsePluginDesc": "Open {name} to browse your library.",
+  "mobile.playItem": "Play {title}",
+  "mobile.localVideos": "Local Videos",
+  "mobile.clear": "Clear",
+  "mobile.tapToClear": "Tap to clear",
+  "mobile.stopAudio": "Stop audio",
+  "mobile.primaryNav": "Primary navigation",
+  "mobile.groupStartup": "Startup",
+  "mobile.openOnLaunch": "Open on Launch",
+  "mobile.launchHub": "Home",
+  "mobile.launchLast": "Last Visited",
+  "mobile.groupAppearance": "Appearance & Language",
+  "mobile.groupPlayback": "Playback & Gestures",
+  "mobile.doubleTapSeek": "Double-Tap Seek",
+  "mobile.autoLandscape": "Auto-Landscape for Video",
+  "mobile.groupLocalMedia": "Local Media",
+  "mobile.openFromFiles": "Open Video from Files…",
+
+  // Mobile Player HUD
+  "mobilePlayer.connecting": "Connecting…",
+  "mobilePlayer.fastForward": "{speed} » Fast Forward",
+  "mobilePlayer.zoomToFill": "Zoom to Fill",
+  "mobilePlayer.originalAspect": "Original Aspect",
+  "mobilePlayer.tapToUnlock": "Tap to Unlock",
+  "mobilePlayer.closeVideo": "Close video",
+  "mobilePlayer.pip": "Picture in Picture",
+  "mobilePlayer.airplay": "AirPlay",
+  "mobilePlayer.lockControls": "Lock screen controls",
+  "mobilePlayer.rewindSec": "Rewind {sec}s",
+  "mobilePlayer.forwardSec": "Forward {sec}s",
+  "mobilePlayer.tracks": "Tracks",
+  "mobilePlayer.fit": "Fit",
+  "mobilePlayer.fill": "Fill",
+  "mobilePlayer.rotate": "Rotate",
+  "mobilePlayer.audioTracks": "Audio Tracks",
+  "mobilePlayer.subtitleFallback": "Subtitle {id}",
+  "mobilePlayer.audioFallback": "Audio {id}",
+  "mobilePlayer.subtitleOffset": "Subtitle Offset",
 } as const;
 
 export type MessageKey = keyof typeof enMessages;

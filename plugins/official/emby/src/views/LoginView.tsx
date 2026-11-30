@@ -1,6 +1,7 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import type { ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { SignInParams } from "../state/sessionStore.ts";
 import { EmbyDiamondIcon, ServerIcon } from "../components/Icons.tsx";
 
@@ -65,12 +66,9 @@ export function LoginView(props: LoginViewProps) {
           </div>
           <div>
             <h1 class="login-title">
-              {props.canCancel ? "Add Emby Server" : "Connect to Emby"}
+              {props.canCancel ? t("login.addServerTitle") : t("login.connectTitle")}
             </h1>
-            <p class="login-subtitle">
-              Works with Emby and compatible Jellyfin servers. Credentials stay in Zoet&apos;s
-              isolated storage.
-            </p>
+            <p class="login-subtitle">{t("login.subtitle")}</p>
           </div>
         </div>
 
@@ -80,12 +78,12 @@ export function LoginView(props: LoginViewProps) {
 
         <form class="login-form" onSubmit={(e) => void handleSubmit(e)}>
           <label class="field">
-            <span class="field-label">Server URL</span>
+            <span class="field-label">{t("login.serverUrlLabel")}</span>
             <input
               ref={serverUrlEl}
               type="text"
               class="input"
-              placeholder="http://192.168.1.10:8096 or https://media.example.com"
+              placeholder={t("login.serverUrlPlaceholder")}
               value={serverUrl()}
               onInput={(e) => setServerUrl(e.currentTarget.value)}
               autocomplete="url"
@@ -95,12 +93,12 @@ export function LoginView(props: LoginViewProps) {
 
           <div class="field-row">
             <label class="field">
-              <span class="field-label">Username</span>
+              <span class="field-label">{t("login.usernameLabel")}</span>
               <input
                 ref={usernameEl}
                 type="text"
                 class="input"
-                placeholder="Username"
+                placeholder={t("login.usernamePlaceholder")}
                 value={username()}
                 onInput={(e) => setUsername(e.currentTarget.value)}
                 autocomplete="username"
@@ -109,12 +107,12 @@ export function LoginView(props: LoginViewProps) {
             </label>
 
             <label class="field">
-              <span class="field-label">Password</span>
+              <span class="field-label">{t("login.passwordLabel")}</span>
               <input
                 ref={passwordEl}
                 type="password"
                 class="input"
-                placeholder="Optional if blank"
+                placeholder={t("login.passwordPlaceholder")}
                 value={password()}
                 onInput={(e) => setPassword(e.currentTarget.value)}
                 autocomplete="current-password"
@@ -123,11 +121,11 @@ export function LoginView(props: LoginViewProps) {
           </div>
 
           <label class="field">
-            <span class="field-label">Display Name (optional)</span>
+            <span class="field-label">{t("login.displayNameLabel")}</span>
             <input
               type="text"
               class="input"
-              placeholder="Auto-detected from server"
+              placeholder={t("login.displayNamePlaceholder")}
               value={customName()}
               onInput={(e) => setCustomName(e.currentTarget.value)}
             />
@@ -139,7 +137,7 @@ export function LoginView(props: LoginViewProps) {
               checked={trustSelfSigned()}
               onChange={(e) => setTrustSelfSigned(e.currentTarget.checked)}
             />
-            <span>Trust self-signed HTTPS certificate for this server</span>
+            <span>{t("login.trustSelfSigned")}</span>
           </label>
 
           <Show when={error()}>
@@ -156,18 +154,18 @@ export function LoginView(props: LoginViewProps) {
                 disabled={submitting()}
                 onClick={props.onCancel}
               >
-                Cancel
+                {t("login.cancel")}
               </button>
             </Show>
             <button type="submit" class="btn btn-primary login-submit" disabled={submitting()}>
-              {submitting() ? "Connecting…" : "Sign In"}
+              {submitting() ? t("login.connecting") : t("login.signIn")}
             </button>
           </div>
         </form>
 
         <Show when={!props.canCancel && props.savedServers.length > 0 && props.onSelectSavedServer}>
           <div class="saved-servers">
-            <div class="saved-servers-heading">Saved Servers</div>
+            <div class="saved-servers-heading">{t("login.savedServers")}</div>
             <div class="saved-servers-list">
               <For each={props.savedServers}>
                 {(srv) => (

@@ -2,6 +2,7 @@ import type { HostBridge } from "@zoet/plugin-sdk";
 import { EmbyApiClient, normalizeServerUrl } from "../api/client.ts";
 import type { PluginPreferences, ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 const STORAGE_SERVERS_KEY = "emby.servers.v2";
 const STORAGE_ACTIVE_ID_KEY = "emby.activeServerId.v2";
@@ -203,21 +204,21 @@ export class EmbySessionStore {
   async signIn(params: SignInParams): Promise<ActiveSession> {
     const cleanUrl = normalizeServerUrl(params.serverUrl);
     if (!cleanUrl) {
-      throw new Error("Server URL is required");
+      throw new Error(t("auth.errUrlRequired"));
     }
     let parsed: URL;
     try {
       parsed = new URL(cleanUrl);
     } catch {
-      throw new Error("Enter a valid HTTP or HTTPS server URL");
+      throw new Error(t("auth.errUrlInvalid"));
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Error("Server URL must start with http:// or https://");
+      throw new Error(t("auth.errUrlProtocol"));
     }
 
     const username = params.username.trim();
     if (!username) {
-      throw new Error("Username is required");
+      throw new Error(t("auth.errUsernameRequired"));
     }
 
     const trustSelfSigned = Boolean(params.trustSelfSigned);

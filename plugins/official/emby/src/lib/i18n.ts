@@ -1,0 +1,440 @@
+import { createSignal } from "solid-js";
+
+export type Locale = "en" | "zh";
+
+export function detectLocale(): Locale {
+  if (typeof navigator !== "undefined" && typeof navigator.language === "string") {
+    return navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
+  }
+  return "en";
+}
+
+const EN = {
+  // Navigation & Chrome
+  "nav.home": "Home",
+  "nav.media": "Media",
+  "nav.favorites": "Favorites",
+  "nav.library": "Library",
+  "nav.back": "Back",
+  "nav.backShortcut": "Back (Esc)",
+  "nav.backTo": "Back to {target}",
+  "nav.openMenu": "Open Emby menu",
+  "nav.navigation": "Emby navigation",
+  "nav.browse": "Browse",
+
+  // Hub Summary
+  "hub.signInToConnect": "Sign in to connect",
+
+  // Auth & Validation
+  "auth.sessionExpired": "Your session expired. Sign in again to continue.",
+  "auth.errUrlRequired": "Server URL is required",
+  "auth.errUrlInvalid": "Enter a valid HTTP or HTTPS server URL",
+  "auth.errUrlProtocol": "Server URL must start with http:// or https://",
+  "auth.errUsernameRequired": "Username is required",
+
+  // Login View
+  "login.connectTitle": "Connect to Emby",
+  "login.addServerTitle": "Add Emby Server",
+  "login.subtitle":
+    "Works with Emby and compatible Jellyfin servers. Credentials stay in Zoet's isolated storage.",
+  "login.serverUrlLabel": "Server URL",
+  "login.serverUrlPlaceholder": "http://192.168.1.10:8096 or https://media.example.com",
+  "login.usernameLabel": "Username",
+  "login.usernamePlaceholder": "Username",
+  "login.passwordLabel": "Password",
+  "login.passwordPlaceholder": "Optional if blank",
+  "login.displayNameLabel": "Display Name (optional)",
+  "login.displayNamePlaceholder": "Auto-detected from server",
+  "login.trustSelfSigned": "Trust self-signed HTTPS certificate for this server",
+  "login.cancel": "Cancel",
+  "login.signIn": "Sign In",
+  "login.connecting": "Connecting…",
+  "login.savedServers": "Saved Servers",
+
+  // Sidebar & Server Menu
+  "sidebar.serverAria": "Server: {name}",
+  "sidebar.connected": "Connected",
+  "sidebar.offline": "Offline",
+  "sidebar.menuAria": "Servers and session",
+  "sidebar.servers": "Servers",
+  "sidebar.addServer": "Add Server…",
+  "sidebar.refreshLibrary": "Refresh Library",
+  "sidebar.autoPlayNext": "Auto-play Next Episode",
+  "sidebar.on": "On",
+  "sidebar.off": "Off",
+  "sidebar.streamMode": "Stream Mode",
+  "sidebar.streamDirect": "Direct",
+  "sidebar.streamHls": "HLS",
+  "sidebar.maxBitrate": "Max Bitrate",
+  "sidebar.bitrateAuto": "Auto",
+  "sidebar.signOutUser": "Sign Out ({username})",
+  "sidebar.show": "Show sidebar",
+  "sidebar.hide": "Hide sidebar",
+  "sidebar.showShortcut": "Show Sidebar (⌘\\)",
+  "sidebar.hideShortcut": "Hide Sidebar (⌘\\)",
+  "sidebar.resizeAria": "Resize sidebar",
+  "sidebar.resizeTitle": "Drag to resize sidebar (double-click to reset)",
+
+  // Home View
+  "home.continueWatching": "Continue Watching",
+  "home.nextUp": "Next Up",
+  "home.latestIn": "Latest in {name}",
+  "home.serverUnreachable": "Server unreachable",
+  "home.loadFailed": "Couldn't load library",
+  "home.switchServer": "Switch Server",
+  "home.emptyTitle": "Your library is empty",
+  "home.emptyCopy": "No playable movies, shows, or recent items were returned by this server.",
+
+  // Common Actions
+  "common.retry": "Retry",
+  "common.refresh": "Refresh",
+
+  // Library View
+  "library.switcherAria": "Media libraries",
+  "library.searchPlaceholder": "Search {title}…",
+  "library.searchAria": "Search {title}",
+  "library.clearSearchAria": "Clear {title} search",
+  "library.filter": "Filter",
+  "library.filterAria": "Filter media",
+  "library.status": "Status",
+  "library.minRating": "Minimum IMDb Rating",
+  "library.genre": "Genre",
+  "library.genreAria": "Filter by genre",
+  "library.allGenres": "All Genres",
+  "library.resetFilters": "Reset Filters",
+  "library.clearStatusFilter": "Clear watch status filter",
+  "library.clearRatingFilter": "Clear minimum IMDb rating filter",
+  "library.clearGenreFilter": "Clear genre filter",
+  "library.ratingBadge": "IMDb {rating}+",
+  "library.ratingAny": "Any",
+  "library.filterAll": "All",
+  "library.filterUnplayed": "Unplayed",
+  "library.filterPlayed": "Played",
+  "library.filterFavorites": "Favorites",
+  "library.sortAria": "Sort media",
+  "library.sortBy": "Sort By",
+  "library.sortOrder": "Order",
+  "library.sortRating": "IMDb Rating",
+  "library.sortRatingAsc": "Low → High",
+  "library.sortRatingDesc": "High → Low",
+  "library.sortDateAdded": "Date Added",
+  "library.sortReleaseDate": "Release Date",
+  "library.sortOldestFirst": "Oldest First",
+  "library.sortNewestFirst": "Newest First",
+  "library.sortTitle": "Title",
+  "library.sortTitleAsc": "A → Z",
+  "library.sortTitleDesc": "Z → A",
+  "library.sortRecentlyPlayed": "Recently Played",
+  "library.sortMostRecent": "Most Recent",
+  "library.sortRandom": "Random",
+  "library.sortShuffle": "Shuffle",
+  "library.emptySearchTitle": "No matches in {title}",
+  "library.emptySearchCopy": "No items matched “{term}” in {title}.",
+  "library.emptyFavoritesTitle": "No favorites yet",
+  "library.emptyFavoritesCopy":
+    "Mark movies, shows, or collections as favorites to see them here.",
+  "library.emptyFilterTitle": "No matching items",
+  "library.emptyFilterCopy":
+    "Try clearing your active filter, IMDb rating threshold, or genre selection.",
+  "library.clearSearchAndFilters": "Clear Search & Filters",
+  "library.clearFilters": "Clear Filters",
+  "library.showingCount": "Showing {shown} of {total}",
+  "library.loading": "Loading…",
+  "library.loadMore": "Load More",
+
+  // Detail View
+  "detail.play": "Play",
+  "detail.resume": "Resume",
+  "detail.resumeAt": "Resume {time}",
+  "detail.playEpisode": "Play {code}",
+  "detail.resumeEpisode": "Resume {code} · {time}",
+  "detail.playFromStart": "Play from Start",
+  "detail.playFirst": "Play First",
+  "detail.markPlayed": "Mark Played",
+  "detail.markUnplayed": "Mark Unplayed",
+  "detail.addFavorite": "Add to Favorites",
+  "detail.removeFavorite": "Remove from Favorites",
+  "detail.mediaVersionAria": "Media version",
+  "detail.playModeToggleTitle": "Toggle Direct Play vs Server HLS Transcode",
+  "detail.directPlay": "Direct Play",
+  "detail.hlsTranscode": "HLS Transcode",
+  "detail.audio": "Audio",
+  "detail.audioTrackAria": "Audio track",
+  "detail.subtitles": "Subtitles",
+  "detail.subtitleTrackAria": "Subtitle track",
+  "detail.subtitleDefault": "Default",
+  "detail.subtitleOff": "Off",
+  "detail.streamExternal": "External",
+  "detail.streamChannels": "{count}ch",
+  "detail.streamAudioFallback": "Audio #{index}",
+  "detail.streamSubtitleFallback": "Subtitle #{index}",
+  "detail.studio": "Studio",
+  "detail.episodes": "Episodes",
+  "detail.seasonsAria": "Seasons",
+  "detail.noEpisodes": "No episodes found for this season.",
+  "detail.inCollection": "In This Collection",
+  "detail.castAndCrew": "Cast & Crew",
+
+  // Media Cards, Rows & Episodes
+  "media.viewDetails": "View Details",
+  "media.viewDetailsAria": "View details for {title}",
+  "media.markPlayedAria": "Mark {title} as played",
+  "media.playAria": "Play {title}",
+  "media.played": "Played",
+  "media.itemCount": "{count} items",
+  "media.typeMovie": "Movie",
+  "media.typeSeries": "Series",
+  "media.typeEpisode": "Episode",
+  "media.typeCollection": "Collection",
+  "media.typeVideo": "Video",
+  "media.runtimeHoursMins": "{hours}h {mins}m",
+  "media.runtimeHours": "{hours}h",
+  "media.runtimeMins": "{mins}m",
+  "media.remaining": "{time} left",
+  "row.viewAll": "View All",
+  "row.scrollLeft": "Scroll {title} left",
+  "row.scrollRight": "Scroll {title} right",
+  "episode.introSkip": "Intro Skip",
+  "episode.startOver": "Start Over",
+
+  // Toasts
+  "toast.playbackFailed": "Failed to start playback",
+  "toast.markedItemPlayed": "Marked “{name}” as played",
+  "toast.markPlayedFailed": "Failed to mark played",
+  "toast.markedPlayed": "Marked as played",
+  "toast.markedUnplayed": "Marked as unplayed",
+  "toast.playedUpdateFailed": "Failed to update played state",
+  "toast.addedFavorite": "Added to favorites",
+  "toast.removedFavorite": "Removed from favorites",
+  "toast.favoriteUpdateFailed": "Failed to update favorite",
+  "toast.streamModeDirect": "Stream mode: Direct Play",
+  "toast.streamModeHls": "Stream mode: HLS Transcode",
+} as const;
+
+export type I18nKey = keyof typeof EN;
+
+const ZH: Record<I18nKey, string> = {
+  // Navigation & Chrome
+  "nav.home": "首页",
+  "nav.media": "媒体库",
+  "nav.favorites": "收藏",
+  "nav.library": "媒体库",
+  "nav.back": "返回",
+  "nav.backShortcut": "返回 (Esc)",
+  "nav.backTo": "返回{target}",
+  "nav.openMenu": "打开 Emby 菜单",
+  "nav.navigation": "Emby 导航",
+  "nav.browse": "浏览",
+
+  // Hub Summary
+  "hub.signInToConnect": "登录以连接服务器",
+
+  // Auth & Validation
+  "auth.sessionExpired": "登录状态已过期，请重新登录以继续。",
+  "auth.errUrlRequired": "请输入服务器地址",
+  "auth.errUrlInvalid": "请输入有效的 HTTP 或 HTTPS 服务器地址",
+  "auth.errUrlProtocol": "服务器地址须以 http:// 或 https:// 开头",
+  "auth.errUsernameRequired": "请输入用户名",
+
+  // Login View
+  "login.connectTitle": "连接 Emby",
+  "login.addServerTitle": "添加 Emby 服务器",
+  "login.subtitle":
+    "支持 Emby 及兼容的 Jellyfin 服务器，账号凭据仅保存在 Zoet 隔离存储中。",
+  "login.serverUrlLabel": "服务器地址",
+  "login.serverUrlPlaceholder": "http://192.168.1.10:8096 或 https://media.example.com",
+  "login.usernameLabel": "用户名",
+  "login.usernamePlaceholder": "输入用户名",
+  "login.passwordLabel": "密码",
+  "login.passwordPlaceholder": "如无密码可留空",
+  "login.displayNameLabel": "显示名称（可选）",
+  "login.displayNamePlaceholder": "默认自动获取服务器名称",
+  "login.trustSelfSigned": "信任此服务器的自签名 HTTPS 证书",
+  "login.cancel": "取消",
+  "login.signIn": "登录",
+  "login.connecting": "正在连接…",
+  "login.savedServers": "已保存服务器",
+
+  // Sidebar & Server Menu
+  "sidebar.serverAria": "当前服务器：{name}",
+  "sidebar.connected": "已连接",
+  "sidebar.offline": "离线",
+  "sidebar.menuAria": "服务器与会话",
+  "sidebar.servers": "服务器",
+  "sidebar.addServer": "添加服务器…",
+  "sidebar.refreshLibrary": "刷新媒体库",
+  "sidebar.autoPlayNext": "自动连播下一集",
+  "sidebar.on": "开",
+  "sidebar.off": "关",
+  "sidebar.streamMode": "串流模式",
+  "sidebar.streamDirect": "直连",
+  "sidebar.streamHls": "HLS",
+  "sidebar.maxBitrate": "最大码率",
+  "sidebar.bitrateAuto": "自动",
+  "sidebar.signOutUser": "退出登录（{username}）",
+  "sidebar.show": "展开侧边栏",
+  "sidebar.hide": "收起侧边栏",
+  "sidebar.showShortcut": "展开侧边栏 (⌘\\)",
+  "sidebar.hideShortcut": "收起侧边栏 (⌘\\)",
+  "sidebar.resizeAria": "调整侧边栏宽度",
+  "sidebar.resizeTitle": "拖动调整侧边栏宽度（双击重置）",
+
+  // Home View
+  "home.continueWatching": "继续观看",
+  "home.nextUp": "接下来",
+  "home.latestIn": "最近添加 · {name}",
+  "home.serverUnreachable": "无法连接服务器",
+  "home.loadFailed": "无法加载媒体库",
+  "home.switchServer": "切换服务器",
+  "home.emptyTitle": "媒体库为空",
+  "home.emptyCopy": "此服务器暂未返回可播放的电影、剧集或最近项目。",
+
+  // Common Actions
+  "common.retry": "重试",
+  "common.refresh": "刷新",
+
+  // Library View
+  "library.switcherAria": "媒体库切换",
+  "library.searchPlaceholder": "搜索{title}…",
+  "library.searchAria": "搜索{title}",
+  "library.clearSearchAria": "清空{title}搜索",
+  "library.filter": "筛选",
+  "library.filterAria": "筛选媒体",
+  "library.status": "观看状态",
+  "library.minRating": "最低 IMDb 评分",
+  "library.genre": "类型",
+  "library.genreAria": "按类型筛选",
+  "library.allGenres": "全部类型",
+  "library.resetFilters": "重置筛选",
+  "library.clearStatusFilter": "清除观看状态筛选",
+  "library.clearRatingFilter": "清除最低 IMDb 评分筛选",
+  "library.clearGenreFilter": "清除类型筛选",
+  "library.ratingBadge": "IMDb {rating}+",
+  "library.ratingAny": "不限",
+  "library.filterAll": "全部",
+  "library.filterUnplayed": "未看",
+  "library.filterPlayed": "已看",
+  "library.filterFavorites": "收藏",
+  "library.sortAria": "媒体排序",
+  "library.sortBy": "排序依据",
+  "library.sortOrder": "排序顺序",
+  "library.sortRating": "IMDb 评分",
+  "library.sortRatingAsc": "从低到高",
+  "library.sortRatingDesc": "从高到低",
+  "library.sortDateAdded": "添加日期",
+  "library.sortReleaseDate": "发行日期",
+  "library.sortOldestFirst": "最早优先",
+  "library.sortNewestFirst": "最新优先",
+  "library.sortTitle": "标题",
+  "library.sortTitleAsc": "A → Z",
+  "library.sortTitleDesc": "Z → A",
+  "library.sortRecentlyPlayed": "最近播放",
+  "library.sortMostRecent": "最近优先",
+  "library.sortRandom": "随机",
+  "library.sortShuffle": "随机排序",
+  "library.emptySearchTitle": "在“{title}”中未找到匹配项",
+  "library.emptySearchCopy": "在“{title}”中没有与“{term}”匹配的内容。",
+  "library.emptyFavoritesTitle": "暂无收藏",
+  "library.emptyFavoritesCopy": "将电影、剧集或合集加入收藏后，会显示在这里。",
+  "library.emptyFilterTitle": "没有符合条件的项目",
+  "library.emptyFilterCopy": "请尝试放宽观看状态、IMDb 评分或类型筛选条件。",
+  "library.clearSearchAndFilters": "清空搜索和筛选",
+  "library.clearFilters": "重置筛选",
+  "library.showingCount": "已显示 {shown} / {total} 项",
+  "library.loading": "正在加载…",
+  "library.loadMore": "加载更多",
+
+  // Detail View
+  "detail.play": "播放",
+  "detail.resume": "继续播放",
+  "detail.resumeAt": "继续播放 {time}",
+  "detail.playEpisode": "播放 {code}",
+  "detail.resumeEpisode": "继续播放 {code} · {time}",
+  "detail.playFromStart": "从头播放",
+  "detail.playFirst": "播放首部",
+  "detail.markPlayed": "标记为已看",
+  "detail.markUnplayed": "标记为未看",
+  "detail.addFavorite": "加入收藏",
+  "detail.removeFavorite": "取消收藏",
+  "detail.mediaVersionAria": "媒体版本",
+  "detail.playModeToggleTitle": "切换直接播放或服务器 HLS 转码",
+  "detail.directPlay": "直接播放",
+  "detail.hlsTranscode": "HLS 转码",
+  "detail.audio": "音轨",
+  "detail.audioTrackAria": "选择音轨",
+  "detail.subtitles": "字幕",
+  "detail.subtitleTrackAria": "选择字幕",
+  "detail.subtitleDefault": "默认",
+  "detail.subtitleOff": "关闭",
+  "detail.streamExternal": "外挂",
+  "detail.streamChannels": "{count} 声道",
+  "detail.streamAudioFallback": "音轨 #{index}",
+  "detail.streamSubtitleFallback": "字幕 #{index}",
+  "detail.studio": "制片方",
+  "detail.episodes": "剧集列表",
+  "detail.seasonsAria": "分季选择",
+  "detail.noEpisodes": "本季暂无剧集。",
+  "detail.inCollection": "合集内容",
+  "detail.castAndCrew": "演职员",
+
+  // Media Cards, Rows & Episodes
+  "media.viewDetails": "查看详情",
+  "media.viewDetailsAria": "查看“{title}”详情",
+  "media.markPlayedAria": "将“{title}”标记为已看",
+  "media.playAria": "播放“{title}”",
+  "media.played": "已看",
+  "media.itemCount": "{count} 项",
+  "media.typeMovie": "电影",
+  "media.typeSeries": "剧集",
+  "media.typeEpisode": "单集",
+  "media.typeCollection": "合集",
+  "media.typeVideo": "视频",
+  "media.runtimeHoursMins": "{hours} 小时 {mins} 分钟",
+  "media.runtimeHours": "{hours} 小时",
+  "media.runtimeMins": "{mins} 分钟",
+  "media.remaining": "剩余 {time}",
+  "row.viewAll": "查看全部",
+  "row.scrollLeft": "向左滚动{title}",
+  "row.scrollRight": "向右滚动{title}",
+  "episode.introSkip": "跳过片头",
+  "episode.startOver": "从头播放",
+
+  // Toasts
+  "toast.playbackFailed": "无法开始播放",
+  "toast.markedItemPlayed": "已将“{name}”标记为已看",
+  "toast.markPlayedFailed": "标记已看失败",
+  "toast.markedPlayed": "已标记为已看",
+  "toast.markedUnplayed": "已标记为未看",
+  "toast.playedUpdateFailed": "更新观看状态失败",
+  "toast.addedFavorite": "已加入收藏",
+  "toast.removedFavorite": "已取消收藏",
+  "toast.favoriteUpdateFailed": "更新收藏状态失败",
+  "toast.streamModeDirect": "串流模式：直接播放",
+  "toast.streamModeHls": "串流模式：HLS 转码",
+};
+
+export const MESSAGES: Record<Locale, Record<I18nKey, string>> = {
+  en: EN,
+  zh: ZH,
+};
+
+const [localeSignal, setLocaleSignal] = createSignal<Locale>(detectLocale());
+
+export const currentLocale = localeSignal;
+
+export function setLocale(next: Locale): void {
+  const normalized: Locale = next === "zh" ? "zh" : "en";
+  setLocaleSignal(normalized);
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = normalized === "zh" ? "zh-CN" : "en";
+  }
+}
+
+export function t(key: I18nKey, params?: Record<string, string | number>): string {
+  const dict = MESSAGES[currentLocale()];
+  const template = dict[key] ?? EN[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
+  );
+}

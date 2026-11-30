@@ -5,6 +5,7 @@ import {
   formatRemaining,
   formatTimecode,
 } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { EpisodeProgress, PodcastEpisode, PodcastShow } from "../types.ts";
 import { Artwork } from "./Artwork.tsx";
 import {
@@ -116,13 +117,13 @@ export function EpisodeItem(props: EpisodeItemProps) {
                 <ChaptersIcon size={11} />
                 <span>
                   {props.episode.chapters.length > 0
-                    ? `${props.episode.chapters.length} ch`
-                    : "Chapters"}
+                    ? t("episode.chaptersCount", { count: props.episode.chapters.length })
+                    : t("episode.chapters")}
                 </span>
               </span>
             </Show>
             <Show when={played()}>
-              <span class="meta-chip is-done">Played</span>
+              <span class="meta-chip is-done">{t("episode.played")}</span>
             </Show>
           </div>
 
@@ -153,8 +154,8 @@ export function EpisodeItem(props: EpisodeItemProps) {
                 type="button"
                 class="icon-btn icon-btn-xs"
                 disabled={props.queueIndex === 0}
-                title="Move Up"
-                aria-label="Move up in queue"
+                title={t("episode.moveUp")}
+                aria-label={t("episode.moveUpAria")}
                 onClick={() => props.onMoveQueue?.(props.queueIndex!, props.queueIndex! - 1)}
               >
                 <ChevronUpIcon size={13} />
@@ -163,8 +164,8 @@ export function EpisodeItem(props: EpisodeItemProps) {
                 type="button"
                 class="icon-btn icon-btn-xs"
                 disabled={props.queueIndex === (props.queueTotal ?? 1) - 1}
-                title="Move Down"
-                aria-label="Move down in queue"
+                title={t("episode.moveDown")}
+                aria-label={t("episode.moveDownAria")}
                 onClick={() => props.onMoveQueue?.(props.queueIndex!, props.queueIndex! + 1)}
               >
                 <ChevronDownIcon size={13} />
@@ -184,12 +185,12 @@ export function EpisodeItem(props: EpisodeItemProps) {
             {props.isPlaying ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
             <span>
               {props.isPlaying
-                ? "Playing"
+                ? t("episode.playing")
                 : props.isCurrent
-                  ? "Paused"
+                  ? t("episode.paused")
                   : position() > 0
                     ? formatTimecode(position())
-                    : "Play"}
+                    : t("episode.play")}
             </span>
           </button>
 
@@ -199,8 +200,8 @@ export function EpisodeItem(props: EpisodeItemProps) {
               <button
                 type="button"
                 class="icon-btn is-active"
-                title="Remove from Up Next"
-                aria-label="Remove from Up Next"
+                title={t("episode.removeFromQueue")}
+                aria-label={t("episode.removeFromQueue")}
                 onClick={() => props.onRemoveFromQueue(props.episode)}
               >
                 <CloseIcon size={14} />
@@ -210,8 +211,8 @@ export function EpisodeItem(props: EpisodeItemProps) {
             <button
               type="button"
               class="icon-btn"
-              title="Add to Up Next (Shift+click for Play Next)"
-              aria-label="Add to Up Next"
+              title={t("episode.addToQueueHint")}
+              aria-label={t("episode.addToQueue")}
               onClick={(e) => {
                 if (e.shiftKey) props.onEnqueueNext(props.episode);
                 else props.onEnqueueLast(props.episode);
@@ -225,8 +226,8 @@ export function EpisodeItem(props: EpisodeItemProps) {
             type="button"
             class="icon-btn"
             classList={{ "is-active": played() }}
-            title={played() ? "Mark Unplayed" : "Mark Played"}
-            aria-label={played() ? "Mark Unplayed" : "Mark Played"}
+            title={played() ? t("episode.markUnplayed") : t("episode.markPlayed")}
+            aria-label={played() ? t("episode.markUnplayed") : t("episode.markPlayed")}
             onClick={() => props.onTogglePlayed(props.episode)}
           >
             <CheckIcon size={14} />
@@ -243,14 +244,14 @@ export function EpisodeItem(props: EpisodeItemProps) {
                 class="btn btn-xs"
                 onClick={() => props.onEnqueueNext(props.episode)}
               >
-                Play Next
+                {t("episode.playNext")}
               </button>
               <button
                 type="button"
                 class="btn btn-xs"
                 onClick={() => props.onEnqueueLast(props.episode)}
               >
-                Play Last
+                {t("episode.playLast")}
               </button>
             </Show>
             <Show when={position() > 0}>
@@ -259,14 +260,14 @@ export function EpisodeItem(props: EpisodeItemProps) {
                 class="btn btn-xs"
                 onClick={() => props.onPlay(props.episode, false)}
               >
-                Play from Start
+                {t("episode.playFromStart")}
               </button>
             </Show>
           </div>
 
           <Show when={props.episode.chapters.length > 0}>
             <div class="episode-chapters">
-              <div class="drawer-heading">Chapters</div>
+              <div class="drawer-heading">{t("episode.chapters")}</div>
               <div class="chapter-list">
                 <For each={props.episode.chapters}>
                   {(ch) => (
@@ -288,7 +289,7 @@ export function EpisodeItem(props: EpisodeItemProps) {
 
           <Show when={props.episode.showNotesHtml}>
             <div class="episode-shownotes">
-              <div class="drawer-heading">Show Notes</div>
+              <div class="drawer-heading">{t("episode.showNotes")}</div>
               {/* Show notes are strictly allowlist-sanitized in `sanitizeShowNotesHtml` */}
               <div class="shownotes-prose" innerHTML={props.episode.showNotesHtml} />
             </div>

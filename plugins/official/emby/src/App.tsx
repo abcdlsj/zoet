@@ -5,6 +5,7 @@ import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "
 import { ChevronLeftIcon, SidebarIcon } from "./components/Icons.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { formatEpisodeCode } from "./lib/format.ts";
+import { currentLocale, type I18nKey, setLocale, t } from "./lib/i18n.ts";
 import { ProxiedImageCache, shouldProxyImages } from "./lib/imageLoader.ts";
 import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
@@ -36,7 +37,7 @@ export function App() {
     serverUrl?: string;
     username?: string;
     trustSelfSigned?: boolean;
-    notice?: string;
+    noticeKey?: I18nKey;
   }>({});
 
   const [route, setRoute] = createSignal<Route>(nav.current().route);
@@ -111,7 +112,7 @@ export function App() {
       serverUrl: active?.profile.serverUrl,
       username: active?.profile.username,
       trustSelfSigned: active?.profile.trustSelfSigned,
-      notice: "Your session expired. Sign in again to continue.",
+      noticeKey: "auth.sessionExpired",
     });
     setSession(null);
     setAddingServer(false);
@@ -212,15 +213,15 @@ export function App() {
     const prev = backRoute();
     switch (prev?.kind) {
       case "home":
-        return "Home";
+        return t("nav.home");
       case "favorites":
-        return "Favorites";
+        return t("nav.favorites");
       case "library":
         return prev.title;
       case "detail":
-        return prev.titleHint || "Back";
+        return prev.titleHint || t("nav.back");
       default:
-        return "Back";
+        return t("nav.back");
     }
   });
 
@@ -327,7 +328,7 @@ export function App() {
         subtitleStreamIndex: options?.subtitleStreamIndex,
       });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to start playback");
+      showToast(err instanceof Error ? err.message : t("toast.playbackFailed"));
     }
   };
 
@@ -345,10 +346,10 @@ export function App() {
             }
           : cur,
       );
-      showToast(`Marked “${item.name}” as played`);
+      showToast(t("toast.markedItemPlayed", { name: item.name }));
       void loadWorkspaceData(true);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to mark played");
+      showToast(err instanceof Error ? err.message : t("toast.markPlayedFailed"));
     }
   };
 
@@ -368,7 +369,7 @@ export function App() {
   const handleChangePlayMethod = async (playMethod: "direct" | "transcode") => {
     const next = await sessionStore.setPreferences({ playMethod });
     setPreferences(next);
-    showToast(playMethod === "transcode" ? "Stream mode: HLS Transcode" : "Stream mode: Direct Play");
+    showToast(playMethod === "transcode" ? t("toast.streamModeHls") : t("toast.streamModeDirect"));
   };
 
   const handleChangeTranscodeBitrate = async (transcodeMaxBitrate: number) => {
@@ -378,12 +379,14 @@ export function App() {
 
   // Publish surfaced home content (Continue Watching / Next Up / Latest) to Zoet's Hub.
   createEffect(() => {
+    // Track host locale changes so Hub summary copy updates live.
+    currentLocale();
     const active = session();
     const data = homeData();
     if (!active) {
       void host.hub
         .publishSummary({
-          statusText: "Sign in to connect",
+          statusText: t("hub.signInToConnect"),
           items: [],
           updatedAt: Date.now(),
         })
@@ -399,11 +402,11 @@ export function App() {
       : (data.latestRows[0]?.items ?? []).slice(0, 8);
     const sectionTitle = useResumeRow
       ? data.resume.length > 0
-        ? "Continue Watching"
-        : "Next Up"
+        ? t("home.continueWatching")
+        : t("home.nextUp")
       : data.latestRows[0]?.library.name
-        ? `Latest in ${data.latestRows[0].library.name}`
-        : "Library";
+        ? t("home.latestIn", { name: data.latestRows[0].library.name })
+        : t("nav.library");
 
     const items: HubPreviewItem[] = sourceItems.map((item) => {
       const progress =
@@ -440,12 +443,15 @@ export function App() {
   });
 
   onMount(() => {
-    // Initialize derived theme state from initial media query until host pushes theme:update.
+    // Initialize derived theme and document lang until host pushes updates.
     applyDerivedThemeState({});
+    setLocale(currentLocale());
 
     const unsubTheme = host.onThemeChange((vars) => {
       applyDerivedThemeState(vars);
     });
+
+    const unsubLocale = host.onLocaleChange((next) => setLocale(next));
 
     const unsubHubOpen = host.hub.onOpen(({ itemId, actionKind }) => {
       const data = homeData();
@@ -514,6 +520,7 @@ export function App() {
     onCleanup(() => {
       window.removeEventListener("keydown", onKeyDown);
       unsubTheme();
+      unsubLocale();
       unsubHubOpen();
       playback.detach();
       imageCache.clear();
@@ -539,7 +546,7 @@ export function App() {
               initialServerUrl={loginPrefill().serverUrl}
               initialUsername={loginPrefill().username}
               initialTrustSelfSigned={loginPrefill().trustSelfSigned}
-              notice={loginPrefill().notice}
+              notice={loginPrefill().noticeKey ? t(loginPrefill().noticeKey!) : undefined}
               savedServers={servers()}
               canCancel={Boolean(session()) && addingServer()}
               onSignIn={handleSignIn}
@@ -595,8 +602,8 @@ export function App() {
                       <button
                         type="button"
                         class="zs-back-btn"
-                        title="Back (Esc)"
-                        aria-label={`Back to ${backLabel()}`}
+                        title={t("nav.backShortcut")}
+                        aria-label={t("nav.backTo", { target: backLabel() })}
                         onClick={goBack}
                       >
                         <ChevronLeftIcon size={16} />
@@ -613,7 +620,7 @@ export function App() {
                       <button
                         type="button"
                         class="zs-icon-btn"
-                        aria-label="Open Emby menu"
+                        aria-label={t("nav.openMenu")}
                         onClick={sidebar.toggle}
                       >
                         <SidebarIcon size={18} />
@@ -623,7 +630,7 @@ export function App() {
                     <button
                       type="button"
                       class="zs-back-btn"
-                      aria-label={`Back to ${backLabel()}`}
+                      aria-label={t("nav.backTo", { target: backLabel() })}
                       onClick={goBack}
                     >
                       <ChevronLeftIcon size={18} />
@@ -632,7 +639,7 @@ export function App() {
                   </Show>
 
                   <Show when={!canGoBack()}>
-                    <div class="emby-mobile-seg" role="tablist">
+                    <div class="emby-mobile-seg" role="tablist" aria-label={t("nav.navigation")}>
                       <button
                         type="button"
                         role="tab"
@@ -640,7 +647,7 @@ export function App() {
                         classList={{ "is-selected": section().kind === "home" }}
                         onClick={resetToHome}
                       >
-                        Home
+                        {t("nav.home")}
                       </button>
                       <Show when={libraries().length > 0}>
                         <button
@@ -650,7 +657,7 @@ export function App() {
                           classList={{ "is-selected": section().kind === "library" }}
                           onClick={selectMedia}
                         >
-                          Media
+                          {t("nav.media")}
                         </button>
                       </Show>
                       <button
@@ -660,7 +667,7 @@ export function App() {
                         classList={{ "is-selected": section().kind === "favorites" }}
                         onClick={() => selectSection({ kind: "favorites" })}
                       >
-                        Favorites
+                        {t("nav.favorites")}
                       </button>
                     </div>
                   </Show>
@@ -719,7 +726,7 @@ export function App() {
                     <LibraryView
                       api={apiClient()!}
                       libraryId=""
-                      title="Favorites"
+                      title={t("nav.favorites")}
                       collectionType="mixed"
                       favoritesOnly
                       refreshToken={refreshToken()}

@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { Artwork } from "../components/Artwork.tsx";
 import { PodcastIcon } from "../components/Icons.tsx";
 import { formatPublishedDate } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import type { PodcastEpisode, PodcastShow } from "../types.ts";
 
 interface LibraryViewProps {
@@ -18,7 +19,7 @@ export function LibraryView(props: LibraryViewProps) {
     <div class="pod-stage">
       <div class="section-header">
         <div class="section-title-group">
-          <h1 class="page-title">Subscriptions</h1>
+          <h1 class="page-title">{t("library.title")}</h1>
           <span class="count-pill tabular-nums">{props.shows.length}</span>
         </div>
       </div>
@@ -30,17 +31,14 @@ export function LibraryView(props: LibraryViewProps) {
             <div class="empty-icon">
               <PodcastIcon size={28} />
             </div>
-            <h2 class="empty-title">Your library is empty</h2>
-            <p class="empty-copy">
-              Follow shows from Discover, subscribe directly by RSS/Atom URL, or import an OPML
-              subscription list.
-            </p>
+            <h2 class="empty-title">{t("library.emptyTitle")}</h2>
+            <p class="empty-copy">{t("library.emptyCopy")}</p>
             <div class="empty-actions">
               <button type="button" class="btn btn-primary" onClick={props.onGoDiscover}>
-                Discover Podcasts
+                {t("common.discoverPodcasts")}
               </button>
               <button type="button" class="btn" onClick={props.onOpenOpml}>
-                Import OPML
+                {t("common.importOpml")}
               </button>
             </div>
           </div>
@@ -68,8 +66,10 @@ export function LibraryView(props: LibraryViewProps) {
                     <div class="show-card-sub">
                       {show.author ||
                         (latestEp()?.publishedAt
-                          ? `Updated ${formatPublishedDate(latestEp()!.publishedAt)}`
-                          : "Podcast")}
+                          ? t("library.updatedAt", {
+                              date: formatPublishedDate(latestEp()!.publishedAt),
+                            })
+                          : t("library.podcastFallback"))}
                     </div>
                   </div>
                 </button>

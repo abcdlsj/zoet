@@ -5,6 +5,7 @@ import { NowPlayingBar } from "./components/NowPlayingBar.tsx";
 import { OpmlModal } from "./components/OpmlModal.tsx";
 import { type PodSection, Sidebar } from "./components/Sidebar.tsx";
 import { formatTimecode } from "./lib/format.ts";
+import { currentLocale, setLocale, t } from "./lib/i18n.ts";
 import { createSidebarState } from "./lib/sidebarState.ts";
 import { applyDerivedThemeState } from "./lib/theme.ts";
 import { type NowPlayingState, PodcastPlaybackController } from "./state/playbackController.ts";
@@ -21,11 +22,16 @@ type PodRoute =
   | { kind: "discover" }
   | { kind: "show"; feedUrl: string; returnTo: PodSection };
 
-const SECTION_LABELS: Record<PodSection, string> = {
-  queue: "Up Next",
-  library: "Library",
-  discover: "Discover",
-};
+function sectionLabel(section: PodSection): string {
+  switch (section) {
+    case "queue":
+      return t("nav.upNext");
+    case "library":
+      return t("nav.library");
+    case "discover":
+      return t("nav.discover");
+  }
+}
 
 export function App() {
   const host = createZoetHost();
@@ -130,7 +136,7 @@ export function App() {
 
   const handleSubscribeUrl = async (feedUrl: string) => {
     const { show } = await store.subscribe(feedUrl);
-    showToast(`Subscribed to ${show.title}`);
+    showToast(t("toast.subscribed", { title: show.title }));
     openShow(show.feedUrl);
   };
 
@@ -141,12 +147,14 @@ export function App() {
       const res = await store.refreshAll();
       if (res.newEpisodes > 0) {
         showToast(
-          `Found ${res.newEpisodes} new ${res.newEpisodes === 1 ? "episode" : "episodes"}`,
+          t(res.newEpisodes === 1 ? "toast.foundNewEpisodeOne" : "toast.foundNewEpisodes", {
+            count: res.newEpisodes,
+          }),
         );
       } else if (res.failed > 0) {
-        showToast(`Refreshed (${res.failed} failed)`);
+        showToast(t("toast.refreshedWithFailures", { count: res.failed }));
       } else {
-        showToast("All feeds up to date");
+        showToast(t("toast.allUpToDate"));
       }
     } finally {
       setRefreshingAll(false);
@@ -158,14 +166,18 @@ export function App() {
     try {
       const res = await store.refreshShow(feedUrl);
       if (res.status === "not-modified") {
-        showToast("Feed unchanged (cached)");
+        showToast(t("toast.feedUnchanged"));
       } else if (res.newEpisodes > 0) {
-        showToast(`${res.newEpisodes} new episodes found`);
+        showToast(
+          t(res.newEpisodes === 1 ? "toast.foundNewEpisodeOne" : "toast.foundNewEpisodes", {
+            count: res.newEpisodes,
+          }),
+        );
       } else {
-        showToast("Feed refreshed");
+        showToast(t("toast.feedRefreshed"));
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to refresh feed");
+      showToast(err instanceof Error ? err.message : t("toast.refreshFailed"));
     } finally {
       setRefreshingShow(false);
     }
@@ -175,7 +187,7 @@ export function App() {
     try {
       await player.playEpisode(episode, { resume });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Playback failed");
+      showToast(err instanceof Error ? err.message : t("toast.playbackFailed"));
     }
   };
 
@@ -193,25 +205,28 @@ export function App() {
     const cur = store.getProgress(episode.feedUrl, episode.id);
     const next = !cur?.played;
     await store.setPlayed(episode.feedUrl, episode.id, next);
-    showToast(next ? "Marked as played" : "Marked as unplayed");
+    showToast(next ? t("toast.markedPlayed") : t("toast.markedUnplayed"));
   };
 
   // Publish Up Next / Recent Episodes to Zoet's Hub so mobile Home surfaces podcast content.
   createEffect(() => {
+    currentLocale();
     const s = snap();
     const np = nowPlaying();
     const q = queueItems();
     const recent = allEpisodes().filter((entry) => !s.progress[`${entry.show.feedUrl}::${entry.episode.id}`]?.played);
 
     const sourceList = q.length > 0 ? q.slice(0, 4) : recent.slice(0, 4);
-    const sectionTitle = q.length > 0 ? "Up Next" : "Recent Episodes";
+    const sectionTitle = q.length > 0 ? t("nav.upNext") : t("hub.recentEpisodes");
     const statusText = np
-      ? `Playing · ${np.show.title}`
+      ? t("hub.playingShow", { show: np.show.title })
       : q.length > 0
-        ? `${q.length} in Up Next`
+        ? t("hub.inUpNext", { count: q.length })
         : s.shows.length > 0
-          ? `${s.shows.length} ${s.shows.length === 1 ? "show" : "shows"}`
-          : "Discover & subscribe";
+          ? t(s.shows.length === 1 ? "hub.showCountOne" : "hub.showCount", {
+              count: s.shows.length,
+            })
+          : t("hub.discoverAndSubscribe");
 
     const items: HubPreviewItem[] = sourceList.map(({ episode, show }) => {
       const prog = store.getProgress(show.feedUrl, episode.id);
@@ -221,7 +236,7 @@ export function App() {
       const badge =
         dur > 0
           ? pos > 0
-            ? `${formatTimecode(Math.max(0, dur - pos))} left`
+            ? t("time.timecodeLeft", { time: formatTimecode(Math.max(0, dur - pos)) })
             : formatTimecode(dur)
           : undefined;
       return {
@@ -249,6 +264,7 @@ export function App() {
   onMount(() => {
     applyDerivedThemeState({});
     const unsubTheme = host.onThemeChange((vars) => applyDerivedThemeState(vars));
+    const unsubLocale = host.onLocaleChange((next) => setLocale(next));
     const unsubStore = store.subscribeListener(() => setSnap(store.snapshot()));
     const unsubPlayer = player.onChange((st) => setNowPlaying(st));
     const unsubHubOpen = host.hub.onOpen(({ itemId, actionKind }) => {
@@ -309,6 +325,7 @@ export function App() {
       clearInterval(clockTimer);
       window.removeEventListener("keydown", onKeyDown);
       unsubTheme();
+      unsubLocale();
       unsubStore();
       unsubPlayer();
       unsubHubOpen();
@@ -362,12 +379,12 @@ export function App() {
                     <button
                       type="button"
                       class="zs-back-btn"
-                      title="Back (Esc)"
-                      aria-label={`Back to ${SECTION_LABELS[r().returnTo]}`}
+                      title={t("nav.backShortcut")}
+                      aria-label={t("nav.backTo", { section: sectionLabel(r().returnTo) })}
                       onClick={goBack}
                     >
                       <ChevronLeftIcon size={16} />
-                      <span class="zs-back-label">{SECTION_LABELS[r().returnTo]}</span>
+                      <span class="zs-back-label">{sectionLabel(r().returnTo)}</span>
                     </button>
                   </div>
                 )}
@@ -385,7 +402,7 @@ export function App() {
                   <button
                     type="button"
                     class="zs-icon-btn"
-                    aria-label="Open Podcasts menu"
+                    aria-label={t("nav.openMenu")}
                     onClick={sidebar.toggle}
                   >
                     <SidebarIcon size={18} />
@@ -396,43 +413,46 @@ export function App() {
                   <button
                     type="button"
                     class="zs-back-btn"
-                    aria-label={`Back to ${SECTION_LABELS[r().returnTo]}`}
+                    aria-label={t("nav.backTo", { section: sectionLabel(r().returnTo) })}
                     onClick={goBack}
                   >
                     <ChevronLeftIcon size={18} />
-                    <span class="zs-back-label">{SECTION_LABELS[r().returnTo]}</span>
+                    <span class="zs-back-label">{sectionLabel(r().returnTo)}</span>
                   </button>
                 )}
               </Show>
 
               <Show when={route().kind !== "show"}>
-                <div class="pod-mobile-seg" role="tablist">
+                <div class="pod-mobile-seg" role="tablist" aria-label={t("nav.sections")}>
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={route().kind === "queue"}
                     class="pod-mobile-seg-btn"
                     classList={{ "is-selected": route().kind === "queue" }}
                     onClick={() => selectSection("queue")}
                   >
-                    Up Next
+                    {t("nav.upNext")}
                   </button>
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={route().kind === "library"}
                     class="pod-mobile-seg-btn"
                     classList={{ "is-selected": route().kind === "library" }}
                     onClick={() => selectSection("library")}
                   >
-                    Library
+                    {t("nav.library")}
                   </button>
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={route().kind === "discover"}
                     class="pod-mobile-seg-btn"
                     classList={{ "is-selected": route().kind === "discover" }}
                     onClick={() => selectSection("discover")}
                   >
-                    Discover
+                    {t("nav.discover")}
                   </button>
                 </div>
               </Show>
@@ -463,11 +483,11 @@ export function App() {
                     onTogglePlayed={(ep) => void handleTogglePlayed(ep)}
                     onEnqueueNext={(ep) => {
                       void store.enqueueNext(ep.feedUrl, ep.id);
-                      showToast("Playing next");
+                      showToast(t("toast.playingNext"));
                     }}
                     onEnqueueLast={(ep) => {
                       void store.enqueueLast(ep.feedUrl, ep.id);
-                      showToast("Added to Up Next");
+                      showToast(t("toast.addedToQueue"));
                     }}
                     onRemoveFromQueue={(ep) => void store.removeFromQueue(ep.feedUrl, ep.id)}
                     onMoveQueue={(from, to) => void store.moveQueueItem(from, to)}
@@ -502,13 +522,13 @@ export function App() {
                       onRefresh={() => void handleRefreshSingle(show().feedUrl)}
                       onMarkAllPlayed={() => {
                         void store.markAllPlayed(show().feedUrl, true);
-                        showToast("Marked all episodes played");
+                        showToast(t("toast.markedAllPlayed"));
                       }}
                       onUnsubscribe={() => {
                         const url = show().feedUrl;
                         void store.unsubscribe(url);
                         setRoute({ kind: "library" });
-                        showToast(`Unsubscribed from ${show().title}`);
+                        showToast(t("toast.unsubscribed", { title: show().title }));
                       }}
                       onPlayEpisode={(ep, resume) => void handlePlayEpisode(ep, resume)}
                       onTogglePause={() => void player.togglePause()}
@@ -516,11 +536,11 @@ export function App() {
                       onTogglePlayed={(ep) => void handleTogglePlayed(ep)}
                       onEnqueueNext={(ep) => {
                         void store.enqueueNext(ep.feedUrl, ep.id);
-                        showToast("Playing next");
+                        showToast(t("toast.playingNext"));
                       }}
                       onEnqueueLast={(ep) => {
                         void store.enqueueLast(ep.feedUrl, ep.id);
-                        showToast("Added to Up Next");
+                        showToast(t("toast.addedToQueue"));
                       }}
                       onRemoveFromQueue={(ep) => void store.removeFromQueue(ep.feedUrl, ep.id)}
                       onLoadChapters={(ep) => void store.ensureEpisodeChapters(ep.feedUrl, ep.id)}
@@ -556,10 +576,10 @@ export function App() {
                   player.setSleepTimer(mode);
                   showToast(
                     mode === "off"
-                      ? "Sleep timer off"
+                      ? t("toast.sleepOff")
                       : mode === "endOfEpisode"
-                        ? "Sleep timer: End of episode"
-                        : `Sleep timer: ${mode} min`,
+                        ? t("toast.sleepEndOfEpisode")
+                        : t("toast.sleepMinutes", { minutes: mode }),
                   );
                 }}
                 onPlayNext={() => void player.playNextInQueue()}

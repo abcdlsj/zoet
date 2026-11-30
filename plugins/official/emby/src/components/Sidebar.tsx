@@ -7,6 +7,7 @@ import {
 import { createSignal, For, type JSX, Show } from "solid-js";
 import type { LibraryCollectionType, PluginPreferences, ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
+import { type I18nKey, t } from "../lib/i18n.ts";
 import type { Route } from "../state/router.ts";
 import {
   CheckIcon,
@@ -53,8 +54,8 @@ interface SidebarProps {
   onSignOut: () => void;
 }
 
-const BITRATE_OPTIONS = [
-  { label: "Auto", value: 0 },
+const BITRATE_OPTIONS: Array<{ label?: string; labelKey?: I18nKey; value: number }> = [
+  { labelKey: "sidebar.bitrateAuto", value: 0 },
   { label: "12 Mbps", value: 12_000_000 },
   { label: "8 Mbps", value: 8_000_000 },
   { label: "4 Mbps", value: 4_000_000 },
@@ -149,7 +150,7 @@ export function Sidebar(props: SidebarProps) {
   };
 
   return (
-    <aside class="zs-sidebar emby-sidebar" aria-label="Emby navigation">
+    <aside class="zs-sidebar emby-sidebar" aria-label={t("nav.navigation")}>
       <div class="zs-sidebar-header">
         <div class="zs-header-row">
           <div class="server-menu-wrap">
@@ -159,7 +160,7 @@ export function Sidebar(props: SidebarProps) {
               classList={{ "is-active": menuOpen() }}
               aria-haspopup="menu"
               aria-expanded={menuOpen()}
-              aria-label={`Server: ${props.activeServer.name}`}
+              aria-label={t("sidebar.serverAria", { name: props.activeServer.name })}
               title={rail() ? `${props.activeServer.name} · ${props.activeServer.username}` : undefined}
               onClick={() => setMenuOpen((o) => !o)}
             >
@@ -168,13 +169,13 @@ export function Sidebar(props: SidebarProps) {
                 <span
                   class="server-dot"
                   classList={{ "is-offline": offline() }}
-                  title={offline() ? "Server unreachable" : "Connected"}
+                  title={offline() ? t("home.serverUnreachable") : t("sidebar.connected")}
                 />
               </span>
               <span class="server-switch-copy zs-full-only">
                 <span class="server-switch-name">{props.activeServer.name}</span>
                 <span class="server-switch-sub">
-                  {offline() ? "Offline" : props.activeServer.username}
+                  {offline() ? t("sidebar.offline") : props.activeServer.username}
                 </span>
               </span>
               <ChevronDownIcon size={13} class="server-switch-chevron zs-full-only" />
@@ -185,7 +186,7 @@ export function Sidebar(props: SidebarProps) {
               <div
                 class="server-popover"
                 role="menu"
-                aria-label="Servers and session"
+                aria-label={t("sidebar.menuAria")}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.stopPropagation();
@@ -193,7 +194,7 @@ export function Sidebar(props: SidebarProps) {
                   }
                 }}
               >
-                <div class="popover-section-label">Servers</div>
+                <div class="popover-section-label">{t("sidebar.servers")}</div>
                 <div class="server-list">
                   <For each={props.servers}>
                     {(srv) => {
@@ -240,7 +241,7 @@ export function Sidebar(props: SidebarProps) {
                 >
                   <span class="popover-item-main">
                     <PlusIcon size={14} />
-                    <span>Add Server…</span>
+                    <span>{t("sidebar.addServer")}</span>
                   </span>
                 </button>
 
@@ -255,7 +256,7 @@ export function Sidebar(props: SidebarProps) {
                 >
                   <span class="popover-item-main">
                     <RefreshIcon size={14} />
-                    <span>Refresh Library</span>
+                    <span>{t("sidebar.refreshLibrary")}</span>
                   </span>
                 </button>
 
@@ -267,10 +268,10 @@ export function Sidebar(props: SidebarProps) {
                   onClick={props.onToggleAutoPlayNext}
                 >
                   <span class="popover-item-main">
-                    <span>Auto-play Next Episode</span>
+                    <span>{t("sidebar.autoPlayNext")}</span>
                   </span>
                   <span class="toggle-chip" classList={{ "is-on": props.preferences.autoPlayNext }}>
-                    {props.preferences.autoPlayNext ? "On" : "Off"}
+                    {props.preferences.autoPlayNext ? t("sidebar.on") : t("sidebar.off")}
                   </span>
                 </button>
 
@@ -285,19 +286,21 @@ export function Sidebar(props: SidebarProps) {
                   }
                 >
                   <span class="popover-item-main">
-                    <span>Stream Mode</span>
+                    <span>{t("sidebar.streamMode")}</span>
                   </span>
                   <span
                     class="toggle-chip"
                     classList={{ "is-on": props.preferences.playMethod === "transcode" }}
                   >
-                    {props.preferences.playMethod === "transcode" ? "HLS" : "Direct"}
+                    {props.preferences.playMethod === "transcode"
+                      ? t("sidebar.streamHls")
+                      : t("sidebar.streamDirect")}
                   </span>
                 </button>
 
                 <Show when={props.preferences.playMethod === "transcode"}>
                   <div class="popover-bitrate-row">
-                    <span class="popover-bitrate-label">Max Bitrate</span>
+                    <span class="popover-bitrate-label">{t("sidebar.maxBitrate")}</span>
                     <div class="popover-bitrate-pills">
                       <For each={BITRATE_OPTIONS}>
                         {(opt) => (
@@ -309,7 +312,7 @@ export function Sidebar(props: SidebarProps) {
                             }}
                             onClick={() => props.onChangeTranscodeBitrate(opt.value)}
                           >
-                            {opt.label}
+                            {opt.labelKey ? t(opt.labelKey) : opt.label}
                           </button>
                         )}
                       </For>
@@ -330,7 +333,7 @@ export function Sidebar(props: SidebarProps) {
                 >
                   <span class="popover-item-main">
                     <LogOutIcon size={14} />
-                    <span>Sign Out ({props.activeServer.username})</span>
+                    <span>{t("sidebar.signOutUser", { username: props.activeServer.username })}</span>
                   </span>
                 </button>
               </div>
@@ -340,8 +343,8 @@ export function Sidebar(props: SidebarProps) {
           <button
             type="button"
             class="zs-icon-btn"
-            title={rail() ? "Show Sidebar (⌘\\)" : "Hide Sidebar (⌘\\)"}
-            aria-label={rail() ? "Show sidebar" : "Hide sidebar"}
+            title={rail() ? t("sidebar.showShortcut") : t("sidebar.hideShortcut")}
+            aria-label={rail() ? t("sidebar.show") : t("sidebar.hide")}
             onClick={props.onToggleSidebar}
           >
             <SidebarIcon />
@@ -350,16 +353,16 @@ export function Sidebar(props: SidebarProps) {
       </div>
 
       <div class="zs-sidebar-body" onKeyDown={(e) => handleSidebarKeyDown(e, e.currentTarget)}>
-        <nav class="zs-section" aria-label="Browse">
+        <nav class="zs-section" aria-label={t("nav.browse")}>
           <SidebarItem
-            label="Home"
+            label={t("nav.home")}
             icon={<HomeIcon />}
             selected={props.section.kind === "home"}
             rail={rail()}
             onSelect={props.onSelectHome}
           />
           <SidebarItem
-            label="Favorites"
+            label={t("nav.favorites")}
             icon={<HeartIcon size={16} />}
             selected={props.section.kind === "favorites"}
             rail={rail()}
@@ -367,7 +370,7 @@ export function Sidebar(props: SidebarProps) {
           />
           <Show when={props.hasLibraries}>
             <SidebarItem
-              label="Media"
+              label={t("nav.media")}
               icon={<MediaLibraryIcon size={16} />}
               selected={props.section.kind === "library"}
               rail={rail()}
@@ -382,12 +385,12 @@ export function Sidebar(props: SidebarProps) {
           class="zs-resize-handle"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize sidebar"
+          aria-label={t("sidebar.resizeAria")}
           aria-valuemin={SIDEBAR_MIN_WIDTH}
           aria-valuemax={SIDEBAR_MAX_WIDTH}
           aria-valuenow={props.width}
           tabIndex={0}
-          title="Drag to resize sidebar (double-click to reset)"
+          title={t("sidebar.resizeTitle")}
           onPointerDown={handleResizePointerDown}
           onPointerMove={handleResizePointerMove}
           onPointerUp={finishResize}

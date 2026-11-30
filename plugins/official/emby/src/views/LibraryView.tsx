@@ -21,72 +21,73 @@ import {
 } from "../components/Icons.tsx";
 import { MediaCard } from "../components/MediaCard.tsx";
 import { libraryIcon } from "../components/Sidebar.tsx";
+import { type I18nKey, t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
 
 const PAGE_SIZE = 60;
 
 interface SortOptionMeta {
   value: LibrarySortField;
-  label: string;
+  labelKey: I18nKey;
   defaultOrder: SortOrder;
-  ascLabel: string;
-  descLabel: string;
+  ascLabelKey: I18nKey;
+  descLabelKey: I18nKey;
 }
 
 const SORT_OPTIONS: SortOptionMeta[] = [
   {
     value: "CommunityRating",
-    label: "IMDB Rating",
+    labelKey: "library.sortRating",
     defaultOrder: "Descending",
-    ascLabel: "Low → High",
-    descLabel: "High → Low",
+    ascLabelKey: "library.sortRatingAsc",
+    descLabelKey: "library.sortRatingDesc",
   },
   {
     value: "DateCreated",
-    label: "Date Added",
+    labelKey: "library.sortDateAdded",
     defaultOrder: "Descending",
-    ascLabel: "Oldest First",
-    descLabel: "Newest First",
+    ascLabelKey: "library.sortOldestFirst",
+    descLabelKey: "library.sortNewestFirst",
   },
   {
     value: "PremiereDate",
-    label: "Release Date",
+    labelKey: "library.sortReleaseDate",
     defaultOrder: "Descending",
-    ascLabel: "Oldest First",
-    descLabel: "Newest First",
+    ascLabelKey: "library.sortOldestFirst",
+    descLabelKey: "library.sortNewestFirst",
   },
   {
     value: "SortName",
-    label: "Title",
+    labelKey: "library.sortTitle",
     defaultOrder: "Ascending",
-    ascLabel: "A → Z",
-    descLabel: "Z → A",
+    ascLabelKey: "library.sortTitleAsc",
+    descLabelKey: "library.sortTitleDesc",
   },
   {
     value: "DatePlayed",
-    label: "Recently Played",
+    labelKey: "library.sortRecentlyPlayed",
     defaultOrder: "Descending",
-    ascLabel: "Oldest First",
-    descLabel: "Most Recent",
+    ascLabelKey: "library.sortOldestFirst",
+    descLabelKey: "library.sortMostRecent",
   },
   {
     value: "Random",
-    label: "Random",
+    labelKey: "library.sortRandom",
     defaultOrder: "Ascending",
-    ascLabel: "Shuffle",
-    descLabel: "Shuffle",
+    ascLabelKey: "library.sortShuffle",
+    descLabelKey: "library.sortShuffle",
   },
 ];
 
-const FILTER_OPTIONS: Array<{ value: LibraryFilterMode; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "unplayed", label: "Unplayed" },
-  { value: "played", label: "Played" },
-  { value: "favorites", label: "Favorites" },
+const FILTER_OPTIONS: Array<{ value: LibraryFilterMode; labelKey: I18nKey }> = [
+  { value: "all", labelKey: "library.filterAll" },
+  { value: "unplayed", labelKey: "library.filterUnplayed" },
+  { value: "played", labelKey: "library.filterPlayed" },
+  { value: "favorites", labelKey: "library.filterFavorites" },
 ];
 
-const MIN_RATING_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 0, label: "Any" },
+const MIN_RATING_OPTIONS: Array<{ value: number; label?: string; labelKey?: I18nKey }> = [
+  { value: 0, labelKey: "library.ratingAny" },
   { value: 6, label: "6+" },
   { value: 7, label: "7+" },
   { value: 7.5, label: "7.5+" },
@@ -287,14 +288,16 @@ export function LibraryView(props: LibraryViewProps) {
     () => !props.favoritesOnly && (props.libraries?.length ?? 0) > 1 && Boolean(props.onSelectLibrary),
   );
 
-  const filterLabelFor = (mode: LibraryFilterMode) =>
-    FILTER_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
+  const filterLabelFor = (mode: LibraryFilterMode) => {
+    const match = FILTER_OPTIONS.find((o) => o.value === mode);
+    return match ? t(match.labelKey) : mode;
+  };
 
   return (
     <div class="view-stage library-stage">
       <div class="library-sticky-header">
         <Show when={showLibrarySwitcher()}>
-          <div class="library-switcher-bar" role="tablist" aria-label="Media libraries">
+          <div class="library-switcher-bar" role="tablist" aria-label={t("library.switcherAria")}>
             <For each={props.libraries}>
               {(lib) => {
                 const active = () => lib.id === props.libraryId;
@@ -332,7 +335,7 @@ export function LibraryView(props: LibraryViewProps) {
                     type="button"
                     class="active-filter-chip"
                     onClick={() => setFilter("all")}
-                    title="Clear watch status filter"
+                    title={t("library.clearStatusFilter")}
                   >
                     <span>{filterLabelFor(filter())}</span>
                     <CloseIcon size={10} />
@@ -343,10 +346,10 @@ export function LibraryView(props: LibraryViewProps) {
                     type="button"
                     class="active-filter-chip tabular-nums"
                     onClick={() => setMinRating(0)}
-                    title="Clear minimum IMDB rating filter"
+                    title={t("library.clearRatingFilter")}
                   >
                     <StarIcon size={10} />
-                    <span>IMDB {minRating()}+</span>
+                    <span>{t("library.ratingBadge", { rating: minRating() })}</span>
                     <CloseIcon size={10} />
                   </button>
                 </Show>
@@ -355,7 +358,7 @@ export function LibraryView(props: LibraryViewProps) {
                     type="button"
                     class="active-filter-chip"
                     onClick={() => setGenre("")}
-                    title="Clear genre filter"
+                    title={t("library.clearGenreFilter")}
                   >
                     <span>{genre()}</span>
                     <CloseIcon size={10} />
@@ -372,8 +375,8 @@ export function LibraryView(props: LibraryViewProps) {
                 ref={props.searchInputRef}
                 type="text"
                 class="library-search-input"
-                placeholder={`Search ${props.title}…`}
-                aria-label={`Search ${props.title}`}
+                placeholder={t("library.searchPlaceholder", { title: props.title })}
+                aria-label={t("library.searchAria", { title: props.title })}
                 value={searchInput()}
                 onInput={(e) => handleSearchInput(e.currentTarget.value)}
                 onKeyDown={(e) => {
@@ -392,7 +395,7 @@ export function LibraryView(props: LibraryViewProps) {
                   <button
                     type="button"
                     class="search-clear-btn"
-                    aria-label={`Clear ${props.title} search`}
+                    aria-label={t("library.clearSearchAria", { title: props.title })}
                     onClick={handleClearSearch}
                   >
                     <CloseIcon size={12} />
@@ -413,7 +416,7 @@ export function LibraryView(props: LibraryViewProps) {
                 onClick={() => setOpenMenu((m) => (m === "filter" ? "none" : "filter"))}
               >
                 <FilterIcon size={14} />
-                <span>Filter</span>
+                <span>{t("library.filter")}</span>
                 <Show when={activeFilterCount() > 0}>
                   <span class="toolbar-badge tabular-nums">{activeFilterCount()}</span>
                 </Show>
@@ -425,7 +428,7 @@ export function LibraryView(props: LibraryViewProps) {
                 <div
                   class="toolbar-popover filter-popover"
                   role="dialog"
-                  aria-label="Filter media"
+                  aria-label={t("library.filterAria")}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       e.stopPropagation();
@@ -435,7 +438,7 @@ export function LibraryView(props: LibraryViewProps) {
                 >
                   <Show when={!props.favoritesOnly}>
                     <div class="toolbar-popover-group">
-                      <div class="toolbar-popover-label">Status</div>
+                      <div class="toolbar-popover-label">{t("library.status")}</div>
                       <div class="toolbar-chip-grid">
                         <For each={FILTER_OPTIONS}>
                           {(opt) => (
@@ -445,7 +448,7 @@ export function LibraryView(props: LibraryViewProps) {
                               classList={{ "is-selected": filter() === opt.value }}
                               onClick={() => setFilter(opt.value)}
                             >
-                              {opt.label}
+                              {t(opt.labelKey)}
                             </button>
                           )}
                         </For>
@@ -456,7 +459,7 @@ export function LibraryView(props: LibraryViewProps) {
                   <div class="toolbar-popover-group">
                     <div class="toolbar-popover-label">
                       <StarIcon size={11} />
-                      <span>Minimum IMDB Rating</span>
+                      <span>{t("library.minRating")}</span>
                     </div>
                     <div class="toolbar-chip-grid tabular-nums">
                       <For each={MIN_RATING_OPTIONS}>
@@ -467,7 +470,7 @@ export function LibraryView(props: LibraryViewProps) {
                             classList={{ "is-selected": minRating() === opt.value }}
                             onClick={() => setMinRating(opt.value)}
                           >
-                            {opt.label}
+                            {opt.labelKey ? t(opt.labelKey) : opt.label}
                           </button>
                         )}
                       </For>
@@ -476,14 +479,14 @@ export function LibraryView(props: LibraryViewProps) {
 
                   <Show when={genres().length > 0}>
                     <div class="toolbar-popover-group">
-                      <div class="toolbar-popover-label">Genre</div>
+                      <div class="toolbar-popover-label">{t("library.genre")}</div>
                       <select
                         class="select-input toolbar-popover-select"
-                        aria-label="Filter by genre"
+                        aria-label={t("library.genreAria")}
                         value={genre()}
                         onChange={(e) => setGenre(e.currentTarget.value)}
                       >
-                        <option value="">All Genres</option>
+                        <option value="">{t("library.allGenres")}</option>
                         <For each={genres()}>
                           {(g) => <option value={g.name}>{g.name}</option>}
                         </For>
@@ -501,7 +504,7 @@ export function LibraryView(props: LibraryViewProps) {
                         setOpenMenu("none");
                       }}
                     >
-                      Reset Filters
+                      {t("library.resetFilters")}
                     </button>
                   </Show>
                 </div>
@@ -518,7 +521,7 @@ export function LibraryView(props: LibraryViewProps) {
                 onClick={() => setOpenMenu((m) => (m === "sort" ? "none" : "sort"))}
               >
                 <SortOrderIcon size={14} descending={sortOrder() === "Descending"} />
-                <span>{currentSortMeta().label}</span>
+                <span>{t(currentSortMeta().labelKey)}</span>
                 <ChevronDownIcon size={12} />
               </button>
 
@@ -527,7 +530,7 @@ export function LibraryView(props: LibraryViewProps) {
                 <div
                   class="toolbar-popover sort-popover"
                   role="menu"
-                  aria-label="Sort media"
+                  aria-label={t("library.sortAria")}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       e.stopPropagation();
@@ -535,7 +538,7 @@ export function LibraryView(props: LibraryViewProps) {
                     }
                   }}
                 >
-                  <div class="toolbar-popover-label">Sort By</div>
+                  <div class="toolbar-popover-label">{t("library.sortBy")}</div>
                   <div class="toolbar-sort-list">
                     <For each={SORT_OPTIONS}>
                       {(opt) => {
@@ -553,7 +556,7 @@ export function LibraryView(props: LibraryViewProps) {
                               <Show when={opt.value === "CommunityRating"}>
                                 <StarIcon size={12} />
                               </Show>
-                              <span>{opt.label}</span>
+                              <span>{t(opt.labelKey)}</span>
                             </span>
                             <Show when={isSelected()}>
                               <CheckIcon size={14} />
@@ -567,7 +570,7 @@ export function LibraryView(props: LibraryViewProps) {
                   <Show when={sortBy() !== "Random"}>
                     <div class="popover-divider" />
                     <div class="toolbar-popover-group">
-                      <div class="toolbar-popover-label">Order</div>
+                      <div class="toolbar-popover-label">{t("library.sortOrder")}</div>
                       <div class="toolbar-order-row">
                         <button
                           type="button"
@@ -578,7 +581,7 @@ export function LibraryView(props: LibraryViewProps) {
                             setOpenMenu("none");
                           }}
                         >
-                          {currentSortMeta().descLabel}
+                          {t(currentSortMeta().descLabelKey)}
                         </button>
                         <button
                           type="button"
@@ -589,7 +592,7 @@ export function LibraryView(props: LibraryViewProps) {
                             setOpenMenu("none");
                           }}
                         >
-                          {currentSortMeta().ascLabel}
+                          {t(currentSortMeta().ascLabelKey)}
                         </button>
                       </div>
                     </div>
@@ -606,7 +609,7 @@ export function LibraryView(props: LibraryViewProps) {
           <span>{error()}</span>
           <button type="button" class="btn btn-sm" onClick={() => void loadPage(0, false)}>
             <RefreshIcon size={13} />
-            <span>Retry</span>
+            <span>{t("common.retry")}</span>
           </button>
         </div>
       </Show>
@@ -627,17 +630,17 @@ export function LibraryView(props: LibraryViewProps) {
             <div class="empty-state">
               <h2 class="empty-title">
                 {searchTerm()
-                  ? `No matches in ${props.title}`
+                  ? t("library.emptySearchTitle", { title: props.title })
                   : props.favoritesOnly && activeFilterCount() === 0
-                    ? "No favorites yet"
-                    : "No matching items"}
+                    ? t("library.emptyFavoritesTitle")
+                    : t("library.emptyFilterTitle")}
               </h2>
               <p class="empty-copy">
                 {searchTerm()
-                  ? `No items matched “${searchTerm()}” in ${props.title}.`
+                  ? t("library.emptySearchCopy", { term: searchTerm(), title: props.title })
                   : props.favoritesOnly && activeFilterCount() === 0
-                    ? "Mark movies, shows or collections as favorites to see them here."
-                    : "Try clearing your active filter, IMDB rating threshold, or genre selection."}
+                    ? t("library.emptyFavoritesCopy")
+                    : t("library.emptyFilterCopy")}
               </p>
               <Show when={Boolean(searchTerm()) || activeFilterCount() > 0}>
                 <button
@@ -648,7 +651,7 @@ export function LibraryView(props: LibraryViewProps) {
                     resetFilters();
                   }}
                 >
-                  {searchTerm() ? "Clear Search & Filters" : "Clear Filters"}
+                  {searchTerm() ? t("library.clearSearchAndFilters") : t("library.clearFilters")}
                 </button>
               </Show>
             </div>
@@ -673,7 +676,7 @@ export function LibraryView(props: LibraryViewProps) {
           <Show when={items().length < totalCount()}>
             <div ref={sentinelEl} class="pagination-bar">
               <span class="pagination-meta tabular-nums">
-                Showing {items().length} of {totalCount()}
+                {t("library.showingCount", { shown: items().length, total: totalCount() })}
               </span>
               <button
                 type="button"
@@ -681,7 +684,7 @@ export function LibraryView(props: LibraryViewProps) {
                 disabled={loadingMore()}
                 onClick={() => void loadPage(items().length, true)}
               >
-                {loadingMore() ? "Loading…" : "Load More"}
+                {loadingMore() ? t("library.loading") : t("library.loadMore")}
               </button>
             </div>
           </Show>

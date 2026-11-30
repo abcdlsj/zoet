@@ -1,4 +1,5 @@
 import { createSignal, onMount, Show } from "solid-js";
+import { t } from "../lib/i18n.ts";
 import type { OpmlImportSummary } from "../state/podcastStore.ts";
 import { CloseIcon } from "./Icons.tsx";
 
@@ -31,7 +32,7 @@ export function OpmlModal(props: OpmlModalProps) {
   const handleImport = async () => {
     const text = xmlInput().trim();
     if (!text) {
-      setError("Paste OPML XML or choose an .opml file first.");
+      setError(t("opml.emptyError"));
       return;
     }
     setBusy(true);
@@ -41,7 +42,16 @@ export function OpmlModal(props: OpmlModalProps) {
       const res = await props.onImport(text);
       setSummary(res);
       props.onNotify(
-        `OPML imported: ${res.added} added, ${res.skipped} existing${res.failed > 0 ? `, ${res.failed} failed` : ""}`,
+        res.failed > 0
+          ? t("opml.importToastWithFailed", {
+              added: res.added,
+              skipped: res.skipped,
+              failed: res.failed,
+            })
+          : t("opml.importToast", {
+              added: res.added,
+              skipped: res.skipped,
+            }),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -59,16 +69,16 @@ export function OpmlModal(props: OpmlModalProps) {
     a.download = "zoet-podcasts.opml";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    props.onNotify("Exported OPML file");
+    props.onNotify(t("opml.exportedToast"));
   };
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(props.exportXml());
-      props.onNotify("OPML copied to clipboard");
+      props.onNotify(t("opml.copiedToast"));
     } catch {
       setXmlInput(props.exportXml());
-      props.onNotify("OPML placed in text area for copying");
+      props.onNotify(t("opml.copyFallbackToast"));
     }
   };
 
@@ -78,21 +88,22 @@ export function OpmlModal(props: OpmlModalProps) {
         class="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="OPML Import and Export"
+        aria-label={t("opml.title")}
         onClick={(e) => e.stopPropagation()}
       >
         <div class="modal-header">
-          <h2 class="modal-title">OPML Import &amp; Export</h2>
-          <button type="button" class="icon-btn" aria-label="Close" onClick={props.onClose}>
+          <h2 class="modal-title">{t("opml.title")}</h2>
+          <button type="button" class="icon-btn" aria-label={t("common.close")} onClick={props.onClose}>
             <CloseIcon size={15} />
           </button>
         </div>
 
         <section class="modal-section">
-          <h3 class="modal-section-title">Export Subscriptions</h3>
+          <h3 class="modal-section-title">{t("opml.exportTitle")}</h3>
           <p class="modal-copy">
-            Back up your {props.showCount} subscribed{" "}
-            {props.showCount === 1 ? "podcast" : "podcasts"} in standard OPML 2.0 format.
+            {t(props.showCount === 1 ? "opml.exportCopyOne" : "opml.exportCopy", {
+              count: props.showCount,
+            })}
           </p>
           <div class="modal-btn-row">
             <button
@@ -101,7 +112,7 @@ export function OpmlModal(props: OpmlModalProps) {
               disabled={props.showCount === 0}
               onClick={handleDownload}
             >
-              Download .opml
+              {t("opml.download")}
             </button>
             <button
               type="button"
@@ -109,7 +120,7 @@ export function OpmlModal(props: OpmlModalProps) {
               disabled={props.showCount === 0}
               onClick={() => void handleCopy()}
             >
-              Copy XML
+              {t("opml.copyXml")}
             </button>
           </div>
         </section>
@@ -117,13 +128,10 @@ export function OpmlModal(props: OpmlModalProps) {
         <div class="popover-divider" />
 
         <section class="modal-section">
-          <h3 class="modal-section-title">Import OPML</h3>
-          <p class="modal-copy">
-            Choose an <code>.opml</code> or <code>.xml</code> file from Apple Podcasts, Overcast,
-            Pocket Casts, or AntennaPod, or paste OPML XML directly.
-          </p>
+          <h3 class="modal-section-title">{t("opml.importTitle")}</h3>
+          <p class="modal-copy">{t("opml.importCopy")}</p>
           <label class="file-pick-label">
-            <span>Choose OPML File…</span>
+            <span>{t("opml.chooseFile")}</span>
             <input type="file" accept=".opml,.xml,text/xml" onChange={(e) => void handleFileChange(e)} />
           </label>
           <textarea
@@ -140,7 +148,11 @@ export function OpmlModal(props: OpmlModalProps) {
           <Show when={summary()}>
             {(s) => (
               <div class="form-success tabular-nums">
-                Imported {s().added} new · {s().skipped} skipped · {s().failed} failed
+                {t("opml.summary", {
+                  added: s().added,
+                  skipped: s().skipped,
+                  failed: s().failed,
+                })}
               </div>
             )}
           </Show>
@@ -151,7 +163,7 @@ export function OpmlModal(props: OpmlModalProps) {
               disabled={busy()}
               onClick={() => void handleImport()}
             >
-              {busy() ? "Importing…" : "Import Feeds"}
+              {busy() ? t("opml.importing") : t("opml.importAction")}
             </button>
           </div>
         </section>

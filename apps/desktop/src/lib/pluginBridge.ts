@@ -7,8 +7,10 @@ import {
   type HubOpenEvent,
   type PlaybackEventMap,
   type PluginHubSummary,
+  type PluginLocale,
   type PlaySessionPayload,
 } from "@zoet/plugin-sdk";
+import { currentLocale } from "./i18n";
 import * as ipc from "./ipc";
 
 export interface PluginBridgeCallbacks {
@@ -54,6 +56,32 @@ export function collectHostThemeVars(): Record<string, string> {
   const root = document.documentElement;
   const style = getComputedStyle(root);
   const pick = (name: string) => style.getPropertyValue(name).trim();
+  const isIos = root.dataset.platform === "ios";
+  const isLight =
+    root.dataset.theme === "light" ||
+    (!root.dataset.theme && window.matchMedia?.("(prefers-color-scheme: light)").matches);
+
+  if (isIos) {
+    return {
+      "--zoet-bg": isLight ? "#f2f2f7" : "#000000",
+      "--zoet-surface": isLight ? "#ffffff" : "#1c1c1e",
+      "--zoet-surface-hover": isLight ? "#e8e8ed" : "#2c2c2e",
+      "--zoet-border": isLight ? "rgba(60, 60, 67, 0.14)" : "rgba(255, 255, 255, 0.10)",
+      "--zoet-text": isLight ? "#000000" : "#ffffff",
+      "--zoet-text-secondary": isLight ? "rgba(60, 60, 67, 0.64)" : "rgba(235, 235, 245, 0.62)",
+      "--zoet-accent": isLight ? "#141416" : "#f5f5f7",
+      "--zoet-accent-fg": isLight ? "#ffffff" : "#111114",
+      "--zoet-font-sans": pick("--font-sans"),
+      "--zoet-radius-card": "16px",
+      "--zoet-radius-btn": "10px",
+      "--zoet-platform": "ios",
+      "--zoet-safe-top": pick("--safe-top") || "0px",
+      "--zoet-safe-bottom": pick("--safe-bottom") || "0px",
+      "--zoet-safe-left": pick("--safe-left") || "0px",
+      "--zoet-safe-right": pick("--safe-right") || "0px",
+    };
+  }
+
   return {
     "--zoet-bg": resolvePluginBackground(root, style),
     "--zoet-surface": pick("--browse-surface") || "#18181c",
@@ -81,6 +109,7 @@ export function collectHostThemeVars(): Record<string, string> {
 export class PluginHostBridge {
   private readonly iframes = new Map<string, HTMLIFrameElement>();
   private readonly onMessageBound: (event: MessageEvent) => void;
+  private locale: PluginLocale = currentLocale();
 
   constructor(private readonly callbacks: PluginBridgeCallbacks) {
     this.onMessageBound = (event) => {
@@ -92,6 +121,7 @@ export class PluginHostBridge {
   registerIframe(pluginId: string, iframe: HTMLIFrameElement): void {
     this.iframes.set(pluginId, iframe);
     this.pushTheme(pluginId);
+    this.pushLocale(this.locale, pluginId);
   }
 
   unregisterIframe(pluginId: string): void {
@@ -106,6 +136,18 @@ export class PluginHostBridge {
     }
     for (const id of this.iframes.keys()) {
       this.sendEvent(id, "theme:update", vars);
+    }
+  }
+
+  pushLocale(locale: PluginLocale, pluginId?: string): void {
+    this.locale = locale;
+    const payload = { locale };
+    if (pluginId) {
+      this.sendEvent(pluginId, "locale:update", payload);
+      return;
+    }
+    for (const id of this.iframes.keys()) {
+      this.sendEvent(id, "locale:update", payload);
     }
   }
 
