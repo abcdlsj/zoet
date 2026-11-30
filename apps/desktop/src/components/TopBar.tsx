@@ -58,11 +58,23 @@ export function TopBar(props: TopBarProps) {
       onMouseEnter={() => props.onHoverChange(true)}
       onMouseLeave={() => props.onHoverChange(false)}
       onMouseDown={(e) => {
-        if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+        if (
+          e.button !== 0 ||
+          e.detail >= 2 ||
+          (e.target as HTMLElement).closest("button, a, input, select, [role='button']")
+        ) {
+          return;
+        }
+        e.preventDefault();
         props.onStartDrag();
       }}
       onDblClick={(e) => {
-        if (isMac() || (e.target as HTMLElement).closest("button")) return;
+        if (
+          isMac() ||
+          (e.target as HTMLElement).closest("button, a, input, select, [role='button']")
+        ) {
+          return;
+        }
         props.onToggleMaximize();
       }}
     >

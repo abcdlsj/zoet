@@ -401,7 +401,14 @@ export function SettingsWindow() {
         class="settings-window-bar"
         classList={{ "is-macos": isMac() }}
         onMouseDown={(e) => {
-          if ((e.target as HTMLElement).closest("button")) return;
+          if (
+            e.button !== 0 ||
+            e.detail >= 2 ||
+            (e.target as HTMLElement).closest("button, a, input, select, [role='button']")
+          ) {
+            return;
+          }
+          e.preventDefault();
           void ipc.startWindowDragging();
         }}
       >

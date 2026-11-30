@@ -259,14 +259,13 @@ impl MacCompositor {
         if container_raw == 0 {
             return;
         }
-        let win_handle = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
+        let apply = move |mtm: MainThreadMarker, win_handle: &WebviewWindow| {
             let Ok(host_raw) = win_handle.ns_window() else {
                 return;
             };
+            if host_raw.is_null() {
+                return;
+            }
             let host_window: &NSWindow = unsafe { &*(host_raw as *const NSWindow) };
             let container: &NSView = unsafe { &*(container_raw as *const NSView) };
             let browse_glass: &NSView = unsafe { &*(browse_raw as *const NSView) };
@@ -282,7 +281,18 @@ impl MacCompositor {
                 mode,
                 mini_rect,
             );
-        });
+        };
+
+        if let Some(mtm) = MainThreadMarker::new() {
+            apply(mtm, window);
+        } else {
+            let win_handle = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    apply(mtm, &win_handle);
+                }
+            });
+        }
     }
 
     pub fn sync_bounds(
@@ -303,15 +313,14 @@ impl MacCompositor {
         }
         let material = self.glass_material;
         let views_map = Arc::clone(&self.hud_glass_views);
-        let win_handle = window.clone();
 
-        let _ = window.run_on_main_thread(move || {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
+        let apply = move |mtm: MainThreadMarker, win_handle: &WebviewWindow| {
             let Ok(ns_win_raw) = win_handle.ns_window() else {
                 return;
             };
+            if ns_win_raw.is_null() {
+                return;
+            }
             let host_window: &NSWindow = unsafe { &*(ns_win_raw as *const NSWindow) };
             let Some(content_view) = host_window.contentView() else {
                 return;
@@ -362,9 +371,12 @@ impl MacCompositor {
                 };
 
                 let view: &NSView = unsafe { &*(view_ptr as *const NSView) };
-                view.setFrame(frame);
-                view.setAlphaValue(surf.opacity.clamp(0.0, 1.0));
-                view.setHidden(false);
+                set_view_frame_if_changed(view, frame);
+                let target_alpha = surf.opacity.clamp(0.0, 1.0);
+                if (view.alphaValue() - target_alpha).abs() > 0.005 {
+                    view.setAlphaValue(target_alpha);
+                }
+                set_view_hidden_if_changed(view, false);
                 update_hud_pill_corner_radius(view, clamped_radius, material);
             }
 
@@ -372,10 +384,21 @@ impl MacCompositor {
             for (id, &ptr) in map.iter() {
                 if !active_ids.contains(id) {
                     let view: &NSView = unsafe { &*(ptr as *const NSView) };
-                    view.setHidden(true);
+                    set_view_hidden_if_changed(view, true);
                 }
             }
-        });
+        };
+
+        if let Some(mtm) = MainThreadMarker::new() {
+            apply(mtm, window);
+        } else {
+            let win_handle = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    apply(mtm, &win_handle);
+                }
+            });
+        }
     }
 
     pub fn set_traffic_lights_visible(&self, window: &WebviewWindow, visible: bool) {
@@ -691,6 +714,15 @@ mod macos_tests {
     use super::*;
 
     #[test]
+    fn rects_approx_eq_ignores_subpixel_noise_and_detects_real_changes() {
+        let a = NSRect::new(NSPoint::new(10.0, 20.0), NSSize::new(800.0, 600.0));
+        let b = NSRect::new(NSPoint::new(10.1, 19.9), NSSize::new(800.2, 599.8));
+        let c = NSRect::new(NSPoint::new(11.0, 20.0), NSSize::new(800.0, 600.0));
+        assert!(rects_approx_eq(a, b));
+        assert!(!rects_approx_eq(a, c));
+    }
+
+    #[test]
     fn timing_function_and_reduce_motion_selectors_work() {
         let tf_cls = AnyClass::get(c"CAMediaTimingFunction").expect("CAMediaTimingFunction class");
         assert!(!create_timing_function(tf_cls, true).is_null());
@@ -907,11 +939,18 @@ fn alloc_ns_glass_effect_view(
 fn update_hud_pill_corner_radius(view: &NSView, corner_radius: f64, material: GlassMaterial) {
     if material == GlassMaterial::LiquidGlass {
         unsafe {
-            let _: () = msg_send![view, setCornerRadius: corner_radius];
+            let current: f64 = msg_send![view, cornerRadius];
+            if (current - corner_radius).abs() > 0.05 {
+                let _: () = msg_send![view, setCornerRadius: corner_radius];
+            }
         }
     } else if let Some(layer) = view.layer() {
-        layer.setCornerRadius(corner_radius);
-        layer.setMasksToBounds(true);
+        if (layer.cornerRadius() - corner_radius).abs() > 0.05 {
+            layer.setCornerRadius(corner_radius);
+        }
+        if !layer.masksToBounds() {
+            layer.setMasksToBounds(true);
+        }
     }
 }
 
@@ -923,6 +962,26 @@ fn find_live_window(mtm: MainThreadMarker, raw_ptr: isize) -> Option<Retained<NS
     app.windows()
         .iter()
         .find(|candidate| (Retained::as_ptr(candidate) as isize) == raw_ptr)
+}
+
+fn rects_approx_eq(a: NSRect, b: NSRect) -> bool {
+    const EPS: f64 = 0.25;
+    (a.origin.x - b.origin.x).abs() <= EPS
+        && (a.origin.y - b.origin.y).abs() <= EPS
+        && (a.size.width - b.size.width).abs() <= EPS
+        && (a.size.height - b.size.height).abs() <= EPS
+}
+
+fn set_view_frame_if_changed(view: &NSView, target: NSRect) {
+    if !rects_approx_eq(view.frame(), target) {
+        view.setFrame(target);
+    }
+}
+
+fn set_view_hidden_if_changed(view: &NSView, hidden: bool) {
+    if view.isHidden() != hidden {
+        view.setHidden(hidden);
+    }
 }
 
 fn apply_container_geometry(
@@ -941,36 +1000,45 @@ fn apply_container_geometry(
 
     match mode {
         WindowMode::Browse => {
-            browse_glass.setFrame(bounds);
-            browse_glass.setHidden(false);
-            container.setHidden(true);
-            hud_root.setHidden(true);
+            set_view_frame_if_changed(browse_glass, bounds);
+            set_view_hidden_if_changed(browse_glass, false);
+            set_view_hidden_if_changed(container, true);
+            set_view_hidden_if_changed(hud_root, true);
             if let Some(mpv_win) = mpv_window {
-                mpv_win.setAlphaValue(0.0);
+                if mpv_win.alphaValue() > 0.001 {
+                    mpv_win.setAlphaValue(0.0);
+                }
             }
             return;
         }
         WindowMode::Play => {
-            browse_glass.setHidden(true);
-            container.setHidden(false);
-            container.setAutoresizingMask(
-                NSAutoresizingMaskOptions::ViewWidthSizable
-                    | NSAutoresizingMaskOptions::ViewHeightSizable,
-            );
-            container.setFrame(bounds);
-            if let Some(layer) = container.layer() {
-                layer.setCornerRadius(0.0);
-                layer.setMasksToBounds(false);
+            set_view_hidden_if_changed(browse_glass, true);
+            set_view_hidden_if_changed(container, false);
+            let full_mask = NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable;
+            if container.autoresizingMask() != full_mask {
+                container.setAutoresizingMask(full_mask);
             }
-            hud_root.setFrame(bounds);
-            hud_root.setHidden(false);
+            set_view_frame_if_changed(container, bounds);
+            if let Some(layer) = container.layer() {
+                if layer.cornerRadius() > 0.01 {
+                    layer.setCornerRadius(0.0);
+                }
+                if layer.masksToBounds() {
+                    layer.setMasksToBounds(false);
+                }
+            }
+            set_view_frame_if_changed(hud_root, bounds);
+            set_view_hidden_if_changed(hud_root, false);
         }
         WindowMode::MiniPlayer => {
-            browse_glass.setFrame(bounds);
-            browse_glass.setHidden(false);
-            hud_root.setHidden(true);
-            container.setHidden(false);
-            container.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+            set_view_frame_if_changed(browse_glass, bounds);
+            set_view_hidden_if_changed(browse_glass, false);
+            set_view_hidden_if_changed(hud_root, true);
+            set_view_hidden_if_changed(container, false);
+            if container.autoresizingMask() != NSAutoresizingMaskOptions::empty() {
+                container.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+            }
             let rect = mini_rect.unwrap_or(ViewportRect {
                 x: (bounds.size.width - 344.0).max(0.0),
                 y: (bounds.size.height - 204.0).max(0.0),
@@ -982,10 +1050,14 @@ fn apply_container_geometry(
                 NSPoint::new(rect.x, macos_y),
                 NSSize::new(rect.width.max(1.0), rect.height.max(1.0)),
             );
-            container.setFrame(frame);
+            set_view_frame_if_changed(container, frame);
             if let Some(layer) = container.layer() {
-                layer.setCornerRadius(12.0);
-                layer.setMasksToBounds(true);
+                if (layer.cornerRadius() - 12.0).abs() > 0.01 {
+                    layer.setCornerRadius(12.0);
+                }
+                if !layer.masksToBounds() {
+                    layer.setMasksToBounds(true);
+                }
             }
         }
     }
@@ -993,17 +1065,22 @@ fn apply_container_geometry(
     let container_bounds = container.bounds();
     let scale = host_window.backingScaleFactor();
     if let Some(layer) = container.layer() {
-        layer.setContentsScale(scale);
+        if (layer.contentsScale() - scale).abs() > 0.01 {
+            layer.setContentsScale(scale);
+        }
     }
     for sub in container.subviews().iter() {
-        sub.setFrame(container_bounds);
+        set_view_frame_if_changed(&sub, container_bounds);
     }
 
     if let Some(mpv_win) = mpv_window {
         let win_rect = container.convertRect_toView(container_bounds, None);
         let screen_rect = host_window.convertRectToScreen(win_rect);
-        if screen_rect.size.width >= 1.0 && screen_rect.size.height >= 1.0 {
-            mpv_win.setFrame_display(screen_rect, true);
+        if screen_rect.size.width >= 1.0
+            && screen_rect.size.height >= 1.0
+            && !rects_approx_eq(mpv_win.frame(), screen_rect)
+        {
+            mpv_win.setFrame_display(screen_rect, false);
         }
     }
 }

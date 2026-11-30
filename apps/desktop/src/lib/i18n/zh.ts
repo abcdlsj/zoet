@@ -59,7 +59,6 @@ export const zhMessages: Messages = {
   "browse.toastClearedPlugin": "已清除 {name} 数据",
   "browse.toastClearPluginFailed": "清除插件数据失败",
   "browse.toastCopyFailed": "复制失败",
-  "browse.languageSwitchTip": "切换语言（{label}）",
 
   // Relative & Remaining Time
   "time.justNow": "刚刚",

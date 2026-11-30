@@ -145,6 +145,21 @@ impl NativeCompositor {
         self.inner.sync_bounds(window, mode, rect);
     }
 
+    /// Synchronizes companion window positions when the host window moves without changing size.
+    /// On macOS, subviews share `contentView.bounds` and the auxiliary mpv window is attached via
+    /// `addChildWindow:ordered:` so WindowServer moves everything in lockstep at 120Hz; touching
+    /// AppKit frames during `WindowEvent::Moved` would invalidate glass & shadow caches per frame.
+    pub fn sync_on_move(&self, window: &WebviewWindow) {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = window;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.sync_bounds(window);
+        }
+    }
+
     pub fn sync_hud_glass_surfaces(&self, window: &WebviewWindow, surfaces: Vec<HudGlassSurface>) {
         #[cfg(target_os = "macos")]
         self.inner.sync_hud_glass_surfaces(window, surfaces);

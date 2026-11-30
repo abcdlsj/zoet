@@ -62,7 +62,6 @@ interface BrowseViewProps {
   snapshot: PlaybackSnapshot;
   updateStatus?: UpdateStatus;
   onActivateUpdate?: () => void;
-  onToggleLanguage?: () => void;
   onOpenSettings: () => void;
   onOpenCommandPalette: () => void;
   onOpenUrlDialog: () => void;
@@ -236,13 +235,21 @@ export function BrowseView(props: BrowseViewProps) {
         class="browse-drag-strip"
         classList={{ "is-macos": props.os === "macos" }}
         onMouseDown={(e) => {
-          if (e.button !== 0 || (e.target as HTMLElement).closest("button")) {
+          if (
+            e.button !== 0 ||
+            e.detail >= 2 ||
+            (e.target as HTMLElement).closest("button, a, input, select, [role='button']")
+          ) {
             return;
           }
+          e.preventDefault();
           props.onStartDrag();
         }}
         onDblClick={(e) => {
-          if (props.os === "macos" || (e.target as HTMLElement).closest("button")) {
+          if (
+            props.os === "macos" ||
+            (e.target as HTMLElement).closest("button, a, input, select, [role='button']")
+          ) {
             return;
           }
           props.onToggleMaximize();
@@ -272,21 +279,6 @@ export function BrowseView(props: BrowseViewProps) {
               status={props.updateStatus!}
               onActivate={() => props.onActivateUpdate?.()}
             />
-          </Show>
-          <Show when={props.onToggleLanguage}>
-            <button
-              type="button"
-              class="strip-lang-btn"
-              title={t("browse.languageSwitchTip", {
-                label: currentLocale() === "zh" ? "English" : "简体中文",
-              })}
-              aria-label={t("browse.languageSwitchTip", {
-                label: currentLocale() === "zh" ? "English" : "简体中文",
-              })}
-              onClick={() => props.onToggleLanguage?.()}
-            >
-              {currentLocale() === "zh" ? "中" : "EN"}
-            </button>
           </Show>
           <button
             type="button"

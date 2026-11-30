@@ -1289,35 +1289,6 @@ input:focus-visible {
   gap: 4px;
 }
 
-.strip-lang-btn {
-  height: 26px;
-  min-width: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--browse-border);
-  border-radius: 7px;
-  background: var(--browse-surface-subtle);
-  color: var(--browse-text-secondary);
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition:
-    background 120ms ease-out,
-    color 120ms ease-out,
-    border-color 120ms ease-out;
-}
-
-.strip-lang-btn:hover {
-  background: var(--browse-surface-hover);
-  border-color: var(--browse-border-strong);
-  color: var(--browse-text);
-}
-
 .browse-plugins-btn.has-count {
   width: auto;
   padding: 0 9px;
@@ -1355,7 +1326,11 @@ input:focus-visible {
 }
 
 :root[data-window-opaque="true"] .browse-root,
-:root[data-window-opaque="true"] .settings-window-shell {
+:root[data-window-opaque="true"] .settings-window-shell,
+:root[data-glass="liquidGlass"] .browse-root,
+:root[data-glass="liquidGlass"] .settings-window-shell,
+:root[data-glass="vibrancy"] .browse-root,
+:root[data-glass="vibrancy"] .settings-window-shell {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

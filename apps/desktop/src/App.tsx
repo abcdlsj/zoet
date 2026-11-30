@@ -614,6 +614,8 @@ export function App() {
     }
   }
 
+  let lastGlassSyncKey = "";
+
   function scheduleGlassSync() {
     if (glassMaterial() === "css") return;
     if (glassSyncRaf !== undefined) {
@@ -622,7 +624,10 @@ export function App() {
     glassSyncRaf = requestAnimationFrame(() => {
       glassSyncRaf = undefined;
       if (mode() !== "play" || !playCanvasEl) {
-        void ipc.syncHudGlassSurfaces([]);
+        if (lastGlassSyncKey !== "") {
+          lastGlassSyncKey = "";
+          void ipc.syncHudGlassSurfaces([]);
+        }
         return;
       }
       const nodes = playCanvasEl.querySelectorAll<HTMLElement>("[data-glass-id]");
@@ -648,14 +653,19 @@ export function App() {
         const radius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
         surfaces.push({
           id,
-          x: rect.left,
-          y: rect.top,
-          width: rect.width,
-          height: rect.height,
-          cornerRadius: radius,
+          x: Math.round(rect.left * 2) / 2,
+          y: Math.round(rect.top * 2) / 2,
+          width: Math.round(rect.width * 2) / 2,
+          height: Math.round(rect.height * 2) / 2,
+          cornerRadius: Math.round(radius * 2) / 2,
           opacity: 1,
         });
       }
+      const nextKey = surfaces
+        .map((s) => `${s.id}:${s.x},${s.y},${s.width},${s.height},${s.cornerRadius},${s.opacity}`)
+        .join("|");
+      if (nextKey === lastGlassSyncKey) return;
+      lastGlassSyncKey = nextKey;
       void ipc.syncHudGlassSurfaces(surfaces);
     });
   }
@@ -2139,12 +2149,23 @@ export function App() {
   }
 
   onMount(() => {
+    let resizeRaf: number | undefined;
+    let resizeStateTimer: ReturnType<typeof setTimeout> | undefined;
     const onResize = () => {
-      setWindowSize({ width: window.innerWidth, height: window.innerHeight });
-      void ipc.isWindowFullscreen().then((fs) => setFullscreen(fs));
-      if (os() !== "macos") {
-        void ipc.isWindowMaximized().then((m) => setMaximized(m));
+      if (resizeRaf === undefined) {
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = undefined;
+          setWindowSize({ width: window.innerWidth, height: window.innerHeight });
+        });
       }
+      if (resizeStateTimer) clearTimeout(resizeStateTimer);
+      resizeStateTimer = setTimeout(() => {
+        resizeStateTimer = undefined;
+        void ipc.isWindowFullscreen().then((fs) => setFullscreen(fs));
+        if (os() !== "macos") {
+          void ipc.isWindowMaximized().then((m) => setMaximized(m));
+        }
+      }, 120);
     };
     const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
     const onThemeChange = () => {
@@ -2406,6 +2427,8 @@ export function App() {
 
     onCleanup(() => {
       disposed = true;
+      if (resizeRaf !== undefined) cancelAnimationFrame(resizeRaf);
+      if (resizeStateTimer) clearTimeout(resizeStateTimer);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", executeShortcut);
       window.removeEventListener("keyup", handleKeyUp);
@@ -2468,12 +2491,6 @@ export function App() {
             snapshot={snapshot()}
             updateStatus={autoUpdate.status()}
             onActivateUpdate={() => void autoUpdate.triggerUpdate()}
-            onToggleLanguage={() => {
-              const nextLang = currentLocale() === "zh" ? "en" : "zh";
-              const next = saveAppSettings({ ...appSettings(), language: nextLang });
-              applyExternalSettings(next);
-              void ipc.broadcastSettings(next);
-            }}
             onOpenSettings={() => void ipc.openSettingsWindow()}
             onOpenCommandPalette={openCommandPalette}
             onOpenUrlDialog={openUrlModal}

@@ -387,7 +387,10 @@ pub fn run() {
                         let _ = win_for_events.emit("zoet://upscale-status", status);
                     }
                 }
-                WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                WindowEvent::Moved(_) => {
+                    comp_for_events.sync_on_move(&win_for_events);
+                }
+                WindowEvent::ScaleFactorChanged { .. } => {
                     comp_for_events.sync_bounds(&win_for_events);
                 }
                 WindowEvent::Destroyed => {

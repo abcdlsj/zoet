@@ -57,7 +57,6 @@ export const enMessages = {
   "browse.toastClearedPlugin": "Cleared {name} data",
   "browse.toastClearPluginFailed": "Failed to clear plugin data",
   "browse.toastCopyFailed": "Copy failed",
-  "browse.languageSwitchTip": "Switch language ({label})",
 
   // Relative & Remaining Time
   "time.justNow": "Just now",
