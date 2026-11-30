@@ -259,6 +259,9 @@ impl CommandCore {
     pub fn stop_playback(&self, host: &dyn HostWindowBridge) -> Result<(), String> {
         host.set_viewport(WindowMode::Browse, None);
         host.set_window_controls_visible(true);
+        if let Ok(mut mgr) = self.upscale.lock() {
+            mgr.clear_source_geometry();
+        }
         self.engine.stop().map_err(|e| e.to_string())
     }
 

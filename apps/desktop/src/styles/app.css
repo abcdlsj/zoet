@@ -540,32 +540,6 @@ input:focus-visible {
   pointer-events: none;
 }
 
-.seek-shimmer {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-pill);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.seek-shimmer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 44%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.46) 35%,
-    rgba(255, 255, 255, 0.96) 50%,
-    rgba(255, 255, 255, 0.46) 65%,
-    rgba(255, 255, 255, 0) 100%
-  );
-  will-change: transform;
-  animation: zoet-rail-shimmer 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
 .seek-hover-preview {
   position: absolute;
   inset: 0 auto 0 0;
@@ -1004,13 +978,26 @@ input:focus-visible {
 }
 
 .osc-popover-tracks {
-  width: 232px;
+  width: 236px;
+}
+
+.osc-popover-upscale {
+  width: 256px;
+}
+
+.osc-popover-upscale .popover-list {
+  max-height: none;
+  overflow: visible;
+  gap: 2px;
 }
 
 .popover-header-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 8px 1px;
 }
 
 .popover-header {
@@ -1019,6 +1006,23 @@ input:focus-visible {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-secondary);
+}
+
+.popover-section > .popover-header {
+  padding: 2px 8px 1px;
+}
+
+.popover-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 30px;
+  padding: 2px 8px;
+}
+
+.popover-action-row.is-disabled .popover-item-label {
+  opacity: 0.45;
 }
 
 .popover-speed-grid {
@@ -1048,12 +1052,21 @@ input:focus-visible {
   transition:
     background 110ms ease-out,
     color 110ms ease-out,
-    border-color 110ms ease-out;
+    border-color 110ms ease-out,
+    opacity 110ms ease-out;
 }
 
-.popover-chip:hover,
-.popover-toggle-pill:hover,
-.delay-btn:hover {
+.popover-toggle-pill {
+  height: 24px;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.popover-chip:hover:not(:disabled),
+.popover-toggle-pill:hover:not(:disabled),
+.delay-btn:hover:not(:disabled) {
   background: var(--control-hover);
   color: var(--text-primary);
 }
@@ -1087,8 +1100,8 @@ input:focus-visible {
   font-family: var(--font-sans);
   font-size: 11.5px;
   min-height: 28px;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1098,10 +1111,11 @@ input:focus-visible {
   transition:
     background 100ms ease-out,
     color 100ms ease-out,
+    opacity 110ms ease-out,
     transform 90ms var(--ease-spring);
 }
 
-.popover-item:hover {
+.popover-item:hover:not(:disabled) {
   background: var(--control-hover);
   color: var(--text-primary);
 }
@@ -1110,10 +1124,20 @@ input:focus-visible {
   transform: scale(0.985);
 }
 
+.popover-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 .popover-item.is-selected {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+.popover-item.is-selected:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
 
 .popover-item-label {
@@ -1133,9 +1157,10 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   color: var(--text-secondary);
-  padding-top: 2px;
+  padding: 2px 8px 0;
 }
 
 .delay-controls {
@@ -1153,7 +1178,7 @@ input:focus-visible {
 .popover-divider {
   height: 1px;
   background: var(--glass-border);
-  margin: 2px 0;
+  margin: 2px 4px;
 }
 
 /* ---------- Translucent Play Mode Context Menu ---------- */
@@ -1493,9 +1518,7 @@ input:focus-visible {
   .settings-tab-panel,
   .play-loading-shimmer,
   .play-edge-loading-shimmer,
-  .seek-shimmer::after,
   .stats-loading-bar::after,
-  .mobile-seek-shimmer::after,
   .mobile-art-shimmer,
   .update-pill--busy::after {
     animation: none;
@@ -2167,34 +2190,43 @@ input:focus-visible {
 }
 
 .popover-badge {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
-  padding: 2px 6px;
+  line-height: 1;
+  padding: 3px 7px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.14);
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .popover-item-stack {
   align-items: center;
+  padding: 6px 8px;
 }
 
 .popover-item-copy {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
 .popover-item-caption {
   font-size: 10px;
+  line-height: 1.25;
   color: var(--text-muted);
 }
 
 .popover-note {
-  font-size: 10.5px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--text-secondary);
-  padding: 2px 4px;
+  padding: 6px 8px;
+  margin: 1px 0 2px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .popover-toggle-pill:disabled {

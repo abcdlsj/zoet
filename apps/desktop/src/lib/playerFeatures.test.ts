@@ -36,7 +36,11 @@ import {
   type PlaybackStats,
   type UpscaleStatus,
 } from "./types";
-import { upscaleBadge } from "./upscaleBadge";
+import {
+  formatUpscaleBypassReason,
+  isUpscaleUnavailable,
+  upscaleBadge,
+} from "./upscaleBadge";
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -343,6 +347,53 @@ describe("upscale badge", () => {
     );
     expect(overload?.tone).toBe("overload");
     expect(overload?.text).toBe("Anime4K · Denoise · GPU Overload");
+  });
+
+  it("reports localized bypass reasons and disables upscale presets on native 4K sources", () => {
+    const native4kOff = status({
+      selectedPreset: "off",
+      effectivePreset: "off",
+      autoBypassed: false,
+      bypassReason: "Bypassed for native 2160p source",
+      bypassKind: { kind: "nativeHighRes", sourceHeight: 2160 },
+    });
+    expect(upscaleBadge(native4kOff, "zh")).toBeNull();
+    expect(isUpscaleUnavailable(native4kOff)).toBe(true);
+    expect(formatUpscaleBypassReason(native4kOff, "zh")).toContain("2160p");
+    expect(formatUpscaleBypassReason(native4kOff, "en")).toContain("2160p");
+
+    const meetsVp = status({
+      bypassKind: { kind: "meetsViewport", sourceHeight: 1080 },
+    });
+    expect(formatUpscaleBypassReason(meetsVp, "zh")).toContain("1080p");
+
+    const menu = buildPlayerContextMenu({
+      snapshot: { ...INITIAL_SNAPSHOT, path: "/movies/4k.mkv" },
+      upscale: native4kOff,
+      fullscreen: false,
+      pinned: false,
+      statsVisible: false,
+      aspectOverride: null,
+      seekStepSeconds: 5,
+      os: "macos",
+      locale: "zh",
+    });
+    const upscaleMenu = menu.find((n) => n.kind === "submenu" && n.id === "upscale");
+    expect(upscaleMenu && upscaleMenu.kind === "submenu").toBe(true);
+    if (upscaleMenu && upscaleMenu.kind === "submenu") {
+      const info = upscaleMenu.children.find((n) => n.kind === "action" && n.id === "upscaleInfo");
+      const off = upscaleMenu.children.find((n) => n.kind === "action" && n.id === "upscale:off");
+      const clean = upscaleMenu.children.find(
+        (n) => n.kind === "action" && n.id === "upscale:animeClean",
+      );
+      const split = upscaleMenu.children.find(
+        (n) => n.kind === "action" && n.id === "splitCompare",
+      );
+      expect(info?.kind === "action" && info.disabled && info.label.includes("2160p")).toBe(true);
+      expect(off?.kind === "action" && !off.disabled).toBe(true);
+      expect(clean?.kind === "action" && clean.disabled).toBe(true);
+      expect(split?.kind === "action" && split.disabled).toBe(true);
+    }
   });
 });
 

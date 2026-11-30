@@ -7,7 +7,11 @@ import {
   formatTimecode,
 } from "../lib/format";
 import { currentLocale, t, type MessageKey } from "../lib/i18n";
-import { upscaleBadge } from "../lib/upscaleBadge";
+import {
+  formatUpscaleBypassReason,
+  isUpscaleUnavailable,
+  upscaleBadge,
+} from "../lib/upscaleBadge";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "../lib/types";
 import {
   CheckIcon,
@@ -32,7 +36,6 @@ interface FloatingOscProps {
   upscaleStatus: UpscaleStatus;
   markers: TimelineMarker[];
   capabilities: PlaybackCapabilities;
-  loading?: boolean;
   visible: boolean;
   fullscreen: boolean;
   seekStepSeconds?: number;
@@ -320,6 +323,9 @@ export function FloatingOsc(props: FloatingOscProps) {
   const isNonDefaultSpeed = () => Math.abs(props.snapshot.speed - 1.0) > 0.01;
   const isUpscaleSelected = () => props.upscaleStatus.selectedPreset !== "off";
   const isUpscaleLit = () => props.upscaleStatus.effectivePreset !== "off";
+  const upscaleUnavailable = () => isUpscaleUnavailable(props.upscaleStatus);
+  const upscaleBypassNote = () =>
+    formatUpscaleBypassReason(props.upscaleStatus, currentLocale());
   const hasSubDelay = () => Math.abs(props.snapshot.subDelay) > 0.001;
   const subtitlesActive = () =>
     props.snapshot.subVisible && props.snapshot.activeSubId !== null;
@@ -331,7 +337,9 @@ export function FloatingOsc(props: FloatingOscProps) {
 
   const upscaleTooltip = () => {
     const badge = upscaleBadge(props.upscaleStatus, currentLocale());
-    return badge ? t("osc.upscaleTipActive", { badge: badge.text }) : t("osc.upscaleTipOff");
+    if (badge) return t("osc.upscaleTipActive", { badge: badge.text });
+    const note = upscaleBypassNote();
+    return note ? `${t("osc.upscaleTipOff")} · ${note}` : t("osc.upscaleTipOff");
   };
 
   const tracksTooltip = () => {
@@ -349,7 +357,7 @@ export function FloatingOsc(props: FloatingOscProps) {
         ? t("osc.splitDisableTip")
         : t("osc.splitEnableTip");
     }
-    return props.upscaleStatus.autoBypassed
+    return upscaleUnavailable()
       ? t("osc.splitBypassedTip")
       : t("osc.splitNeedPresetTip");
   };
@@ -421,43 +429,60 @@ export function FloatingOsc(props: FloatingOscProps) {
 
       {/* Quick Popover: GPU Super-Resolution (DESIGN.md §4.1 & §6.3) */}
       <Show when={props.activePopover === "upscale"}>
-        <div class="osc-popover osc-popover-tracks glass-surface" data-glass-id="popover" role="menu">
+        <div
+          class="osc-popover osc-popover-upscale glass-surface"
+          data-glass-id="popover"
+          role="menu"
+        >
           <div class="popover-header-row">
             <span class="popover-header">{t("osc.upscaleHeader")}</span>
-            <Show when={props.upscaleStatus.autoBypassed}>
-              <span class="popover-badge" title={props.upscaleStatus.bypassReason ?? undefined}>
-                {t("osc.upscaleBypassed")}
+            <Show when={upscaleUnavailable()}>
+              <span class="popover-badge" title={upscaleBypassNote() ?? undefined}>
+                {props.upscaleStatus.autoBypassed
+                  ? t("osc.upscaleBypassed")
+                  : t("osc.upscaleUnavailable")}
               </span>
             </Show>
           </div>
+          <Show when={upscaleBypassNote()}>
+            {(note) => <div class="popover-note">{note()}</div>}
+          </Show>
           <div class="popover-list">
             <For each={UPSCALE_PRESETS}>
-              {(item) => (
-                <button
-                  type="button"
-                  class="popover-item popover-item-stack"
-                  classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.id }}
-                  onClick={() => props.onSelectUpscalePreset(item.id)}
-                >
-                  <div class="popover-item-copy">
-                    <span class="popover-item-label">{t(item.labelKey)}</span>
-                    <span class="popover-item-caption">{t(item.captionKey)}</span>
-                  </div>
-                  <Show when={props.upscaleStatus.selectedPreset === item.id}>
-                    <CheckIcon size={14} />
-                  </Show>
-                </button>
-              )}
+              {(item) => {
+                const disabled = () => item.id !== "off" && upscaleUnavailable();
+                return (
+                  <button
+                    type="button"
+                    class="popover-item popover-item-stack"
+                    classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.id }}
+                    disabled={disabled()}
+                    title={disabled() ? (upscaleBypassNote() ?? undefined) : undefined}
+                    onClick={() => props.onSelectUpscalePreset(item.id)}
+                  >
+                    <div class="popover-item-copy">
+                      <span class="popover-item-label">{t(item.labelKey)}</span>
+                      <span class="popover-item-caption">{t(item.captionKey)}</span>
+                    </div>
+                    <Show when={props.upscaleStatus.selectedPreset === item.id}>
+                      <CheckIcon size={14} />
+                    </Show>
+                  </button>
+                );
+              }}
             </For>
           </div>
-          <Show when={props.upscaleStatus.bypassReason}>
-            <div class="popover-note">{props.upscaleStatus.bypassReason}</div>
-          </Show>
           <div class="popover-divider" />
-          <div class="popover-header-row">
+          <div
+            class="popover-action-row"
+            classList={{ "is-disabled": props.upscaleStatus.effectivePreset === "off" }}
+            title={splitCompareTooltip()}
+          >
             <span class="popover-item-label">{t("osc.splitCompare")}</span>
             <button
               type="button"
+              role="switch"
+              aria-checked={props.upscaleStatus.splitCompare}
               class="popover-toggle-pill"
               classList={{ "is-selected": props.upscaleStatus.splitCompare }}
               disabled={props.upscaleStatus.effectivePreset === "off"}
@@ -637,11 +662,8 @@ export function FloatingOsc(props: FloatingOscProps) {
             </div>
           </Show>
 
-          <div class="seek-rail" classList={{ "is-loading": Boolean(props.loading) }}>
+          <div class="seek-rail">
             <div class="seek-buffered" style={{ width: `${bufferedPct()}%` }} />
-            <Show when={props.loading}>
-              <div class="seek-shimmer" aria-hidden="true" />
-            </Show>
             <Show when={hoverTime() !== null && scrubTime() === null}>
               <div class="seek-hover-preview" style={{ width: `${hoverPercent()}%` }} />
             </Show>

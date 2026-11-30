@@ -1,6 +1,7 @@
 import { formatSpeed } from "./format";
 import { formatMessage, type Locale } from "./i18n";
 import type { PlayerMenuAction } from "./playerMenu";
+import { formatUpscaleBypassReason, isUpscaleUnavailable } from "./upscaleBadge";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "./types";
 
 export type ContextMenuNode =
@@ -393,24 +394,44 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
       id: "upscale",
       label: upscale.autoBypassed ? m("menu.upscaleBypassed") : m("menu.upscale"),
       disabled: !hasMedia,
-      children: [
-        ...UPSCALE_OPTIONS.map<ContextMenuNode>((opt) => ({
-          kind: "action",
-          id: `upscale:${opt.preset}`,
-          label: m(opt.key),
-          checked: upscale.selectedPreset === opt.preset,
-          action: { type: "upscale", preset: opt.preset },
-        })),
-        { kind: "separator", id: "sep-upscale" },
-        {
-          kind: "action",
-          id: "splitCompare",
-          label: m("osc.splitCompare"),
-          checked: upscale.splitCompare,
-          disabled: upscale.selectedPreset === "off",
-          action: { type: "splitCompare" },
-        },
-      ],
+      children: (() => {
+        const unavailable = isUpscaleUnavailable(upscale);
+        const bypassNote = formatUpscaleBypassReason(upscale, loc);
+        const items: ContextMenuNode[] = [];
+        if (bypassNote) {
+          items.push(
+            {
+              kind: "action",
+              id: "upscaleInfo",
+              label: bypassNote,
+              disabled: true,
+            },
+            { kind: "separator", id: "sep-upscale-info" },
+          );
+        }
+        for (const opt of UPSCALE_OPTIONS) {
+          items.push({
+            kind: "action",
+            id: `upscale:${opt.preset}`,
+            label: m(opt.key),
+            checked: upscale.selectedPreset === opt.preset,
+            disabled: opt.preset !== "off" && unavailable,
+            action: { type: "upscale", preset: opt.preset },
+          });
+        }
+        items.push(
+          { kind: "separator", id: "sep-upscale" },
+          {
+            kind: "action",
+            id: "splitCompare",
+            label: m("osc.splitCompare"),
+            checked: upscale.splitCompare,
+            disabled: upscale.effectivePreset === "off",
+            action: { type: "splitCompare" },
+          },
+        );
+        return items;
+      })(),
     },
     { kind: "separator", id: "sep-3" },
     {

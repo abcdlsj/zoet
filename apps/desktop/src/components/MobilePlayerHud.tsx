@@ -5,8 +5,12 @@ import type {
 } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatRemainingTime, formatSignedSeconds, formatSpeed, formatTimecode } from "../lib/format";
-import { t, type MessageKey } from "../lib/i18n";
+import { currentLocale, t, type MessageKey } from "../lib/i18n";
 import * as ipc from "../lib/ipc";
+import {
+  formatUpscaleBypassReason,
+  isUpscaleUnavailable,
+} from "../lib/upscaleBadge";
 import {
   classifyPinchScale,
   classifySwipeAxis,
@@ -170,7 +174,6 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
   let doubleTapChainTotal = 0;
   let doubleTapChainAt = 0;
 
-  const isLoading = () => !props.streamReady || Boolean(props.snapshot.buffering);
   const displayPos = () => scrubTime() ?? seekPreview()?.target ?? props.snapshot.position;
   const duration = () => Math.max(0, props.snapshot.duration);
 
@@ -204,6 +207,9 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
   const isUpscaleLit = () => props.upscaleStatus.effectivePreset !== "off";
   const isUpscaleBypassed = () =>
     props.upscaleStatus.selectedPreset !== "off" && props.upscaleStatus.autoBypassed;
+  const upscaleUnavailable = () => isUpscaleUnavailable(props.upscaleStatus);
+  const upscaleBypassNote = () =>
+    formatUpscaleBypassReason(props.upscaleStatus, currentLocale());
   const hasSubDelay = () => Math.abs(props.snapshot.subDelay) > 0.001;
 
   const activeExternalSubtitleText = createMemo(() => {
@@ -619,8 +625,8 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
         </div>
       </div>
 
-      {/* Whisper-thin bottom shimmer while buffering mid-playback with HUD hidden */}
-      <Show when={props.streamReady && Boolean(props.snapshot.buffering) && (!hudVisible() || locked())}>
+      {/* Whisper-thin bottom shimmer while buffering mid-playback */}
+      <Show when={props.streamReady && Boolean(props.snapshot.buffering)}>
         <div class="mobile-edge-loading-bar" aria-hidden="true">
           <div class="play-loading-shimmer" />
         </div>
@@ -860,11 +866,8 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                   </Show>
                 </div>
               </Show>
-              <div class="mobile-seek-rail" classList={{ "is-loading": isLoading() }}>
+              <div class="mobile-seek-rail">
                 <div class="mobile-seek-buffered" style={{ width: `${bufferedPct()}%` }} />
-                <Show when={isLoading()}>
-                  <div class="mobile-seek-shimmer" aria-hidden="true" />
-                </Show>
                 <Show when={duration() > 0}>
                   <For each={props.markers}>
                     {(marker) => {
@@ -1024,48 +1027,59 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             <Show when={sheet() === "upscale"}>
               <div class="mobile-sheet-header-row">
                 <span class="mobile-sheet-header">{t("osc.upscaleMobileHeader")}</span>
-                <Show when={props.upscaleStatus.autoBypassed}>
-                  <span class="mobile-sheet-pill">{t("osc.upscaleBypassed")}</span>
+                <Show when={upscaleUnavailable()}>
+                  <span class="mobile-sheet-pill">
+                    {props.upscaleStatus.autoBypassed
+                      ? t("osc.upscaleBypassed")
+                      : t("osc.upscaleUnavailable")}
+                  </span>
                 </Show>
               </div>
-              <Show when={props.upscaleStatus.autoBypassed && props.upscaleStatus.bypassReason}>
+              <Show when={upscaleBypassNote()}>
                 {(reason) => <div class="mobile-upscale-bypass-note">{reason()}</div>}
               </Show>
               <div class="mobile-sheet-list">
                 <For each={MOBILE_UPSCALE_PRESETS}>
-                  {(item) => (
-                    <button
-                      type="button"
-                      class="mobile-sheet-row"
-                      classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.preset }}
-                      onClick={() => {
-                        props.onSelectUpscalePreset(item.preset);
-                        void ipc.iosHaptic("selection");
-                        showToast(
-                          item.preset === "off"
-                            ? t("osc.upscaleTipOff")
-                            : `${mobileUpscalePresetLabel(item.preset)}`,
-                        );
-                      }}
-                    >
-                      <span class="mobile-sheet-row-copy">
-                        <span>{t(item.labelKey)}</span>
-                        <span class="mobile-sheet-row-sub">{t(item.captionKey)}</span>
-                      </span>
-                      <Show when={props.upscaleStatus.selectedPreset === item.preset}>
-                        <CheckIcon size={16} />
-                      </Show>
-                    </button>
-                  )}
+                  {(item) => {
+                    const disabled = () => item.preset !== "off" && upscaleUnavailable();
+                    return (
+                      <button
+                        type="button"
+                        class="mobile-sheet-row"
+                        classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.preset }}
+                        disabled={disabled()}
+                        onClick={() => {
+                          props.onSelectUpscalePreset(item.preset);
+                          void ipc.iosHaptic("selection");
+                          showToast(
+                            item.preset === "off"
+                              ? t("osc.upscaleTipOff")
+                              : `${mobileUpscalePresetLabel(item.preset)}`,
+                          );
+                        }}
+                      >
+                        <span class="mobile-sheet-row-copy">
+                          <span>{t(item.labelKey)}</span>
+                          <span class="mobile-sheet-row-sub">{t(item.captionKey)}</span>
+                        </span>
+                        <Show when={props.upscaleStatus.selectedPreset === item.preset}>
+                          <CheckIcon size={16} />
+                        </Show>
+                      </button>
+                    );
+                  }}
                 </For>
               </div>
               <div class="mobile-sheet-divider" />
-              <div class="mobile-upscale-split-row">
+              <div
+                class="mobile-upscale-split-row"
+                classList={{ "is-disabled": props.upscaleStatus.effectivePreset === "off" }}
+              >
                 <span class="mobile-sheet-row-copy">
                   <span>{t("osc.splitCompare")}</span>
                   <span class="mobile-sheet-row-sub">
                     {props.upscaleStatus.effectivePreset === "off"
-                      ? props.upscaleStatus.autoBypassed
+                      ? upscaleUnavailable()
                         ? t("osc.splitBypassedTip")
                         : t("osc.splitNeedPresetTip")
                       : t("osc.splitEnableTip")}

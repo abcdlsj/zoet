@@ -53,6 +53,36 @@ pub struct UpscaleOverloadAlert {
     pub suggested_preset: UpscalePreset,
 }
 
+/// Structured reason why GPU super-resolution is currently unavailable or bypassed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UpscaleBypassKind {
+    /// Video source is already native 4K (>= 2160p).
+    #[serde(rename_all = "camelCase")]
+    NativeHighRes { source_height: u32 },
+    /// Video source height already meets or exceeds the current viewport height.
+    #[serde(rename_all = "camelCase")]
+    MeetsViewport { source_height: u32 },
+    /// Platform-level suspension (e.g. AirPlay, PiP, thermal throttling).
+    #[serde(rename_all = "camelCase")]
+    External { reason: String },
+}
+
+impl UpscaleBypassKind {
+    /// Human-readable English fallback message for native menus and logs.
+    pub fn fallback_message(&self) -> String {
+        match self {
+            Self::NativeHighRes { source_height } => {
+                format!("Bypassed for native {source_height}p source")
+            }
+            Self::MeetsViewport { source_height } => {
+                format!("Bypassed: source ({source_height}p) meets viewport")
+            }
+            Self::External { reason } => reason.clone(),
+        }
+    }
+}
+
 /// Complete upscaling pipeline status surfaced to the frontend Quick Popover & OSD.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +91,8 @@ pub struct UpscaleStatus {
     pub effective_preset: UpscalePreset,
     pub auto_bypassed: bool,
     pub bypass_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bypass_kind: Option<UpscaleBypassKind>,
     pub split_compare: bool,
     pub overload_alert: Option<UpscaleOverloadAlert>,
 }
@@ -72,6 +104,7 @@ impl Default for UpscaleStatus {
             effective_preset: UpscalePreset::Off,
             auto_bypassed: false,
             bypass_reason: None,
+            bypass_kind: None,
             split_compare: false,
             overload_alert: None,
         }
@@ -85,6 +118,28 @@ pub const DROP_RATE_THRESHOLD: f64 = 0.05;
 /// Sliding observation window (3 seconds) required before tripping the circuit breaker.
 pub const CIRCUIT_BREAKER_WINDOW: Duration = Duration::from_secs(3);
 
+/// Evaluates whether the current source and viewport geometry disallow GPU upscaling,
+/// independent of whether a preset is currently selected (`DESIGN.md` §4.1).
+pub fn evaluate_bypass_condition(
+    source_height: Option<u32>,
+    viewport_physical_height: Option<u32>,
+) -> Option<UpscaleBypassKind> {
+    let src_h = source_height?;
+    if src_h >= NATIVE_4K_HEIGHT {
+        return Some(UpscaleBypassKind::NativeHighRes {
+            source_height: src_h,
+        });
+    }
+    if let Some(vp_h) = viewport_physical_height {
+        if vp_h > 0 && src_h >= vp_h {
+            return Some(UpscaleBypassKind::MeetsViewport {
+                source_height: src_h,
+            });
+        }
+    }
+    None
+}
+
 /// Evaluates whether upscaling shaders should be bypassed for the given source
 /// height and current rendering viewport physical pixel height (`DESIGN.md` §4.1).
 pub fn evaluate_auto_bypass(
@@ -95,18 +150,8 @@ pub fn evaluate_auto_bypass(
     if preset == UpscalePreset::Off {
         return None;
     }
-    let src_h = source_height?;
-    if src_h >= NATIVE_4K_HEIGHT {
-        return Some(format!("Bypassed for native {src_h}p source"));
-    }
-    if let Some(vp_h) = viewport_physical_height {
-        if vp_h > 0 && src_h >= vp_h {
-            return Some(format!(
-                "Bypassed: source ({src_h}p) meets viewport ({vp_h}px)"
-            ));
-        }
-    }
-    None
+    evaluate_bypass_condition(source_height, viewport_physical_height)
+        .map(|kind| kind.fallback_message())
 }
 
 /// Resolves the ordered list of absolute GLSL shader file paths for a preset,
@@ -334,6 +379,15 @@ impl UpscaleManager {
         self.compute_effective()
     }
 
+    /// Clears the active video's source height when playback stops so stale
+    /// high-resolution bypass state does not carry over to the next file.
+    pub fn clear_source_geometry(&mut self) -> UpscaleStatus {
+        self.source_height = None;
+        self.overload_alert = None;
+        self.guard.reset();
+        self.status()
+    }
+
     pub fn record_frame_drops(
         &mut self,
         now: Instant,
@@ -352,18 +406,19 @@ impl UpscaleManager {
     }
 
     pub fn status(&self) -> UpscaleStatus {
-        let bypass_reason = if self.selected_preset == UpscalePreset::Off {
-            None
-        } else {
-            self.external_bypass_reason.clone().or_else(|| {
-                evaluate_auto_bypass(
-                    self.selected_preset,
-                    self.source_height,
-                    self.viewport_physical_height,
-                )
+        let bypass_kind = self
+            .external_bypass_reason
+            .as_ref()
+            .map(|reason| UpscaleBypassKind::External {
+                reason: reason.clone(),
             })
-        };
-        let auto_bypassed = bypass_reason.is_some();
+            .or_else(|| {
+                evaluate_bypass_condition(self.source_height, self.viewport_physical_height)
+            });
+        let bypass_reason = bypass_kind
+            .as_ref()
+            .map(UpscaleBypassKind::fallback_message);
+        let auto_bypassed = self.selected_preset != UpscalePreset::Off && bypass_kind.is_some();
         let effective_preset = if auto_bypassed {
             UpscalePreset::Off
         } else {
@@ -374,6 +429,7 @@ impl UpscaleManager {
             effective_preset,
             auto_bypassed,
             bypass_reason,
+            bypass_kind,
             split_compare: self.split_compare,
             overload_alert: self.overload_alert.clone(),
         }
@@ -471,6 +527,33 @@ mod tests {
         assert_eq!(s3.effective_preset, UpscalePreset::AnimeClean);
         assert!(!s3.auto_bypassed);
         assert_eq!(s3.bypass_reason, None);
+    }
+
+    #[test]
+    fn status_reports_bypass_condition_even_when_preset_is_off() {
+        let mut mgr = UpscaleManager::new(PathBuf::from("/nonexistent"));
+        let (s4k, _, _) = mgr.update_geometry(Some(2160), Some(1440));
+        assert_eq!(s4k.selected_preset, UpscalePreset::Off);
+        assert!(!s4k.auto_bypassed);
+        assert_eq!(
+            s4k.bypass_kind,
+            Some(UpscaleBypassKind::NativeHighRes {
+                source_height: 2160
+            })
+        );
+        assert!(s4k
+            .bypass_reason
+            .as_deref()
+            .is_some_and(|r| r.contains("2160p")));
+
+        let (selected, _, _) = mgr.set_preset(UpscalePreset::AnimeClean);
+        assert!(selected.auto_bypassed);
+        assert_eq!(selected.effective_preset, UpscalePreset::Off);
+
+        let cleared = mgr.clear_source_geometry();
+        assert!(!cleared.auto_bypassed);
+        assert_eq!(cleared.bypass_kind, None);
+        assert_eq!(cleared.effective_preset, UpscalePreset::AnimeClean);
     }
 
     #[test]

@@ -102,7 +102,11 @@ import {
   shouldIgnoreKeyTarget,
   type ShortcutAction,
 } from "./lib/shortcuts";
-import { upscaleBadge } from "./lib/upscaleBadge";
+import {
+  formatUpscaleBypassReason,
+  isUpscaleUnavailable,
+  upscaleBadge,
+} from "./lib/upscaleBadge";
 import { useAutoUpdate } from "./lib/useAutoUpdate";
 import {
   INITIAL_SNAPSHOT,
@@ -1208,13 +1212,12 @@ export function App() {
   async function selectUpscalePreset(preset: UpscalePreset) {
     const seq = ++upscaleReqSeq;
     const prev = upscaleStatus();
-    const optimisticBypassed = preset !== "off" && prev.autoBypassed;
+    const optimisticBypassed = preset !== "off" && isUpscaleUnavailable(prev);
     setUpscaleStatus({
       ...prev,
       selectedPreset: preset,
       effectivePreset: preset === "off" || optimisticBypassed ? "off" : preset,
       autoBypassed: optimisticBypassed,
-      bypassReason: preset === "off" ? null : prev.bypassReason,
       overloadAlert: null,
     });
     try {
@@ -1546,6 +1549,8 @@ export function App() {
         });
       }
 
+      const upscaleUnavailable = isUpscaleUnavailable(up);
+      const upscaleBypassNote = formatUpscaleBypassReason(up, currentLocale());
       const upscaleEntries: Array<{ preset: UpscalePreset; sub: string; kw: string[] }> = [
         { preset: "off", sub: t("osc.upscaleOffCaption"), kw: ["upscale", "shader", "off", "超分", "关闭"] },
         { preset: "animeClean", sub: t("osc.upscaleCleanCaption"), kw: ["upscale", "shader", "artcnn", "anime", "4k", "超分", "清晰"] },
@@ -1553,13 +1558,14 @@ export function App() {
         { preset: "cinemaSharp", sub: t("osc.upscaleCinemaCaption"), kw: ["upscale", "shader", "fsrcnnx", "cinema", "4k", "超分", "影院"] },
       ];
       for (const entry of upscaleEntries) {
+        const disabledForHighRes = entry.preset !== "off" && upscaleUnavailable;
         items.push({
           id: `cmd:upscale:${entry.preset}`,
           label: t("palette.upscaleItem", { name: presetLabel(entry.preset) }),
-          subtitle: entry.sub,
+          subtitle: disabledForHighRes && upscaleBypassNote ? upscaleBypassNote : entry.sub,
           category: "Super-Resolution",
           active: up.selectedPreset === entry.preset,
-          disabled: !hasMedia,
+          disabled: !hasMedia || disabledForHighRes,
           keywords: entry.kw,
           run: () => selectUpscalePreset(entry.preset),
         });
@@ -2745,8 +2751,8 @@ export function App() {
             </div>
           </div>
 
-          {/* Unobtrusive whisper-thin bottom shimmer while buffering mid-playback with HUD hidden */}
-          <Show when={streamReady() && Boolean(snapshot().buffering) && !hudVisible()}>
+          {/* Unobtrusive whisper-thin bottom shimmer while buffering mid-playback */}
+          <Show when={streamReady() && Boolean(snapshot().buffering)}>
             <div class="play-edge-loading-bar" aria-hidden="true">
               <div class="play-loading-shimmer" />
             </div>
@@ -2864,7 +2870,6 @@ export function App() {
             upscaleStatus={upscaleStatus()}
             markers={activeMarkers()}
             capabilities={activeCapabilities()}
-            loading={!streamReady() || Boolean(snapshot().buffering)}
             visible={hudVisible()}
             fullscreen={fullscreen()}
             seekStepSeconds={appSettings().seekStepSeconds}

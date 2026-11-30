@@ -19,11 +19,17 @@ export interface UpscaleOverloadAlert {
   suggestedPreset: UpscalePreset;
 }
 
+export type UpscaleBypassKind =
+  | { kind: "nativeHighRes"; sourceHeight: number }
+  | { kind: "meetsViewport"; sourceHeight: number }
+  | { kind: "external"; reason: string };
+
 export interface UpscaleStatus {
   selectedPreset: UpscalePreset;
   effectivePreset: UpscalePreset;
   autoBypassed: boolean;
   bypassReason: string | null;
+  bypassKind?: UpscaleBypassKind | null;
   splitCompare: boolean;
   overloadAlert: UpscaleOverloadAlert | null;
 }
@@ -33,6 +39,7 @@ export const INITIAL_UPSCALE_STATUS: UpscaleStatus = {
   effectivePreset: "off",
   autoBypassed: false,
   bypassReason: null,
+  bypassKind: null,
   splitCompare: false,
   overloadAlert: null,
 };

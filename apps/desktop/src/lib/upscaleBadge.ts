@@ -28,6 +28,30 @@ export interface UpscaleBadge {
   detail: string | null;
 }
 
+/** Whether super-resolution cannot engage for the current source/viewport/platform state. */
+export function isUpscaleUnavailable(status: UpscaleStatus): boolean {
+  return Boolean(status.autoBypassed || status.bypassKind || status.bypassReason);
+}
+
+/** Localized human-readable explanation for why super-resolution is bypassed or unavailable. */
+export function formatUpscaleBypassReason(
+  status: UpscaleStatus,
+  locale: Locale = "en",
+): string | null {
+  const kind = status.bypassKind;
+  if (kind) {
+    switch (kind.kind) {
+      case "nativeHighRes":
+        return formatMessage(locale, "osc.upscaleNative4kNote", { height: kind.sourceHeight });
+      case "meetsViewport":
+        return formatMessage(locale, "osc.upscaleMeetsViewportNote", { height: kind.sourceHeight });
+      case "external":
+        return kind.reason;
+    }
+  }
+  return status.bypassReason;
+}
+
 /** HUD badge for the super-resolution pipeline, or `null` when upscaling is off. */
 export function upscaleBadge(status: UpscaleStatus, locale: Locale = "en"): UpscaleBadge | null {
   if (status.selectedPreset === "off") return null;
@@ -43,7 +67,7 @@ export function upscaleBadge(status: UpscaleStatus, locale: Locale = "en"): Upsc
   } else if (status.autoBypassed) {
     tone = "bypassed";
     parts.push(formatMessage(locale, "osc.upscaleBypassed"));
-    detail = status.bypassReason;
+    detail = formatUpscaleBypassReason(status, locale);
   }
   if (status.splitCompare && tone !== "bypassed") parts.push("A/B");
   return { text: parts.join(" · "), tone, detail };

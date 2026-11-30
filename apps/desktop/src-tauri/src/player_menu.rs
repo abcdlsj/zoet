@@ -329,14 +329,27 @@ pub fn build_player_menu(ctx: &PlayerMenuContext) -> Vec<MenuNode> {
         ],
     ));
 
+    let upscale_unavailable = ctx.upscale.auto_bypassed
+        || ctx.upscale.bypass_kind.is_some()
+        || ctx.upscale.bypass_reason.is_some();
     let mut upscale = Vec::new();
+    if let Some(reason) = ctx.upscale.bypass_reason.as_deref() {
+        upscale.push(MenuNode::Action {
+            id: "upscaleInfo".to_string(),
+            label: reason.to_string(),
+            accelerator: None,
+            enabled: false,
+        });
+        upscale.push(MenuNode::Separator);
+    }
     for preset in UPSCALE_PRESETS {
-        upscale.push(check(
-            format!("upscale:{}", upscale_preset_id(preset)),
-            upscale_preset_label(preset),
-            None,
-            ctx.upscale.selected_preset == preset,
-        ));
+        upscale.push(MenuNode::Check {
+            id: format!("upscale:{}", upscale_preset_id(preset)),
+            label: upscale_preset_label(preset).to_string(),
+            accelerator: None,
+            checked: ctx.upscale.selected_preset == preset,
+            enabled: preset == UpscalePreset::Off || !upscale_unavailable,
+        });
     }
     upscale.push(MenuNode::Separator);
     upscale.push(MenuNode::Check {
@@ -344,17 +357,8 @@ pub fn build_player_menu(ctx: &PlayerMenuContext) -> Vec<MenuNode> {
         label: "A/B Split Compare".to_string(),
         accelerator: None,
         checked: ctx.upscale.split_compare,
-        enabled: ctx.upscale.selected_preset != UpscalePreset::Off,
+        enabled: ctx.upscale.effective_preset != UpscalePreset::Off,
     });
-    if let Some(reason) = ctx.upscale.bypass_reason.as_deref() {
-        upscale.push(MenuNode::Separator);
-        upscale.push(MenuNode::Action {
-            id: "upscaleInfo".to_string(),
-            label: reason.to_string(),
-            accelerator: None,
-            enabled: false,
-        });
-    }
     let upscale_title = match (ctx.upscale.selected_preset, ctx.upscale.auto_bypassed) {
         (UpscalePreset::Off, _) => "Super-Resolution".to_string(),
         (_, true) => "Super-Resolution (Bypassed)".to_string(),
@@ -735,6 +739,18 @@ mod tests {
         assert!(matches!(
             find(&menu, "upscaleInfo"),
             Some(MenuNode::Action { label, enabled: false, .. }) if label.contains("2160p")
+        ));
+        assert!(matches!(
+            find(&menu, "upscale:animeClean"),
+            Some(MenuNode::Check { enabled: false, .. })
+        ));
+        assert!(matches!(
+            find(&menu, "upscale:off"),
+            Some(MenuNode::Check { enabled: true, .. })
+        ));
+        assert!(matches!(
+            find(&menu, "splitCompare"),
+            Some(MenuNode::Check { enabled: false, .. })
         ));
         assert!(matches!(
             find(&menu, "togglePause"),

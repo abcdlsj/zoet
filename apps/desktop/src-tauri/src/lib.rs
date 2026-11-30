@@ -378,27 +378,33 @@ pub fn run() {
                 WindowEvent::Resized(size) => {
                     comp_for_events.sync_bounds(&win_for_events);
                     let changed = upscale_for_events.lock().ok().and_then(|mut mgr| {
-                        let prev = mgr.status().effective_preset;
+                        let prev = mgr.status();
                         let (status, shaders, deband) =
                             mgr.update_geometry(None, Some(size.height));
-                        (status.effective_preset != prev).then_some((status, shaders, deband))
+                        let chain_changed = status.effective_preset != prev.effective_preset
+                            || status.split_compare != prev.split_compare;
+                        let status_changed = status != prev;
+                        (chain_changed || status_changed)
+                            .then_some((status, shaders, deband, chain_changed))
                     });
-                    if let Some((status, shaders, deband)) = changed {
-                        let gen = upscale_gen_for_events.fetch_add(1, Ordering::AcqRel) + 1;
-                        let gen_ref = Arc::clone(&upscale_gen_for_events);
-                        let eng = Arc::clone(&engine_for_events);
-                        let status_bg = status.clone();
-                        tauri::async_runtime::spawn_blocking(move || {
-                            if gen_ref.load(Ordering::Acquire) != gen {
-                                return;
-                            }
-                            let _ = CommandCore::apply_upscale_chain_to(
-                                eng.as_ref(),
-                                &status_bg,
-                                &shaders,
-                                deband,
-                            );
-                        });
+                    if let Some((status, shaders, deband, chain_changed)) = changed {
+                        if chain_changed {
+                            let gen = upscale_gen_for_events.fetch_add(1, Ordering::AcqRel) + 1;
+                            let gen_ref = Arc::clone(&upscale_gen_for_events);
+                            let eng = Arc::clone(&engine_for_events);
+                            let status_bg = status.clone();
+                            tauri::async_runtime::spawn_blocking(move || {
+                                if gen_ref.load(Ordering::Acquire) != gen {
+                                    return;
+                                }
+                                let _ = CommandCore::apply_upscale_chain_to(
+                                    eng.as_ref(),
+                                    &status_bg,
+                                    &shaders,
+                                    deband,
+                                );
+                            });
+                        }
                         let _ = win_for_events.emit("zoet://upscale-status", status);
                     }
                 }

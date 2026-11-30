@@ -41,6 +41,6 @@ pub use types::{
     WindowMode, WindowsCompositionMode,
 };
 pub use upscale::{
-    evaluate_auto_bypass, resolve_shader_chain, DropFrameGuard, UpscaleManager,
-    UpscaleOverloadAlert, UpscalePreset, UpscaleStatus,
+    evaluate_auto_bypass, evaluate_bypass_condition, resolve_shader_chain, DropFrameGuard,
+    UpscaleBypassKind, UpscaleManager, UpscaleOverloadAlert, UpscalePreset, UpscaleStatus,
 };
