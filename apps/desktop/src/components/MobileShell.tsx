@@ -38,6 +38,8 @@ export interface BackgroundAudioBanner {
   subtitle?: string;
   posterUrl?: string;
   paused: boolean;
+  buffering?: boolean;
+  progress?: number;
 }
 
 interface MobileShellProps {
@@ -677,6 +679,15 @@ export function MobileShell(props: MobileShellProps) {
       <Show when={showBgBanner() ? props.backgroundAudio : null}>
         {(bg) => (
           <div class="mobile-bg-audio-bar">
+            <div class="mobile-bg-audio-rail" aria-hidden="true">
+              <div
+                class="mobile-bg-audio-fill"
+                style={{ width: `${Math.round((bg().progress ?? 0) * 1000) / 10}%` }}
+              />
+              <Show when={bg().buffering}>
+                <span class="mobile-bg-audio-shimmer" />
+              </Show>
+            </div>
             <button
               type="button"
               class="mobile-bg-audio-main"

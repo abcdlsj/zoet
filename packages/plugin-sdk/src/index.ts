@@ -63,6 +63,7 @@ export interface PlaybackProgressEvent {
   positionSeconds: number;
   durationSeconds: number;
   paused: boolean;
+  buffering?: boolean;
   volume: number;
   speed?: number;
   audioTrackId?: number | null;

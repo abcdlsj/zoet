@@ -252,6 +252,17 @@ export function ChevronLeftIcon(props: IconProps) {
   );
 }
 
+export function NotesIcon(props: IconProps) {
+  const s = () => props.size ?? 15;
+  return (
+    <svg width={s()} height={s()} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" class={props.class} aria-hidden="true">
+      <path d="M5 6h14" />
+      <path d="M5 11h14" />
+      <path d="M5 16h9" />
+    </svg>
+  );
+}
+
 export function MoreHorizontalIcon(props: IconProps) {
   const s = () => props.size ?? 16;
   return (

@@ -49,6 +49,7 @@ export function App() {
   const [lastLibraryId, setLastLibraryId] = createSignal<string | null>(null);
   const [homeData, setHomeData] = createSignal<HomeData | null>(null);
   const [homeLoading, setHomeLoading] = createSignal(false);
+  const [refreshSpinning, setRefreshSpinning] = createSignal(false);
   const [homeError, setHomeError] = createSignal("");
   const [refreshToken, setRefreshToken] = createSignal(0);
   const [serverSheetOpen, setServerSheetOpen] = createSignal(false);
@@ -57,7 +58,10 @@ export function App() {
   let scrollEl: HTMLDivElement | undefined;
   let librarySearchEl: HTMLInputElement | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshSpinTimer: ReturnType<typeof setTimeout> | undefined;
   let homeLoadSeq = 0;
+
+  const isRefreshing = () => homeLoading() || refreshSpinning();
 
   const apiClient = createMemo<EmbyApiClient | null>(() => {
     const active = session();
@@ -379,6 +383,13 @@ export function App() {
   };
 
   const handleRefresh = () => {
+    if (isRefreshing()) return;
+    setRefreshSpinning(true);
+    if (refreshSpinTimer) clearTimeout(refreshSpinTimer);
+    refreshSpinTimer = setTimeout(() => {
+      refreshSpinTimer = undefined;
+      setRefreshSpinning(false);
+    }, 650);
     apiClient()?.clearCache();
     setRefreshToken((n) => n + 1);
     void loadWorkspaceData();
@@ -555,6 +566,7 @@ export function App() {
       playback.detach();
       imageCache.clear();
       if (toastTimer) clearTimeout(toastTimer);
+      if (refreshSpinTimer) clearTimeout(refreshSpinTimer);
       host.dispose();
     });
   });
@@ -658,10 +670,10 @@ export function App() {
                             class="zs-mobile-circle-btn"
                             aria-label={t("sidebar.refreshLibrary")}
                             title={t("sidebar.refreshLibrary")}
-                            disabled={homeLoading()}
+                            aria-busy={isRefreshing()}
                             onClick={handleRefresh}
                           >
-                            <RefreshIcon size={16} class={homeLoading() ? "is-spinning" : ""} />
+                            <RefreshIcon size={16} class={isRefreshing() ? "is-spinning" : ""} />
                           </button>
                           <button
                             type="button"
@@ -731,6 +743,16 @@ export function App() {
                       </div>
                       <h1 class="zs-mobile-detail-title">{detailTitleHint()}</h1>
                       <div class="zs-mobile-detail-right">
+                        <button
+                          type="button"
+                          class="zs-mobile-circle-btn"
+                          aria-label={t("sidebar.refreshLibrary")}
+                          title={t("sidebar.refreshLibrary")}
+                          aria-busy={isRefreshing()}
+                          onClick={handleRefresh}
+                        >
+                          <RefreshIcon size={15} class={isRefreshing() ? "is-spinning" : ""} />
+                        </button>
                         <button
                           type="button"
                           class="zs-mobile-circle-btn emby-mobile-avatar-btn"

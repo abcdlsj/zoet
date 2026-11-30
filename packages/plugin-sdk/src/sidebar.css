@@ -491,20 +491,8 @@
   display: none;
 }
 
-.zs-layout[data-compact="true"] {
-  --zs-item-height: 44px;
-  --zs-item-radius: 10px;
-  --zs-icon-size: 18px;
+:root {
   --zs-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --zs-fill: color-mix(in srgb, var(--zoet-text) 10%, transparent);
-  --zs-fill-subtle: color-mix(in srgb, var(--zoet-text) 6%, transparent);
-  --zs-seg-track: color-mix(in srgb, var(--zoet-text) 10%, transparent);
-  --zs-seg-thumb: var(--zoet-surface);
-  --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.14), 0 0.5px 1px rgba(0, 0, 0, 0.08);
-  -webkit-tap-highlight-color: transparent;
-}
-
-:root[data-theme="dark"] .zs-layout[data-compact="true"] {
   --zs-fill: rgba(120, 120, 128, 0.28);
   --zs-fill-subtle: rgba(120, 120, 128, 0.18);
   --zs-seg-track: rgba(118, 118, 128, 0.24);
@@ -512,12 +500,37 @@
   --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.34), 0 0.5px 1px rgba(0, 0, 0, 0.24);
 }
 
-:root[data-theme="light"] .zs-layout[data-compact="true"] {
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --zs-fill: rgba(120, 120, 128, 0.14);
+    --zs-fill-subtle: rgba(120, 120, 128, 0.08);
+    --zs-seg-track: rgba(118, 118, 128, 0.12);
+    --zs-seg-thumb: #ffffff;
+    --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  }
+}
+
+:root[data-theme="light"] {
   --zs-fill: rgba(120, 120, 128, 0.14);
   --zs-fill-subtle: rgba(120, 120, 128, 0.08);
   --zs-seg-track: rgba(118, 118, 128, 0.12);
   --zs-seg-thumb: #ffffff;
-  --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
+  --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), 0 0.5px 1px rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="dark"] {
+  --zs-fill: rgba(120, 120, 128, 0.28);
+  --zs-fill-subtle: rgba(120, 120, 128, 0.18);
+  --zs-seg-track: rgba(118, 118, 128, 0.24);
+  --zs-seg-thumb: #48484c;
+  --zs-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.34), 0 0.5px 1px rgba(0, 0, 0, 0.24);
+}
+
+.zs-layout[data-compact="true"] {
+  --zs-item-height: 44px;
+  --zs-item-radius: 10px;
+  --zs-icon-size: 18px;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* ---------- Mobile Top Navigation Header (iOS HIG — No Sidebar Drawer) ---------- */
@@ -799,13 +812,18 @@
 
 .zs-sheet-title {
   margin: 0;
+  min-width: 0;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--zoet-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .zs-sheet-done {
+  flex: 0 0 auto;
   height: 30px;
   padding: 0 12px;
   border: none;
@@ -816,6 +834,12 @@
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: transform 140ms var(--zs-spring, ease-out), opacity 140ms ease;
+}
+
+.zs-sheet-done:active {
+  transform: scale(0.94);
+  opacity: 0.78;
 }
 
 .zs-sheet-group {
@@ -994,10 +1018,29 @@
   }
 }
 
+/* Unified refresh-button rotation across all official plugins (works whether
+ * `.is-spinning` is placed on the `<svg>` icon or on its wrapping button). */
+svg.is-spinning,
+.is-spinning > svg {
+  transform-origin: 50% 50%;
+  animation: zs-spin 650ms linear infinite;
+}
+
+@keyframes zs-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .zs-sidebar,
   .zs-sheet-backdrop,
-  .zs-sheet {
+  .zs-sheet,
+  svg.is-spinning,
+  .is-spinning > svg {
     transition: none;
     animation: none;
   }

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Artwork } from "../components/Artwork.tsx";
 import { EpisodeItem } from "../components/EpisodeItem.tsx";
-import { CheckIcon, RefreshIcon, TrashIcon } from "../components/Icons.tsx";
+import { CheckIcon, PauseIcon, PlayIcon, RefreshIcon, TrashIcon } from "../components/Icons.tsx";
 import { t } from "../lib/i18n.ts";
 import type { NowPlayingState } from "../state/playbackController.ts";
 import {
@@ -39,6 +39,28 @@ export function ShowView(props: ShowViewProps) {
   const [filter, setFilter] = createSignal<ShowFilter>("all");
   const [oldestFirst, setOldestFirst] = createSignal(false);
   const [confirmUnsub, setConfirmUnsub] = createSignal(false);
+  const [descExpanded, setDescExpanded] = createSignal(false);
+
+  const primaryEpisode = createMemo(() => {
+    const eps = props.episodes;
+    if (eps.length === 0) return null;
+    const inProg = eps.find((ep) => {
+      const p = props.progressMap[makeEpisodeKey(ep.feedUrl, ep.id)];
+      return Boolean(p && !p.played && p.positionSeconds > 0);
+    });
+    if (inProg) return { episode: inProg, resume: true };
+    const latestUnplayed = eps.find((ep) => !props.progressMap[makeEpisodeKey(ep.feedUrl, ep.id)]?.played);
+    return { episode: latestUnplayed ?? eps[0], resume: false };
+  });
+
+  const primaryIsCurrent = () => {
+    const prim = primaryEpisode();
+    if (!prim || !props.nowPlaying) return false;
+    return (
+      props.nowPlaying.episode.feedUrl === prim.episode.feedUrl &&
+      props.nowPlaying.episode.id === prim.episode.id
+    );
+  };
 
   const queueSet = createMemo(
     () => new Set(props.queue.map((q) => makeEpisodeKey(q.feedUrl, q.episodeId))),
@@ -75,7 +97,49 @@ export function ShowView(props: ShowViewProps) {
             </div>
           </Show>
           <Show when={props.show.description}>
-            <p class="show-hero-desc">{props.show.description}</p>
+            <p
+              class="show-hero-desc"
+              classList={{ "is-expanded": descExpanded() }}
+              onClick={() => setDescExpanded((v) => !v)}
+            >
+              {props.show.description}
+            </p>
+            <Show when={props.compact && props.show.description.length > 140}>
+              <button
+                type="button"
+                class="show-desc-toggle"
+                onClick={() => setDescExpanded((v) => !v)}
+              >
+                {descExpanded() ? t("show.lessDesc") : t("show.moreDesc")}
+              </button>
+            </Show>
+          </Show>
+          <Show when={props.compact && primaryEpisode()}>
+            {(prim) => (
+              <div class="show-hero-mobile-cta">
+                <button
+                  type="button"
+                  class="btn btn-primary show-hero-play-btn"
+                  onClick={() => {
+                    if (primaryIsCurrent()) props.onTogglePause();
+                    else props.onPlayEpisode(prim().episode, true);
+                  }}
+                >
+                  {primaryIsCurrent() && !props.nowPlaying?.paused ? (
+                    <PauseIcon size={15} />
+                  ) : (
+                    <PlayIcon size={15} />
+                  )}
+                  <span>
+                    {primaryIsCurrent() && !props.nowPlaying?.paused
+                      ? t("player.pause")
+                      : prim().resume
+                        ? t("show.continueListening")
+                        : t("show.playLatest")}
+                  </span>
+                </button>
+              </div>
+            )}
           </Show>
           <Show when={!props.compact}>
             <div class="show-hero-actions">
@@ -183,6 +247,10 @@ export function ShowView(props: ShowViewProps) {
                     progress={props.progressMap[key()]}
                     isCurrent={isCurrent()}
                     isPlaying={isCurrent() && !props.nowPlaying?.paused}
+                    isLoading={
+                      isCurrent() &&
+                      Boolean(props.nowPlaying?.loading || props.nowPlaying?.buffering)
+                    }
                     inQueue={queueSet().has(key())}
                     onPlay={props.onPlayEpisode}
                     onTogglePause={props.onTogglePause}

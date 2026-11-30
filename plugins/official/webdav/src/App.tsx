@@ -45,6 +45,7 @@ export function App() {
   const [currentPath, setCurrentPath] = createSignal("/");
   const [entries, setEntries] = createSignal<WebDavEntry[]>([]);
   const [loading, setLoading] = createSignal(false);
+  const [refreshSpinning, setRefreshSpinning] = createSignal(false);
   const [dirError, setDirError] = createSignal("");
   const [connectionStatus, setConnectionStatus] = createSignal<"online" | "offline">("online");
   const [searchQuery, setSearchQuery] = createSignal("");
@@ -54,7 +55,10 @@ export function App() {
   let scrollEl: HTMLElement | undefined;
   let searchEl: HTMLInputElement | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshSpinTimer: ReturnType<typeof setTimeout> | undefined;
   let loadSeq = 0;
+
+  const isRefreshing = () => loading() || refreshSpinning();
 
   const client = createMemo<WebDavClient | null>(() => {
     const active = session();
@@ -380,9 +384,21 @@ export function App() {
       unsubHubOpen();
       playback.detach();
       if (toastTimer) clearTimeout(toastTimer);
+      if (refreshSpinTimer) clearTimeout(refreshSpinTimer);
       host.dispose();
     });
   });
+
+  const handleRefresh = () => {
+    if (isRefreshing()) return;
+    setRefreshSpinning(true);
+    if (refreshSpinTimer) clearTimeout(refreshSpinTimer);
+    refreshSpinTimer = setTimeout(() => {
+      refreshSpinTimer = undefined;
+      setRefreshSpinning(false);
+    }, 650);
+    void loadDirectory(currentPath(), true);
+  };
 
   const showingForm = () => !session() || formMode() !== "none";
 
@@ -472,7 +488,7 @@ export function App() {
                   setFormMode("edit");
                 }}
                 onRemoveServer={(id) => void handleRemoveServer(id)}
-                onRefresh={() => void loadDirectory(currentPath(), true)}
+                onRefresh={handleRefresh}
                 onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
               />
 
@@ -494,10 +510,10 @@ export function App() {
                             type="button"
                             class="zs-mobile-circle-btn"
                             aria-label={messages().refresh}
-                            disabled={loading()}
-                            onClick={() => void loadDirectory(currentPath(), true)}
+                            aria-busy={isRefreshing()}
+                            onClick={handleRefresh}
                           >
-                            <RefreshIcon size={16} class={loading() ? "is-spinning" : ""} />
+                            <RefreshIcon size={16} class={isRefreshing() ? "is-spinning" : ""} />
                           </button>
                           <button
                             type="button"
@@ -539,10 +555,10 @@ export function App() {
                           type="button"
                           class="zs-mobile-circle-btn"
                           aria-label={messages().refresh}
-                          disabled={loading()}
-                          onClick={() => void loadDirectory(currentPath(), true)}
+                          aria-busy={isRefreshing()}
+                          onClick={handleRefresh}
                         >
-                          <RefreshIcon size={15} class={loading() ? "is-spinning" : ""} />
+                          <RefreshIcon size={15} class={isRefreshing() ? "is-spinning" : ""} />
                         </button>
                         <button
                           type="button"
@@ -580,7 +596,7 @@ export function App() {
                     searchEl = el;
                   }}
                   onNavigate={(path) => void loadDirectory(path, false)}
-                  onRefresh={() => void loadDirectory(currentPath(), true)}
+                  onRefresh={handleRefresh}
                   onSearchChange={setSearchQuery}
                   onSortChange={(mode) => void handleSortChange(mode)}
                   onPlayVideo={(video) => void handlePlayVideo(video)}
@@ -614,7 +630,7 @@ export function App() {
                   setFormMode("edit");
                 }}
                 onRemoveServer={(id) => void handleRemoveServer(id)}
-                onRefresh={() => void loadDirectory(currentPath(), true)}
+                onRefresh={handleRefresh}
                 onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
               />
             )}

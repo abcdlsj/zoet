@@ -812,6 +812,51 @@
   align-items: center;
   gap: 8px;
   color: var(--ios-label);
+  overflow: hidden;
+}
+
+.mobile-bg-audio-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--shimmer-track);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mobile-bg-audio-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--ios-label);
+  opacity: 0.72;
+  transition: width 260ms linear;
+}
+
+.mobile-bg-audio-shimmer {
+  position: absolute;
+  inset: 0;
+}
+
+.mobile-bg-audio-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 35%,
+    var(--ios-label) 50%,
+    rgba(255, 255, 255, 0.45) 65%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: zoet-rail-shimmer 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .mobile-bg-audio-main {

@@ -5,6 +5,7 @@ import { CloseIcon } from "./Icons.tsx";
 
 interface OpmlModalProps {
   showCount: number;
+  compact?: boolean;
   exportXml: () => string;
   onImport: (xml: string) => Promise<OpmlImportSummary>;
   onClose: () => void;
@@ -14,7 +15,11 @@ interface OpmlModalProps {
 export function OpmlModal(props: OpmlModalProps) {
   const [xmlInput, setXmlInput] = createSignal("");
   let textareaEl: HTMLTextAreaElement | undefined;
-  onMount(() => textareaEl?.focus({ preventScroll: true }));
+  onMount(() => {
+    if (!props.compact) {
+      textareaEl?.focus({ preventScroll: true });
+    }
+  });
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [summary, setSummary] = createSignal<OpmlImportSummary | null>(null);
@@ -91,6 +96,9 @@ export function OpmlModal(props: OpmlModalProps) {
         aria-label={t("opml.title")}
         onClick={(e) => e.stopPropagation()}
       >
+        <Show when={props.compact}>
+          <div class="zs-sheet-handle" />
+        </Show>
         <div class="modal-header">
           <h2 class="modal-title">{t("opml.title")}</h2>
           <button type="button" class="icon-btn" aria-label={t("common.close")} onClick={props.onClose}>

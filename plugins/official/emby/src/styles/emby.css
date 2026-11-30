@@ -1035,6 +1035,7 @@ button svg {
 
 .media-row-track {
   display: flex;
+  align-items: flex-start;
   gap: 14px;
   overflow-x: auto;
   padding: 2px 2px 6px;
@@ -2233,9 +2234,17 @@ button svg {
 
 /* ---------- UX & Performance Enhancements (Track Pickers, Stream Mode, Offline, Recent Search) ---------- */
 
-.media-card {
+/* Only virtualize tall vertical grids; applying `content-visibility: auto` with
+ * a fixed intrinsic height inside horizontal flex carousels (`.media-row-track`)
+ * causes off-screen landscape cards to reserve 260px and stretch visible cards. */
+.poster-grid .media-card {
   content-visibility: auto;
-  contain-intrinsic-size: 260px;
+  contain-intrinsic-size: auto 240px;
+}
+
+.landscape-grid .media-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 186px;
 }
 
 .server-dot.is-offline {
@@ -2450,11 +2459,11 @@ button svg {
 }
 
 .emby-sheet-chip {
-  height: 34px;
+  height: 36px;
   padding: 0 8px;
-  border-radius: 9px;
-  border: 0.5px solid var(--zoet-border);
-  background: transparent;
+  border-radius: 10px;
+  border: 0.5px solid transparent;
+  background: var(--zs-fill-subtle, rgba(120, 120, 128, 0.14));
   color: var(--zoet-text-secondary);
   font-family: inherit;
   font-size: 12.5px;
@@ -2464,6 +2473,14 @@ button svg {
   justify-content: center;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background 140ms ease-out,
+    color 140ms ease-out,
+    transform 140ms var(--zs-spring, ease-out);
+}
+
+.emby-sheet-chip:active {
+  transform: scale(0.95);
 }
 
 .emby-sheet-chip.is-selected {
@@ -2541,6 +2558,12 @@ button svg {
   width: 30px;
   height: 30px;
   opacity: 0.92;
+}
+
+.zs-layout[data-compact="true"] .media-card-landscape .card-corner-btn {
+  opacity: 0.88;
+  width: 28px;
+  height: 28px;
 }
 
 /* Mobile Library Sticky Header & Bottom Sheet Filter/Sort */
@@ -2643,6 +2666,12 @@ button svg {
   border-radius: 10px;
 }
 
+.zs-layout[data-compact="true"] .toolbar-popover-select {
+  height: 40px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+
 .zs-layout[data-compact="true"] .poster-grid {
   grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
   gap: 10px;
@@ -2698,7 +2727,8 @@ button svg {
 .zs-layout[data-compact="true"] .stream-picker .hero-select {
   flex: 1;
   min-width: 0;
-  height: 36px;
+  height: 38px;
+  font-size: 15px;
 }
 
 .zs-layout[data-compact="true"] .section-header-row {
@@ -2743,11 +2773,13 @@ button svg {
   justify-content: flex-end;
 }
 
-.zs-layout[data-compact="true"] .toast-pill {
+.zs-layout[data-compact="true"] .toast-pill,
+:root[data-platform="ios"] .toast-pill {
   left: 50%;
   right: auto;
   bottom: 16px;
   transform: translateX(-50%);
+  max-width: calc(100% - 32px);
 }
 
 :root[data-platform="ios"] .login-card {
@@ -2762,6 +2794,14 @@ button svg {
 }
 
 @media (max-width: 600px) {
+  .toast-pill {
+    left: 50%;
+    right: auto;
+    bottom: 16px;
+    transform: translateX(-50%);
+    max-width: calc(100% - 32px);
+  }
+
   .login-card {
     padding: 22px 18px;
     border-radius: 20px;

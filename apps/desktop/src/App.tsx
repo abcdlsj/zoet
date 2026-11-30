@@ -844,12 +844,17 @@ export function App() {
   const backgroundAudioBanner = createMemo<BackgroundAudioBanner | null>(() => {
     const sess = activeSession();
     if (!sess || sess.payload.presentation !== "background") return null;
+    const snap = snapshot();
+    const progress =
+      snap.duration > 0 ? Math.min(1, Math.max(0, snap.position / snap.duration)) : 0;
     return {
       pluginId: sess.pluginId,
       title: sess.payload.metadata.title,
       subtitle: sess.payload.metadata.subtitle,
       posterUrl: sess.payload.metadata.posterUrl,
-      paused: snapshot().paused,
+      paused: snap.paused,
+      buffering: Boolean(snap.buffering) || snap.state === "loading",
+      progress,
     };
   });
 
@@ -933,6 +938,7 @@ export function App() {
             positionSeconds: event.snapshot.position,
             durationSeconds: event.snapshot.duration,
             paused: event.snapshot.paused,
+            buffering: Boolean(event.snapshot.buffering) || event.snapshot.state === "loading",
             volume: event.snapshot.volume,
             speed: event.snapshot.speed,
             audioTrackId: event.snapshot.activeAudioId,
@@ -2665,7 +2671,7 @@ export function App() {
           onRemoveRecent={handleRemoveRecent}
           onClearRecent={handleClearRecent}
           onUpdateSettings={handleUpdateMobileSettings}
-          onToggleBackgroundPause={() => void ipc.togglePause()}
+          onToggleBackgroundPause={() => handleTogglePauseOptimistic()}
           onStopBackgroundAudio={() => void stopAndReturnToBrowse()}
         />
       </Show>

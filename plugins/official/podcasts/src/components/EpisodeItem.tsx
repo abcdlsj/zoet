@@ -24,6 +24,7 @@ interface EpisodeItemProps {
   show: PodcastShow;
   progress?: EpisodeProgress;
   isPlaying: boolean;
+  isLoading?: boolean;
   isCurrent: boolean;
   inQueue: boolean;
   showArtwork?: boolean;
@@ -129,16 +130,24 @@ export function EpisodeItem(props: EpisodeItemProps) {
 
           <button
             type="button"
-            class="episode-title-btn"
+            class="episode-title-trigger"
             onClick={handleToggleExpand}
             aria-expanded={expanded()}
           >
-            {props.episode.title}
+            <span class="episode-title-row">
+              <span class="episode-title-btn">{props.episode.title}</span>
+              <span
+                class="episode-expand-chevron"
+                classList={{ "is-open": expanded() }}
+                aria-hidden="true"
+              >
+                <ChevronDownIcon size={14} />
+              </span>
+            </span>
+            <Show when={props.episode.summary && !expanded()}>
+              <p class="episode-summary">{props.episode.summary}</p>
+            </Show>
           </button>
-
-          <Show when={props.episode.summary && !expanded()}>
-            <p class="episode-summary">{props.episode.summary}</p>
-          </Show>
 
           <Show when={progressPct() > 0}>
             <div class="episode-progress-track">
@@ -176,7 +185,11 @@ export function EpisodeItem(props: EpisodeItemProps) {
           <button
             type="button"
             class="btn btn-sm episode-play-btn tabular-nums"
-            classList={{ "btn-primary": props.isCurrent || position() > 0 }}
+            classList={{
+              "btn-primary": props.isCurrent,
+              "is-resumable": !props.isCurrent && position() > 0,
+              "is-loading": Boolean(props.isLoading),
+            }}
             onClick={() => {
               if (props.isCurrent) props.onTogglePause();
               else props.onPlay(props.episode, true);
@@ -184,13 +197,15 @@ export function EpisodeItem(props: EpisodeItemProps) {
           >
             {props.isPlaying ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
             <span>
-              {props.isPlaying
-                ? t("episode.playing")
-                : props.isCurrent
-                  ? t("episode.paused")
-                  : position() > 0
-                    ? formatTimecode(position())
-                    : t("episode.play")}
+              {props.isLoading
+                ? t("episode.loading")
+                : props.isPlaying
+                  ? t("episode.playing")
+                  : props.isCurrent
+                    ? t("episode.paused")
+                    : position() > 0
+                      ? formatTimecode(position())
+                      : t("episode.play")}
             </span>
           </button>
 

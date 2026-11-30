@@ -246,12 +246,16 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         }
 
         player.replaceCurrentItem(with: item)
-        metalUpscaler?.attach(to: item)
         if !payload.audioOnly {
+            metalUpscaler?.attach(to: item)
             hostView?.isHidden = false
             metalUpscaler?.setViewportActive(true)
         } else {
+            metalUpscaler?.stop()
             metalUpscaler?.setViewportActive(false)
+        }
+        if #available(iOS 16.0, *) {
+            player.defaultRate = desiredSpeed
         }
         updateNowPlayingMetadata(
             title: payload.title,
@@ -400,7 +404,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func togglePause() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.player.timeControlStatus == .paused || self.player.rate == 0 {
+            if self.player.timeControlStatus == .paused {
                 if let item = self.player.currentItem {
                     let dur = item.duration.seconds
                     let pos = self.player.currentTime().seconds
@@ -460,6 +464,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.desiredSpeed = Float(max(0.25, min(4.0, speed)))
+            if #available(iOS 16.0, *) {
+                self.player.defaultRate = self.desiredSpeed
+            }
             if self.player.timeControlStatus != .paused && self.player.rate > 0 {
                 self.player.rate = self.desiredSpeed
             }
@@ -663,27 +670,37 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             guard let self else { return }
             if !title.isEmpty { self.currentTitle = title }
             self.currentSubtitle = subtitle
-            self.refreshNowPlayingInfo()
 
-            if !artworkUrl.isEmpty && artworkUrl != self.currentArtworkUrl,
-               let url = URL(string: artworkUrl)
-            {
+            if artworkUrl != self.currentArtworkUrl {
                 self.currentArtworkUrl = artworkUrl
-                URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-                    guard let self, let data, let img = UIImage(data: data) else { return }
-                    let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
-                    DispatchQueue.main.async {
-                        self.currentArtwork = art
-                        self.refreshNowPlayingInfo()
-                    }
-                }.resume()
+                self.currentArtwork = nil
+                if !artworkUrl.isEmpty, let url = URL(string: artworkUrl) {
+                    let expectedUrl = artworkUrl
+                    URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                        guard let self, let data, let img = UIImage(data: data) else { return }
+                        let art = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                        DispatchQueue.main.async {
+                            guard self.currentArtworkUrl == expectedUrl else { return }
+                            self.currentArtwork = art
+                            self.refreshNowPlayingInfo()
+                        }
+                    }.resume()
+                }
             }
+            self.refreshNowPlayingInfo()
         }
     }
 
     private func refreshNowPlayingInfo() {
+        var displayTitle = currentTitle
+        if !currentSubtitle.isEmpty {
+            let suffix = " · \(currentSubtitle)"
+            if displayTitle.hasSuffix(suffix) {
+                displayTitle.removeLast(suffix.count)
+            }
+        }
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: currentTitle,
+            MPMediaItemPropertyTitle: displayTitle,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0),
             MPNowPlayingInfoPropertyPlaybackRate: player.rate,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: desiredSpeed,

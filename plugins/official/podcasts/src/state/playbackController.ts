@@ -9,6 +9,8 @@ export interface NowPlayingState {
   positionSeconds: number;
   durationSeconds: number;
   paused: boolean;
+  loading: boolean;
+  buffering: boolean;
   speed: number;
   chapters: PodcastChapter[];
   sleepTimer: SleepTimerMode;
@@ -106,6 +108,8 @@ export class PodcastPlaybackController {
       positionSeconds: startPosition,
       durationSeconds: saved?.durationSeconds || episode.durationSeconds || 0,
       paused: false,
+      loading: true,
+      buffering: true,
       speed: settings.playbackSpeed,
       chapters,
       sleepTimer: prevSleep,
@@ -244,7 +248,7 @@ export class PodcastPlaybackController {
 
   /** Advances local display clock smoothly between 0.1 Hz host progress ticks. */
   tickLocalClock(deltaRealSeconds: number): void {
-    if (!this.state || this.state.paused) return;
+    if (!this.state || this.state.paused || this.state.loading || this.state.buffering) return;
     const next = this.state.positionSeconds + deltaRealSeconds * this.state.speed;
     const clamped =
       this.state.durationSeconds > 0 ? Math.min(this.state.durationSeconds, next) : next;
@@ -258,7 +262,13 @@ export class PodcastPlaybackController {
     this.unsubscribers.push(
       this.host.player.on("playback:started", ({ sessionId }) => {
         if (!this.state || this.state.sessionId !== sessionId) return;
-        this.state = { ...this.state, paused: false, error: undefined };
+        this.state = {
+          ...this.state,
+          paused: false,
+          loading: false,
+          buffering: false,
+          error: undefined,
+        };
         this.emit();
       }),
     );
@@ -268,11 +278,14 @@ export class PodcastPlaybackController {
         if (!this.state || this.state.sessionId !== ev.sessionId) return;
         const duration =
           ev.durationSeconds > 0 ? ev.durationSeconds : this.state.durationSeconds;
+        const buffering = Boolean(ev.buffering);
         this.state = {
           ...this.state,
           positionSeconds: Math.max(0, ev.positionSeconds),
           durationSeconds: duration,
           paused: ev.paused,
+          loading: false,
+          buffering,
           speed: ev.speed && ev.speed > 0 ? ev.speed : this.state.speed,
         };
         this.emit();
@@ -332,6 +345,8 @@ export class PodcastPlaybackController {
         this.state = {
           ...this.state,
           paused: true,
+          loading: false,
+          buffering: false,
           error: message || "Audio playback failed",
         };
         this.emit();

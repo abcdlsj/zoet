@@ -262,4 +262,59 @@ describe("PodcastStore & PodcastPlaybackController", () => {
       vi.useRealTimers();
     }
   });
+
+  it("holds local playhead clock during initial loading and mid-stream buffering", async () => {
+    const env = createFakeHost(() => ({
+      status: 200,
+      headers: {},
+      body: makeRssXml([{ id: "e1", title: "Episode 1", dur: "10:00" }]),
+    }));
+    const store = new PodcastStore(env.host);
+    await store.restore();
+    await store.subscribe(FEED_URL);
+
+    const player = new PodcastPlaybackController(env.host, store);
+    player.attach();
+    const payload = await player.playEpisode(store.findEpisode(FEED_URL, "e1")!);
+
+    // Initially loading & buffering — local clock must not drift forward in silence.
+    expect(player.getState()?.loading).toBe(true);
+    expect(player.getState()?.buffering).toBe(true);
+    player.tickLocalClock(2.0);
+    expect(player.getState()?.positionSeconds).toBe(0);
+
+    // Once playback starts, local clock advances normally.
+    await env.emit("playback:started", { sessionId: payload.sessionId });
+    expect(player.getState()?.loading).toBe(false);
+    expect(player.getState()?.buffering).toBe(false);
+    player.tickLocalClock(1.5);
+    expect(player.getState()?.positionSeconds).toBe(1.5);
+
+    // Mid-stream buffering pauses local clock drift until buffering clears.
+    await env.emit("playback:progress", {
+      sessionId: payload.sessionId,
+      positionSeconds: 12,
+      durationSeconds: 600,
+      paused: false,
+      buffering: true,
+      volume: 100,
+    });
+    expect(player.getState()?.buffering).toBe(true);
+    player.tickLocalClock(3.0);
+    expect(player.getState()?.positionSeconds).toBe(12);
+
+    await env.emit("playback:progress", {
+      sessionId: payload.sessionId,
+      positionSeconds: 12.5,
+      durationSeconds: 600,
+      paused: false,
+      buffering: false,
+      volume: 100,
+    });
+    expect(player.getState()?.buffering).toBe(false);
+    player.tickLocalClock(1.0);
+    expect(player.getState()?.positionSeconds).toBe(13.5);
+
+    player.detach();
+  });
 });

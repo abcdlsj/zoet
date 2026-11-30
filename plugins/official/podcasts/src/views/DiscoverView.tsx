@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import type { PodcastFeedClient } from "../api/feedClient.ts";
 import { Artwork } from "../components/Artwork.tsx";
-import { CheckIcon, PlusIcon, RssIcon, SearchIcon } from "../components/Icons.tsx";
+import { CheckIcon, CloseIcon, PlusIcon, RssIcon, SearchIcon } from "../components/Icons.tsx";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import type { ItunesSearchResult } from "../types.ts";
 
@@ -118,9 +118,9 @@ export function DiscoverView(props: DiscoverViewProps) {
   };
 
   return (
-    <div class="pod-stage">
+    <div class="pod-stage" classList={{ "is-compact-discover": Boolean(props.compact) }}>
       {/* Subscribe by RSS / Atom URL */}
-      <section class="discover-card">
+      <section class="discover-card discover-rss-section">
         <div class="discover-card-head">
           <RssIcon size={16} />
           <h2 class="section-title">{t("discover.rssTitle")}</h2>
@@ -128,6 +128,8 @@ export function DiscoverView(props: DiscoverViewProps) {
         <form class="rss-form" onSubmit={(e) => void handleSubscribeRss(e)}>
           <input
             type="url"
+            inputmode="url"
+            enterkeyhint="go"
             class="text-input"
             placeholder="https://example.com/podcast/feed.xml"
             aria-label={t("discover.rssInputAria")}
@@ -138,11 +140,12 @@ export function DiscoverView(props: DiscoverViewProps) {
           <button
             type="submit"
             class="btn btn-primary"
+            classList={{ "is-busy": rssBusy() }}
             disabled={rssBusy()}
             aria-busy={rssBusy()}
           >
-            <Show when={rssBusy()} fallback={<PlusIcon size={14} />}>
-              <span class="btn-spinner" aria-hidden="true" />
+            <Show when={!rssBusy()}>
+              <PlusIcon size={14} />
             </Show>
             <span>{rssBusy() ? t("discover.subscribing") : t("discover.subscribe")}</span>
           </button>
@@ -153,7 +156,7 @@ export function DiscoverView(props: DiscoverViewProps) {
       </section>
 
       {/* Search iTunes Directory */}
-      <section class="pod-section">
+      <section class="pod-section discover-search-section">
         <div class="section-header">
           <h2 class="section-title">{t("discover.searchTitle")}</h2>
           <span class="section-meta">{t("discover.poweredBy")}</span>
@@ -164,24 +167,38 @@ export function DiscoverView(props: DiscoverViewProps) {
             <SearchIcon size={15} class="search-field-icon" />
             <input
               ref={searchInputEl}
-              type="text"
+              type="search"
+              inputmode="search"
+              enterkeyhint="search"
               class="search-input"
+              classList={{ "has-clear": query().length > 0 }}
               placeholder={t("discover.searchPlaceholder")}
               aria-label={t("discover.searchAria")}
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value)}
             />
+            <Show when={query().length > 0}>
+              <button
+                type="button"
+                class="search-clear-btn"
+                aria-label={t("discover.clearSearch")}
+                onClick={() => setQuery("")}
+              >
+                <CloseIcon size={12} />
+              </button>
+            </Show>
           </div>
           <div class="topic-pills">
             <For each={QUICK_TOPIC_KEYS}>
               {(topicKey) => {
                 const label = () => t(topicKey);
+                const isActive = () => query().toLowerCase() === label().toLowerCase();
                 return (
                   <button
                     type="button"
                     class="topic-pill"
-                    classList={{ "is-active": query().toLowerCase() === label().toLowerCase() }}
-                    onClick={() => setQuery(label())}
+                    classList={{ "is-active": isActive() }}
+                    onClick={() => setQuery(isActive() ? "" : label())}
                   >
                     {label()}
                   </button>
@@ -272,13 +289,14 @@ export function DiscoverView(props: DiscoverViewProps) {
                       >
                         <button
                           type="button"
-                          class="btn btn-primary btn-sm"
+                          class="btn btn-primary btn-sm discover-sub-btn"
+                          classList={{ "is-busy": isBusy() }}
                           disabled={isBusy()}
                           aria-busy={isBusy()}
                           onClick={() => void handleSubscribeResult(item)}
                         >
-                          <Show when={isBusy()} fallback={<PlusIcon size={13} />}>
-                            <span class="btn-spinner" aria-hidden="true" />
+                          <Show when={!isBusy()}>
+                            <PlusIcon size={13} />
                           </Show>
                           <span>
                             {isBusy()

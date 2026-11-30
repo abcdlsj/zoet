@@ -164,16 +164,6 @@ body,
   }
 }
 
-@keyframes dav-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.is-spinning svg {
-  animation: dav-spin 0.8s linear infinite;
-}
-
 /* ---------- Buttons & Inputs ---------- */
 
 .btn {

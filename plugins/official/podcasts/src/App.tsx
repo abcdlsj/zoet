@@ -155,11 +155,13 @@ export function App() {
     openShow(show.feedUrl);
   };
 
+  const minSpinDelay = (ms = 650) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
   const handleRefreshAll = async () => {
     if (refreshingAll() || snap().shows.length === 0) return;
     setRefreshingAll(true);
     try {
-      const res = await store.refreshAll();
+      const [res] = await Promise.all([store.refreshAll(), minSpinDelay()]);
       if (res.newEpisodes > 0) {
         showToast(
           t(res.newEpisodes === 1 ? "toast.foundNewEpisodeOne" : "toast.foundNewEpisodes", {
@@ -177,9 +179,10 @@ export function App() {
   };
 
   const handleRefreshSingle = async (feedUrl: string) => {
+    if (refreshingShow()) return;
     setRefreshingShow(true);
     try {
-      const res = await store.refreshShow(feedUrl);
+      const [res] = await Promise.all([store.refreshShow(feedUrl), minSpinDelay()]);
       if (res.status === "not-modified") {
         showToast(t("toast.feedUnchanged"));
       } else if (res.newEpisodes > 0) {
@@ -431,7 +434,8 @@ export function App() {
                         class="zs-mobile-circle-btn"
                         aria-label={t("sidebar.refreshAll")}
                         title={t("sidebar.refreshAllTitle")}
-                        disabled={refreshingAll() || snap().shows.length === 0}
+                        disabled={snap().shows.length === 0}
+                        aria-busy={refreshingAll()}
                         onClick={() => void handleRefreshAll()}
                       >
                         <RefreshIcon size={16} class={refreshingAll() ? "is-spinning" : ""} />
@@ -511,7 +515,7 @@ export function App() {
                               type="button"
                               class="zs-mobile-circle-btn"
                               aria-label={t("show.refreshFeed")}
-                              disabled={refreshingShow()}
+                              aria-busy={refreshingShow()}
                               onClick={() => void handleRefreshSingle(show().feedUrl)}
                             >
                               <RefreshIcon size={15} class={refreshingShow() ? "is-spinning" : ""} />
@@ -781,6 +785,7 @@ export function App() {
       <Show when={opmlOpen()}>
         <OpmlModal
           showCount={snap().shows.length}
+          compact={sidebar.compact()}
           exportXml={() => store.exportOpmlXml()}
           onImport={(xml) => store.importOpmlXml(xml)}
           onClose={() => setOpmlOpen(false)}

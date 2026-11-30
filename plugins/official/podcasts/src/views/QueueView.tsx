@@ -118,6 +118,10 @@ export function QueueView(props: QueueViewProps) {
                       progress={props.progressMap[key()]}
                       isCurrent={isCurrent()}
                       isPlaying={isCurrent() && !props.nowPlaying?.paused}
+                      isLoading={
+                        isCurrent() &&
+                        Boolean(props.nowPlaying?.loading || props.nowPlaying?.buffering)
+                      }
                       inQueue
                       showArtwork
                       showShowTitle
@@ -205,6 +209,10 @@ export function QueueView(props: QueueViewProps) {
                       progress={props.progressMap[key()]}
                       isCurrent={isCurrent()}
                       isPlaying={isCurrent() && !props.nowPlaying?.paused}
+                      isLoading={
+                        isCurrent() &&
+                        Boolean(props.nowPlaying?.loading || props.nowPlaying?.buffering)
+                      }
                       inQueue={queueSet().has(key())}
                       showArtwork
                       showShowTitle
