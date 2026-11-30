@@ -9,6 +9,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && node --test tests/mock-emby/emby-e2e.test.mjs",
     "install:mac": "bash scripts/install-macos.sh",
+    "install:ios": "bash scripts/install-ios.sh",
     "ios:build:sim": "pnpm build && pnpm --filter @zoet/desktop exec tauri ios build --debug -t aarch64-sim --no-sign --ci",
     "ios:open": "open apps/desktop/src-tauri/gen/apple/zoet-desktop.xcodeproj"
   }
