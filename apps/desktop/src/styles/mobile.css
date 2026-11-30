@@ -1390,6 +1390,9 @@
 
 /* Top Bar: Airy title with clean glass Back button & grouped PiP/AirPlay capsule */
 .mobile-hud-top {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1560,6 +1563,9 @@
 
 /* Bottom Dock: Seek Rail + Structured Left/Right Action Toolbar */
 .mobile-hud-bottom {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
   padding: 6px calc(16px + var(--safe-right)) calc(max(12px, var(--safe-bottom)) + 8px)
     calc(16px + var(--safe-left));
   display: flex;
@@ -1819,24 +1825,108 @@
 
 @media (orientation: landscape) {
   .mobile-hud-top {
-    padding: calc(max(var(--safe-top), 6px) + 8px) calc(18px + var(--safe-right)) 4px
-      calc(18px + var(--safe-left));
+    padding: calc(max(var(--safe-top), 6px) + 6px) calc(16px + var(--safe-right)) 4px
+      calc(16px + var(--safe-left));
+  }
+
+  .mobile-hud-circle-btn {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .mobile-hud-title {
+    font-size: 14.5px;
+  }
+
+  .mobile-hud-top-capsule {
+    height: 36px;
+  }
+
+  .mobile-hud-btn {
+    width: 36px;
+    height: 32px;
   }
 
   .mobile-transport-btn {
-    width: 50px;
-    height: 50px;
+    width: 44px;
+    height: 44px;
   }
 
   .mobile-transport-primary {
-    width: 66px;
-    height: 66px;
+    width: 56px;
+    height: 56px;
   }
 
   .mobile-hud-bottom {
-    padding: 4px calc(20px + var(--safe-right)) calc(max(8px, var(--safe-bottom)) + 6px)
-      calc(20px + var(--safe-left));
+    padding: 4px calc(16px + var(--safe-right)) calc(max(6px, var(--safe-bottom)) + 6px)
+      calc(16px + var(--safe-left));
+    gap: 4px;
+  }
+
+  .mobile-seek-hit {
+    height: 32px;
+  }
+
+  .mobile-sub-overlay.is-hud-up,
+  .mobile-skip-pill.is-hud-up {
+    bottom: calc(max(6px, var(--safe-bottom)) + 92px);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .mobile-hub,
+  .mobile-settings {
+    padding: calc(max(var(--safe-top), 6px) + 6px)
+      max(calc(16px + var(--safe-right)), calc(50% - 360px))
+      calc(max(6px, var(--safe-bottom)) + 68px)
+      max(calc(16px + var(--safe-left)), calc(50% - 360px));
+    gap: 18px;
+  }
+
+  .mobile-shell.has-bg-banner .mobile-hub,
+  .mobile-shell.has-bg-banner .mobile-settings {
+    padding-bottom: calc(max(6px, var(--safe-bottom)) + 124px);
+  }
+
+  .mobile-hub-title {
+    font-size: 24px;
+  }
+
+  .mobile-plugin-viewport {
+    padding: var(--safe-top) var(--safe-right) calc(max(6px, var(--safe-bottom)) + 58px)
+      var(--safe-left);
+  }
+
+  .mobile-shell.has-bg-banner .mobile-plugin-viewport {
+    padding-bottom: calc(max(6px, var(--safe-bottom)) + 114px);
+  }
+
+  .mobile-bg-audio-bar {
+    bottom: calc(max(6px, var(--safe-bottom)) + 58px);
+    height: 48px;
+    border-radius: 15px;
+  }
+
+  .mobile-tab-bar-wrap {
+    padding: 4px calc(16px + var(--safe-right)) max(6px, var(--safe-bottom))
+      calc(16px + var(--safe-left));
+  }
+
+  .mobile-tab-bar {
+    max-width: 520px;
+    height: 48px;
+    padding: 4px;
+    border-radius: 24px;
+  }
+
+  .mobile-tab-item {
+    flex-direction: row;
+    height: 40px;
+    padding: 0 10px;
+    border-radius: 20px;
     gap: 6px;
+    font-size: 12px;
   }
 }
 
@@ -1890,7 +1980,22 @@
 }
 
 .mobile-gesture-pill.is-top {
-  top: calc(var(--safe-top) + 18px);
+  top: calc(max(var(--safe-top), 8px) + 12px);
+  max-width: calc(100% - var(--safe-left) - var(--safe-right) - 32px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: top 180ms var(--ios-spring);
+}
+
+.mobile-gesture-pill.is-top.is-hud-up {
+  top: calc(var(--safe-top) + 62px);
+}
+
+@media (orientation: landscape) {
+  .mobile-gesture-pill.is-top.is-hud-up {
+    top: calc(max(var(--safe-top), 6px) + 50px);
+  }
 }
 
 .mobile-gesture-pill.is-center {
@@ -2308,7 +2413,7 @@
 
 .mobile-split-badges {
   position: absolute;
-  top: calc(var(--safe-top) + 14px);
+  top: calc(max(var(--safe-top), 8px) + 10px);
   left: calc(16px + var(--safe-left));
   right: calc(16px + var(--safe-right));
   z-index: 16;
@@ -2320,6 +2425,12 @@
 
 .mobile-split-badges.is-hud-up {
   top: calc(var(--safe-top) + 60px);
+}
+
+@media (orientation: landscape) {
+  .mobile-split-badges.is-hud-up {
+    top: calc(max(var(--safe-top), 6px) + 50px);
+  }
 }
 
 .mobile-split-badge {

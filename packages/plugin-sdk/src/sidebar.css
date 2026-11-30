@@ -762,6 +762,47 @@
   color: var(--zoet-text);
 }
 
+@media (orientation: landscape) and (max-height: 540px) {
+  .zs-mobile-header:not(.is-detail) {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 16px;
+    min-height: 46px;
+  }
+
+  .zs-mobile-header:not(.is-detail) .zs-mobile-header-top {
+    display: contents;
+  }
+
+  .zs-mobile-header:not(.is-detail) .zs-mobile-title {
+    order: 1;
+    flex: 1 1 0;
+    font-size: 19px;
+  }
+
+  .zs-mobile-header:not(.is-detail) .zs-mobile-seg {
+    order: 2;
+    width: auto;
+    flex: 0 1 320px;
+    min-width: 180px;
+  }
+
+  .zs-mobile-header:not(.is-detail) .zs-mobile-actions {
+    order: 3;
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+
+  .zs-mobile-header.is-detail {
+    padding: 4px 12px;
+  }
+
+  .zs-mobile-detail-title {
+    max-width: min(440px, 54vw);
+  }
+}
+
 /* ---------- Shared Mobile Bottom Sheet (iOS Inset Grouped Sheet) ---------- */
 
 .zs-sheet-backdrop {

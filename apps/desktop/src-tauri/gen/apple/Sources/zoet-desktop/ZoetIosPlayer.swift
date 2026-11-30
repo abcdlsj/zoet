@@ -53,13 +53,32 @@ private final class PlayerHostView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
+/// Invisible pass-through view pinned to the root container so UIKit notifies us on every
+/// rotation and safe-area transition even while `PlayerHostView` is hidden in Browse Mode.
+private final class SafeAreaObserverView: UIView {
+    var onLayoutOrSafeAreaChange: (() -> Void)?
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        onLayoutOrSafeAreaChange?()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayoutOrSafeAreaChange?()
+    }
+}
+
 private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControllerDelegate {
     static let shared = ZoetIosPlayerController()
 
     private let player = AVPlayer()
     private var hostView: PlayerHostView?
+    private var safeAreaObserver: SafeAreaObserverView?
     private var metalUpscaler: ZoetMetalUpscaler?
     private weak var webView: WKWebView?
+    private var webViewLoadingObservation: NSKeyValueObservation?
+    private var lastSyncedSafeArea: UIEdgeInsets?
     private var pipController: AVPictureInPictureController?
     private var airplayPicker: AVRoutePickerView?
 
@@ -124,6 +143,26 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             guard let superview = wv.superview else { return }
             superview.backgroundColor = .black
 
+            if self.safeAreaObserver == nil {
+                let observer = SafeAreaObserverView(frame: superview.bounds)
+                observer.backgroundColor = .clear
+                observer.isUserInteractionEnabled = false
+                observer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                observer.onLayoutOrSafeAreaChange = { [weak self] in
+                    self?.syncWebViewLayoutAndSafeArea(force: false)
+                }
+                superview.insertSubview(observer, belowSubview: wv)
+                self.safeAreaObserver = observer
+            }
+
+            self.webViewLoadingObservation = wv.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                if !view.isLoading {
+                    DispatchQueue.main.async {
+                        self?.syncWebViewLayoutAndSafeArea(force: true)
+                    }
+                }
+            }
+
             if self.hostView == nil {
                 let pv = PlayerHostView(frame: superview.bounds)
                 pv.backgroundColor = .black
@@ -153,7 +192,46 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                     self.pipController = pip
                 }
             }
+
+            self.syncWebViewLayoutAndSafeArea(force: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.syncWebViewLayoutAndSafeArea(force: true)
+            }
         }
+    }
+
+    /// Keeps `WKWebView` pinned to root bounds with zero scroll drift and pushes UIKit's
+    /// authoritative `safeAreaInsets` into `--safe-*` CSS variables so WebKit never leaves
+    /// stale portrait/landscape insets after rotation.
+    private func syncWebViewLayoutAndSafeArea(force: Bool = false) {
+        guard let wv = self.webView, let superview = wv.superview else { return }
+        if wv.frame != superview.bounds {
+            wv.frame = superview.bounds
+        }
+        if wv.scrollView.contentOffset != .zero {
+            wv.scrollView.setContentOffset(.zero, animated: false)
+        }
+        if let pv = self.hostView, !pv.isHidden, pv.frame != superview.bounds {
+            pv.frame = superview.bounds
+        }
+        let insets = superview.safeAreaInsets
+        let rounded = UIEdgeInsets(
+            top: (insets.top * 2).rounded() / 2,
+            left: (insets.left * 2).rounded() / 2,
+            bottom: (insets.bottom * 2).rounded() / 2,
+            right: (insets.right * 2).rounded() / 2
+        )
+        if !force, let prev = self.lastSyncedSafeArea, prev == rounded {
+            return
+        }
+        self.lastSyncedSafeArea = rounded
+        let posix = Locale(identifier: "en_US_POSIX")
+        let top = String(format: "%.1f", locale: posix, rounded.top)
+        let right = String(format: "%.1f", locale: posix, rounded.right)
+        let bottom = String(format: "%.1f", locale: posix, rounded.bottom)
+        let left = String(format: "%.1f", locale: posix, rounded.left)
+        let js = "(function(){var r=document.documentElement.style;r.setProperty('--safe-top','\(top)px');r.setProperty('--safe-right','\(right)px');r.setProperty('--safe-bottom','\(bottom)px');r.setProperty('--safe-left','\(left)px');})();"
+        wv.evaluateJavaScript(js, completionHandler: nil)
     }
 
     func setViewport(mode: Int32, rect: CGRect) {
@@ -176,6 +254,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 pv.isHidden = true
                 self.metalUpscaler?.setViewportActive(false)
             }
+            self.syncWebViewLayoutAndSafeArea(force: true)
         }
     }
 
@@ -612,7 +691,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     }
 
     func setOrientation(_ mode: String) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
             let mask: UIInterfaceOrientationMask
             switch mode {
             case "landscape": mask = .landscape
@@ -625,6 +704,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                         ws.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
                     }
                 }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                self?.syncWebViewLayoutAndSafeArea(force: true)
             }
         }
     }

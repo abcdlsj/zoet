@@ -657,7 +657,10 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
       {/* Gesture Feedback Overlays */}
       <Show when={tempSpeedActive()}>
-        <div class="mobile-gesture-pill is-top tabular-nums">
+        <div
+          class="mobile-gesture-pill is-top tabular-nums"
+          classList={{ "is-hud-up": hudVisible() && !locked() }}
+        >
           {t("mobilePlayer.fastForward", { speed: "2.0x" })}
         </div>
       </Show>
@@ -700,7 +703,14 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
       </Show>
 
       <Show when={toast()}>
-        {(msg) => <div class="mobile-gesture-pill is-top">{msg()}</div>}
+        {(msg) => (
+          <div
+            class="mobile-gesture-pill is-top"
+            classList={{ "is-hud-up": hudVisible() && !locked() }}
+          >
+            {msg()}
+          </div>
+        )}
       </Show>
 
       {/* Locked Screen Unlock Pill */}
