@@ -634,6 +634,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                             type="button"
                             class="speed-chip"
                             classList={{
+                              "is-wide": presetValue === "endOfEpisode",
                               "is-selected":
                                 (presetValue === "off" && props.state.sleepTimer.kind === "off") ||
                                 (presetValue === "endOfEpisode" &&

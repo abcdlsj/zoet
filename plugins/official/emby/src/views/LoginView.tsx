@@ -83,12 +83,16 @@ export function LoginView(props: LoginViewProps) {
             <span class="field-label">{t("login.serverUrlLabel")}</span>
             <input
               ref={serverUrlEl}
-              type="text"
+              type="url"
+              inputmode="url"
               class="input"
               placeholder={t("login.serverUrlPlaceholder")}
               value={serverUrl()}
               onInput={(e) => setServerUrl(e.currentTarget.value)}
               autocomplete="url"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
               required
             />
           </label>
@@ -104,6 +108,9 @@ export function LoginView(props: LoginViewProps) {
                 value={username()}
                 onInput={(e) => setUsername(e.currentTarget.value)}
                 autocomplete="username"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck={false}
                 required
               />
             </label>

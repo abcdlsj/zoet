@@ -185,6 +185,16 @@ export function ShowView(props: ShowViewProps) {
             <span class="count-pill tabular-nums">{filteredEpisodes().length}</span>
           </div>
 
+          <Show when={props.compact}>
+            <button
+              type="button"
+              class="btn btn-sm show-sort-btn"
+              onClick={() => setOldestFirst((v) => !v)}
+            >
+              {oldestFirst() ? t("show.oldestFirst") : t("show.newestFirst")}
+            </button>
+          </Show>
+
           <div class="show-toolbar">
             <div class="segmented" role="tablist" aria-label={t("show.filterAria")}>
               <button
@@ -219,13 +229,15 @@ export function ShowView(props: ShowViewProps) {
               </button>
             </div>
 
-            <button
-              type="button"
-              class="btn btn-sm"
-              onClick={() => setOldestFirst((v) => !v)}
-            >
-              {oldestFirst() ? t("show.oldestFirst") : t("show.newestFirst")}
-            </button>
+            <Show when={!props.compact}>
+              <button
+                type="button"
+                class="btn btn-sm"
+                onClick={() => setOldestFirst((v) => !v)}
+              >
+                {oldestFirst() ? t("show.oldestFirst") : t("show.newestFirst")}
+              </button>
+            </Show>
           </div>
         </div>
 

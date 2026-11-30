@@ -126,17 +126,37 @@ export function DiscoverView(props: DiscoverViewProps) {
           <h2 class="section-title">{t("discover.rssTitle")}</h2>
         </div>
         <form class="rss-form" onSubmit={(e) => void handleSubscribeRss(e)}>
-          <input
-            type="url"
-            inputmode="url"
-            enterkeyhint="go"
-            class="text-input"
-            placeholder="https://example.com/podcast/feed.xml"
-            aria-label={t("discover.rssInputAria")}
-            value={rssUrl()}
-            onInput={(e) => setRssUrl(e.currentTarget.value)}
-            required
-          />
+          <div class="rss-input-wrap">
+            <input
+              type="url"
+              inputmode="url"
+              enterkeyhint="go"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
+              class="text-input"
+              classList={{ "has-clear": rssUrl().length > 0 }}
+              placeholder="https://example.com/podcast/feed.xml"
+              aria-label={t("discover.rssInputAria")}
+              value={rssUrl()}
+              onInput={(e) => setRssUrl(e.currentTarget.value)}
+              required
+            />
+            <Show when={rssUrl().length > 0}>
+              <button
+                type="button"
+                class="search-clear-btn"
+                aria-label={t("common.close")}
+                onClick={() => {
+                  setRssUrl("");
+                  setRssError("");
+                }}
+              >
+                <CloseIcon size={12} />
+              </button>
+            </Show>
+          </div>
           <button
             type="submit"
             class="btn btn-primary"
@@ -170,6 +190,9 @@ export function DiscoverView(props: DiscoverViewProps) {
               type="search"
               inputmode="search"
               enterkeyhint="search"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
               class="search-input"
               classList={{ "has-clear": query().length > 0 }}
               placeholder={t("discover.searchPlaceholder")}
@@ -279,7 +302,7 @@ export function DiscoverView(props: DiscoverViewProps) {
                         fallback={
                           <button
                             type="button"
-                            class="btn btn-sm"
+                            class="btn btn-sm discover-sub-btn"
                             onClick={() => props.onOpenShow(item.feedUrl)}
                           >
                             <CheckIcon size={13} />

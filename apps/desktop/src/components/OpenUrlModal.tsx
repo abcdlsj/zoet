@@ -74,10 +74,14 @@ export function OpenUrlModal(props: OpenUrlModalProps) {
         <input
           ref={inputEl}
           type="url"
+          inputmode="url"
+          enterkeyhint="go"
           class="url-modal-input"
           value={value()}
           placeholder="https://example.com/stream.m3u8"
           aria-label={t("urlModal.title")}
+          autocapitalize="off"
+          autocorrect="off"
           spellcheck={false}
           autocomplete="off"
           onInput={(e) => {

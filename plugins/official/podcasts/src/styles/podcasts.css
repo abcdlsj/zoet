@@ -351,6 +351,7 @@ button svg {
 .text-input {
   flex: 1;
   min-width: 0;
+  width: 100%;
   height: 34px;
   padding: 0 12px;
   border-radius: var(--zoet-radius-btn);
@@ -360,6 +361,13 @@ button svg {
   font: inherit;
   font-size: 13px;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.text-input.has-clear {
+  padding-right: 34px;
 }
 
 .text-input:focus {
@@ -404,6 +412,8 @@ button svg {
 
 .pod-stage {
   max-width: 1120px;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 22px 24px 36px;
   display: flex;
@@ -412,6 +422,7 @@ button svg {
 }
 
 .pod-section {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -423,12 +434,15 @@ button svg {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .section-title-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .page-title {
@@ -532,11 +546,13 @@ button svg {
 
 .show-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
   gap: 18px;
 }
 
 .show-card {
+  width: 100%;
+  min-width: 0;
   padding: 0;
   border: none;
   background: transparent;
@@ -545,7 +561,9 @@ button svg {
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 8px;
+  overflow: hidden;
   transition: transform 140ms ease;
 }
 
@@ -555,6 +573,15 @@ button svg {
 
 .show-card-art {
   position: relative;
+  width: 100%;
+}
+
+.show-card-body {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .unplayed-pill {
@@ -605,6 +632,8 @@ button svg {
   border-radius: 16px;
   background: var(--zoet-surface);
   border: 1px solid var(--zoet-border);
+  min-width: 0;
+  overflow: hidden;
 }
 
 .show-hero-art {
@@ -625,12 +654,15 @@ button svg {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .show-hero-author {
   font-size: 13.5px;
   color: var(--zoet-text-secondary);
   font-weight: 500;
+  overflow-wrap: break-word;
 }
 
 .show-hero-tags {
@@ -661,6 +693,8 @@ button svg {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .show-hero-desc.is-expanded {
@@ -715,6 +749,9 @@ button svg {
 }
 
 .episode-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: var(--zoet-radius-card);
   background: var(--zoet-surface);
   border: 1px solid var(--zoet-border);
@@ -769,6 +806,11 @@ button svg {
   color: var(--zoet-text);
   font: inherit;
   font-weight: 600;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -800,6 +842,7 @@ button svg {
 
 .episode-title-trigger {
   width: 100%;
+  min-width: 0;
   border: none;
   background: transparent;
   padding: 0;
@@ -813,6 +856,8 @@ button svg {
 }
 
 .episode-title-row {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -826,6 +871,8 @@ button svg {
   line-height: 1.35;
   flex: 1;
   min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .episode-title-trigger:hover .episode-title-btn {
@@ -854,6 +901,8 @@ button svg {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .episode-progress-track {
@@ -914,6 +963,7 @@ button svg {
 /* ---------- Expandable Show Notes & Chapters ---------- */
 
 .episode-details-drawer {
+  min-width: 0;
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--zoet-border);
@@ -941,9 +991,12 @@ button svg {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .chapter-row {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -963,14 +1016,26 @@ button svg {
 }
 
 .chapter-time {
+  flex-shrink: 0;
   color: var(--zoet-text-secondary);
   min-width: 48px;
 }
 
+.chapter-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
 .shownotes-prose {
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
   line-height: 1.55;
   color: var(--zoet-text-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .shownotes-prose p {
@@ -980,6 +1045,28 @@ button svg {
 .shownotes-prose a {
   color: var(--zoet-text);
   text-decoration: underline;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.shownotes-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--pod-input-bg);
+  font-size: 12px;
+}
+
+.shownotes-prose code {
+  overflow-wrap: anywhere;
+}
+
+.shownotes-prose blockquote {
+  margin: 8px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--zoet-border);
 }
 
 .shownotes-prose ul,
@@ -991,6 +1078,8 @@ button svg {
 /* ---------- Discover ---------- */
 
 .discover-card {
+  min-width: 0;
+  overflow: hidden;
   padding: 16px 18px;
   border-radius: var(--zoet-radius-card);
   background: var(--zoet-surface);
@@ -1009,9 +1098,19 @@ button svg {
 .rss-form {
   display: flex;
   gap: 8px;
+  min-width: 0;
+}
+
+.rss-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
 }
 
 .discover-search-row {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1021,6 +1120,7 @@ button svg {
   position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .discover-search-field {
@@ -1046,6 +1146,8 @@ button svg {
   font-size: 13.5px;
   outline: none;
   -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
 .search-input::-webkit-search-cancel-button {
@@ -1114,11 +1216,13 @@ button svg {
 
 .discover-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
   gap: 10px;
 }
 
 .discover-result-card {
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1160,9 +1264,18 @@ button svg {
 .discover-result-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  min-width: 0;
   font-size: 11.5px;
   color: var(--zoet-text-secondary);
+}
+
+.discover-result-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .skeleton-result {
@@ -1287,10 +1400,12 @@ button svg {
 }
 
 .np-meta {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  overflow: hidden;
   border: none;
   background: transparent;
   padding: 0;
@@ -1305,6 +1420,7 @@ button svg {
 }
 
 .np-copy {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1320,14 +1436,16 @@ button svg {
 }
 
 .np-sub {
+  display: block;
   font-size: 11.5px;
   color: var(--zoet-text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.np-sub .meta-dot {
+  margin: 0 4px;
 }
 
 .np-error {
@@ -1612,7 +1730,15 @@ button svg {
   color: var(--zoet-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   resize: vertical;
+  transition: border-color 140ms ease;
+}
+
+.opml-textarea:focus {
+  border-color: var(--zoet-text-secondary);
 }
 
 .popover-divider {
@@ -1675,6 +1801,8 @@ button svg {
   background: var(--pod-danger-bg);
   color: var(--pod-danger);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .form-success {
@@ -1815,6 +1943,7 @@ button svg {
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   animation: zs-sheet-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1898,6 +2027,7 @@ button svg {
 
 .np-sheet-copy {
   width: 100%;
+  min-width: 0;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1913,6 +2043,8 @@ button svg {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .np-sheet-sub {
@@ -1923,6 +2055,7 @@ button svg {
   justify-content: center;
   flex-wrap: wrap;
   gap: 5px;
+  overflow-wrap: break-word;
 }
 
 .np-sheet-error {
@@ -2056,8 +2189,12 @@ button svg {
 
 .np-sheet-sleep-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+
+.np-sheet-sleep-grid .speed-chip.is-wide {
+  grid-column: span 2;
 }
 
 .np-sheet-panel .speed-grid {
@@ -2066,9 +2203,13 @@ button svg {
 
 .np-sheet-panel .speed-chip {
   height: 36px;
+  padding: 0 8px;
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .np-sheet-chapters {
@@ -2146,6 +2287,14 @@ button svg {
   gap: 8px;
 }
 
+.zs-layout[data-compact="true"] .section-header .btn-xs {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .zs-layout[data-compact="true"] .section-title {
   font-size: 16px;
   font-weight: 700;
@@ -2163,6 +2312,10 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .segmented {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
   border-radius: 10px;
   border: none;
   background: var(--zs-seg-track);
@@ -2170,10 +2323,14 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .segmented-item {
-  height: 29px;
+  min-width: 0;
+  height: 31px;
+  padding: 0 8px;
   border-radius: 7.5px;
   font-size: 12.5px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .zs-layout[data-compact="true"] .segmented-item.is-active {
@@ -2184,7 +2341,7 @@ button svg {
 
 /* Mobile Library Grid */
 .zs-layout[data-compact="true"] .show-grid {
-  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -2249,16 +2406,38 @@ button svg {
   -webkit-line-clamp: unset;
 }
 
+.zs-layout[data-compact="true"] .show-hero-play-btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.zs-layout[data-compact="true"] .show-sort-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .zs-layout[data-compact="true"] .show-toolbar {
   width: 100%;
-  justify-content: space-between;
   gap: 8px;
 }
 
-.zs-layout[data-compact="true"] .show-toolbar .btn-sm {
-  height: 34px;
-  border-radius: 10px;
-  font-size: 12.5px;
+.zs-layout[data-compact="true"] .empty-actions {
+  width: 100%;
+  max-width: 320px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zs-layout[data-compact="true"] .empty-actions .btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
@@ -2331,6 +2510,26 @@ button svg {
   height: 34px;
 }
 
+.zs-layout[data-compact="true"] .episode-detail-actions {
+  gap: 8px;
+}
+
+.zs-layout[data-compact="true"] .episode-detail-actions .btn-xs {
+  flex: 1 1 auto;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.zs-layout[data-compact="true"] .chapter-row {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+
 /* Mobile Discover */
 .zs-layout[data-compact="true"] .discover-card {
   border-radius: 18px;
@@ -2340,19 +2539,57 @@ button svg {
 
 .zs-layout[data-compact="true"] .rss-form {
   flex-direction: column;
+  gap: 10px;
 }
 
-.zs-layout[data-compact="true"] .rss-form .text-input,
-.zs-layout[data-compact="true"] .discover-search-field .search-input {
-  height: 42px;
+.zs-layout[data-compact="true"] .rss-input-wrap {
+  flex: none;
+  width: 100%;
+}
+
+.zs-layout[data-compact="true"] .rss-form .text-input {
+  flex: none;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
   font-size: 16px;
   border-radius: 12px;
+  background: var(--zs-fill-subtle);
+  border: 0.5px solid var(--zoet-border);
+}
+
+.zs-layout[data-compact="true"] .rss-form .text-input.has-clear {
+  padding-right: 42px;
+}
+
+.zs-layout[data-compact="true"] .discover-search-field .search-input {
+  height: 44px;
+  padding: 0 14px 0 40px;
+  font-size: 16px;
+  border-radius: 12px;
+  background: var(--zs-fill-subtle);
+  border: 0.5px solid var(--zoet-border);
+}
+
+.zs-layout[data-compact="true"] .discover-search-field .search-input.has-clear {
+  padding-right: 42px;
+}
+
+.zs-layout[data-compact="true"] .search-field-icon {
+  left: 13px;
+}
+
+.zs-layout[data-compact="true"] .search-clear-btn {
+  right: 8px;
+  width: 28px;
+  height: 28px;
 }
 
 .zs-layout[data-compact="true"] .rss-form .btn {
-  height: 42px;
+  height: 44px;
   border-radius: 12px;
   width: 100%;
+  font-size: 15px;
   font-weight: 600;
 }
 
@@ -2381,7 +2618,7 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .discover-grid {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .zs-layout[data-compact="true"] .discover-result-card {
@@ -2397,6 +2634,8 @@ button svg {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   line-height: 1.3;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .zs-layout[data-compact="true"] .discover-sub-btn {
@@ -2482,14 +2721,42 @@ button svg {
   width: 100%;
   max-width: 560px;
   max-height: 82vh;
+  overflow-x: hidden;
   border-radius: 22px 22px 0 0;
   border-bottom: none;
   padding: 12px 18px 24px;
   animation: zs-sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root[data-platform="ios"] .modal-btn-row {
+  width: 100%;
+  gap: 10px;
+}
+
+:root[data-platform="ios"] .modal-btn-row .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root[data-platform="ios"] .file-pick-label {
+  width: 100%;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 :root[data-platform="ios"] .opml-textarea {
   font-size: 16px;
+  padding: 12px;
+  border-radius: 12px;
+  resize: none;
+  background: var(--zs-fill-subtle);
+  border-width: 0.5px;
 }
 
 @media (max-width: 600px) {
@@ -2501,14 +2768,42 @@ button svg {
   .modal-card {
     width: 100%;
     max-height: 82vh;
+    overflow-x: hidden;
     border-radius: 22px 22px 0 0;
     border-bottom: none;
     padding: 12px 18px 24px;
     animation: zs-sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  .modal-btn-row {
+    width: 100%;
+    gap: 10px;
+  }
+
+  .modal-btn-row .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 42px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .file-pick-label {
+    width: 100%;
+    height: 42px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
   .opml-textarea {
     font-size: 16px;
+    padding: 12px;
+    border-radius: 12px;
+    resize: none;
+    background: var(--zs-fill-subtle);
+    border-width: 0.5px;
   }
 }
 

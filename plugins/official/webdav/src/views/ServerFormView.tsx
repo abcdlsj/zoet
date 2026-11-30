@@ -83,12 +83,16 @@ export function ServerFormView(props: ServerFormViewProps) {
             <span class="field-label">{props.messages.serverUrlLabel}</span>
             <input
               ref={urlEl}
-              type="text"
+              type="url"
+              inputmode="url"
               class="input"
               placeholder={props.messages.serverUrlPlaceholder}
               value={baseUrl()}
               onInput={(e) => setBaseUrl(e.currentTarget.value)}
               autocomplete="url"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck={false}
               required
             />
           </label>
@@ -103,6 +107,9 @@ export function ServerFormView(props: ServerFormViewProps) {
                 value={username()}
                 onInput={(e) => setUsername(e.currentTarget.value)}
                 autocomplete="username"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck={false}
               />
             </label>
 
@@ -135,6 +142,9 @@ export function ServerFormView(props: ServerFormViewProps) {
                 placeholder={props.messages.rootPathPlaceholder}
                 value={rootPath()}
                 onInput={(e) => setRootPath(e.currentTarget.value)}
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck={false}
               />
             </label>
 

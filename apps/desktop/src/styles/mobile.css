@@ -704,11 +704,19 @@
 }
 
 .mobile-hub-empty-actions {
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   margin-top: 8px;
+}
+
+.mobile-hub-empty-actions .mobile-cta-btn,
+.mobile-hub-empty-actions .mobile-secondary-btn {
+  flex: 1 1 130px;
+  height: 44px;
+  border-radius: 12px;
 }
 
 .mobile-cta-btn,
@@ -2449,4 +2457,54 @@
 .mobile-split-badge.is-enhanced {
   color: #e0f2fe;
   border-color: rgba(186, 230, 255, 0.36);
+}
+
+/* ---------- iOS Open Stream URL Modal ---------- */
+
+:root[data-platform="ios"] .url-modal-backdrop {
+  padding: calc(var(--safe-top) + 18px) calc(16px + var(--safe-right))
+    calc(max(16px, var(--safe-bottom)) + 16px) calc(16px + var(--safe-left));
+}
+
+:root[data-platform="ios"] .url-modal {
+  padding: 18px;
+  border-radius: 20px;
+  gap: 14px;
+}
+
+:root[data-platform="ios"] .url-modal-header {
+  font-size: 16px;
+}
+
+:root[data-platform="ios"] .url-modal-hint {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+:root[data-platform="ios"] .url-modal-input {
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 12px;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+:root[data-platform="ios"] .url-modal-error {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+:root[data-platform="ios"] .url-modal-actions {
+  width: 100%;
+  gap: 10px;
+}
+
+:root[data-platform="ios"] .url-modal-btn {
+  flex: 1 1 0;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
 }

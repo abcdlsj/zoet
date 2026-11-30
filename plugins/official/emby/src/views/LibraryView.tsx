@@ -376,7 +376,12 @@ export function LibraryView(props: LibraryViewProps) {
               <SearchIcon size={14} class="library-search-icon" />
               <input
                 ref={props.searchInputRef}
-                type="text"
+                type="search"
+                inputmode="search"
+                enterkeyhint="search"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
                 class="library-search-input"
                 placeholder={t("library.searchPlaceholder", { title: props.title })}
                 aria-label={t("library.searchAria", { title: props.title })}

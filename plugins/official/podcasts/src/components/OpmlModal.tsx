@@ -146,6 +146,9 @@ export function OpmlModal(props: OpmlModalProps) {
             ref={textareaEl}
             class="opml-textarea"
             rows={6}
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
             placeholder='<opml version="2.0"><body><outline type="rss" text="Show" xmlUrl="https://..." /></body></opml>'
             value={xmlInput()}
             onInput={(e) => setXmlInput(e.currentTarget.value)}

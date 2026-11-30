@@ -228,6 +228,11 @@ export function BrowserView(props: BrowserViewProps) {
             <input
               ref={(el) => props.searchInputRef?.(el)}
               type="search"
+              inputmode="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
               class="search-input"
               placeholder={props.messages.searchPlaceholder}
               value={props.searchQuery}

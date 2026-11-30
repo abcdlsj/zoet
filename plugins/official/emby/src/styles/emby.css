@@ -318,6 +318,7 @@ button svg {
 
 .input,
 .select-input {
+  width: 100%;
   background: var(--emby-input-bg);
   color: var(--zoet-text);
   border: 1px solid var(--zoet-border);
@@ -326,6 +327,8 @@ button svg {
   font-size: 13px;
   font-family: inherit;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   transition: border-color 120ms ease-out, background 120ms ease-out;
 }
 
@@ -772,6 +775,8 @@ button svg {
   border-radius: var(--zoet-radius-btn);
   font-size: 12.5px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .error-banner {
@@ -2619,8 +2624,10 @@ button svg {
 .zs-layout[data-compact="true"] .library-search {
   flex: 1 0 100%;
   width: 100%;
-  height: 38px;
+  height: 42px;
   border-radius: 12px;
+  border: 0.5px solid var(--zoet-border);
+  background: var(--zs-fill-subtle);
   padding: 0 10px 0 12px;
 }
 
@@ -2630,6 +2637,19 @@ button svg {
 
 .zs-layout[data-compact="true"] .library-search-input {
   font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zs-layout[data-compact="true"] .library-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.zs-layout[data-compact="true"] .library-search .search-clear-btn {
+  width: 28px;
+  height: 28px;
+  background: var(--emby-chip-bg);
 }
 
 .zs-layout[data-compact="true"] .toolbar-menu-wrap {
@@ -2691,13 +2711,19 @@ button svg {
 }
 
 .zs-layout[data-compact="true"] .poster-grid {
-  grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(106px, 100%), 1fr));
   gap: 10px;
 }
 
 .zs-layout[data-compact="true"] .landscape-grid {
-  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr));
   gap: 10px;
+}
+
+.zs-layout[data-compact="true"] .poster-grid .media-card,
+.zs-layout[data-compact="true"] .landscape-grid .media-card {
+  width: 100%;
+  min-width: 0;
 }
 
 /* Mobile Detail View */
@@ -2732,6 +2758,13 @@ button svg {
   height: 44px;
   border-radius: 12px;
   font-size: 15px;
+}
+
+.zs-layout[data-compact="true"] .detail-actions .hero-btn-secondary {
+  flex: 1 1 auto;
+  justify-content: center;
+  height: 40px;
+  border-radius: 12px;
 }
 
 .zs-layout[data-compact="true"] .detail-stream-selectors {
@@ -2800,15 +2833,35 @@ button svg {
   max-width: calc(100% - 32px);
 }
 
+:root[data-platform="ios"] .field-row {
+  grid-template-columns: 1fr;
+}
+
 :root[data-platform="ios"] .login-card {
   padding: 22px 18px;
   border-radius: 20px;
 }
 
-:root[data-platform="ios"] .login-card input {
+:root[data-platform="ios"] .login-card .input {
   min-height: 44px;
+  padding: 10px 13px;
   font-size: 16px;
   border-radius: 12px;
+  background: var(--zs-fill-subtle);
+  border-width: 0.5px;
+}
+
+:root[data-platform="ios"] .login-actions {
+  width: 100%;
+  gap: 10px;
+}
+
+:root[data-platform="ios"] .login-actions .btn {
+  flex: 1 1 0;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {
@@ -2820,14 +2873,34 @@ button svg {
     max-width: calc(100% - 32px);
   }
 
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+
   .login-card {
     padding: 22px 18px;
     border-radius: 20px;
   }
 
-  .login-card input {
+  .login-card .input {
     min-height: 44px;
+    padding: 10px 13px;
     font-size: 16px;
     border-radius: 12px;
+    background: var(--zs-fill-subtle);
+    border-width: 0.5px;
+  }
+
+  .login-actions {
+    width: 100%;
+    gap: 10px;
+  }
+
+  .login-actions .btn {
+    flex: 1 1 0;
+    height: 44px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 600;
   }
 }
