@@ -47,7 +47,35 @@ if [[ -z "$TEAM" ]]; then
     "$HOME/Library/MobileDevice/Provisioning Profiles" \
     -name '*.mobileprovision' 2>/dev/null || true)"
 fi
-[[ -n "$TEAM" ]] || die "no team with a provisioning profile for app.zoet.player; set ZOET_IOS_TEAM"
+
+# Fallback for a fresh machine with no profile yet: use the team Xcode itself has selected.
+if [[ -z "$TEAM" ]]; then
+  TEAM="$(plutil -extract IDEProvisioningTeamByIdentifier json -o - \
+    "$HOME/Library/Preferences/com.apple.dt.Xcode.plist" 2>/dev/null | python3 -c '
+import json, subprocess, sys
+
+try:
+    accounts = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+
+teams = [t for account in accounts.values() for t in account if t.get("teamID")]
+if not teams:
+    sys.exit(0)
+
+last = subprocess.run(
+    ["defaults", "read", "com.apple.dt.Xcode", "IDEProvisioningTeamManagerLastSelectedTeamID"],
+    capture_output=True, text=True,
+).stdout.strip()
+
+picked = next((t["teamID"] for t in teams if t["teamID"] == last), None)
+if picked is None and len(teams) == 1:
+    picked = teams[0]["teamID"]
+print(picked or "")
+' 2>/dev/null || true)"
+fi
+
+[[ -n "$TEAM" ]] || die "could not determine a development team; set ZOET_IOS_TEAM (find it with: defaults read com.apple.dt.Xcode IDEProvisioningTeamManagerLastSelectedTeamID)"
 
 # --- resolve device ---------------------------------------------------------
 DEVICE="${ZOET_IOS_DEVICE:-}"
