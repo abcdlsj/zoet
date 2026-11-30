@@ -2,6 +2,12 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.5.4] - 2026-11-30
+
+### Highlights
+- **Instant `⌘W` Hide:** The macOS main window now hides immediately on `⌘W` (playback is paused without blocking the main thread), so reopening from `Beck`, Spotlight or the Dock is instant instead of waiting for a full window teardown.
+- **Cooperative Activation:** Prefers the macOS 14+ `[NSApp activate]` API and asks the frontmost app to yield activation, so the window reliably comes to the front on macOS 14 and macOS 26.
+
 ## [0.5.3] - 2026-11-30
 
 ### Highlights
