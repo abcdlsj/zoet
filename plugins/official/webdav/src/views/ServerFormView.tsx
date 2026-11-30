@@ -8,6 +8,7 @@ interface ServerFormViewProps {
   editingServer?: WebDavServerProfile | null;
   savedServers: WebDavServerProfile[];
   canCancel: boolean;
+  compact?: boolean;
   messages: Messages;
   onSave: (input: WebDavServerInput) => Promise<void>;
   onSelectSavedServer?: (serverId: string) => void;
@@ -30,7 +31,9 @@ export function ServerFormView(props: ServerFormViewProps) {
   let urlEl: HTMLInputElement | undefined;
 
   onMount(() => {
-    urlEl?.focus({ preventScroll: true });
+    if (!props.compact) {
+      urlEl?.focus({ preventScroll: true });
+    }
   });
 
   const handleSubmit = async (e: Event) => {

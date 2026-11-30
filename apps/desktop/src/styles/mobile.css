@@ -121,8 +121,10 @@
   flex: 1 1 auto;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: calc(var(--safe-top) + 10px) calc(16px + var(--safe-right))
-    calc(var(--safe-bottom) + 102px) calc(16px + var(--safe-left));
+  padding: calc(var(--safe-top) + 10px)
+    max(calc(16px + var(--safe-right)), calc(50% - 360px))
+    calc(max(10px, var(--safe-bottom)) + 92px)
+    max(calc(16px + var(--safe-left)), calc(50% - 360px));
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -130,7 +132,7 @@
 
 .mobile-shell.has-bg-banner .mobile-hub,
 .mobile-shell.has-bg-banner .mobile-settings {
-  padding-bottom: calc(var(--safe-bottom) + 166px);
+  padding-bottom: calc(max(10px, var(--safe-bottom)) + 156px);
 }
 
 .mobile-hub-header {
@@ -744,15 +746,15 @@
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
-  padding-top: var(--safe-top);
-  padding-bottom: calc(var(--safe-bottom) + 80px);
+  padding: var(--safe-top) var(--safe-right) calc(max(10px, var(--safe-bottom)) + 74px)
+    var(--safe-left);
   display: flex;
   flex-direction: column;
   background: var(--ios-canvas);
 }
 
 .mobile-shell.has-bg-banner .mobile-plugin-viewport {
-  padding-bottom: calc(var(--safe-bottom) + 144px);
+  padding-bottom: calc(max(10px, var(--safe-bottom)) + 138px);
 }
 
 .mobile-plugin-viewport .plugin-iframe {
@@ -765,9 +767,11 @@
 
 .mobile-bg-audio-bar {
   position: fixed;
-  left: calc(14px + var(--safe-left));
-  right: calc(14px + var(--safe-right));
+  left: calc(16px + var(--safe-left));
+  right: calc(16px + var(--safe-right));
   bottom: calc(max(10px, var(--safe-bottom)) + 74px);
+  max-width: 430px;
+  margin: 0 auto;
   z-index: 48;
   height: 56px;
   padding: 0 8px 0 10px;

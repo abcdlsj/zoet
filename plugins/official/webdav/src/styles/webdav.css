@@ -422,21 +422,45 @@ button svg {
   color: var(--zoet-accent-fg);
 }
 
-/* ---------- Mobile Bar ---------- */
+/* ---------- Mobile Server Avatar & Sheet Header ---------- */
 
-.dav-mobile-bar {
-  justify-content: space-between;
+.dav-mobile-avatar-btn {
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.dav-mobile-title {
-  flex: 1;
+.dav-mobile-avatar-dot {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dav-success);
+  border: 1.5px solid var(--zoet-bg);
+}
+
+.dav-mobile-avatar-dot.is-offline {
+  background: var(--dav-danger);
+}
+
+.dav-sheet-server-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 600;
+}
+
+.dav-sheet-status {
+  font-size: 12.5px;
+  color: var(--zoet-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dav-sheet-status.is-offline {
+  color: var(--dav-danger);
 }
 
 /* ---------- Connect / Edit Server Form ---------- */
@@ -1169,34 +1193,150 @@ button svg {
   pointer-events: none;
 }
 
-/* ---------- Mobile / Compact Layout ---------- */
+/* ---------- Mobile / Compact Layout (iOS Files HIG — No Sidebar) ---------- */
+
+.zs-layout[data-compact="true"] .dav-scroll {
+  -webkit-overflow-scrolling: touch;
+}
 
 .zs-layout[data-compact="true"] .browser-stage {
-  padding: 14px 12px 28px;
+  padding: 14px 16px 32px;
+  gap: 14px;
+}
+
+.zs-layout[data-compact="true"] .section-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+
+.zs-layout[data-compact="true"] .continue-track {
+  margin: 0 -16px;
+  padding: 2px 16px 6px;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 16px;
+}
+
+.zs-layout[data-compact="true"] .continue-card {
+  flex: 0 0 228px;
+  scroll-snap-align: start;
+  border-radius: 16px;
+  border-width: 0.5px;
+  transition: transform 160ms var(--zs-spring, ease-out);
+}
+
+.zs-layout[data-compact="true"] .continue-card:active {
+  transform: scale(0.97);
+}
+
+.zs-layout[data-compact="true"] .browser-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom-width: 0.5px;
+}
+
+.zs-layout[data-compact="true"] .breadcrumb-row {
+  flex: 0 0 auto;
 }
 
 .zs-layout[data-compact="true"] .toolbar-controls {
   width: 100%;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
 }
 
 .zs-layout[data-compact="true"] .search-field {
   flex: 1;
-  width: auto;
+  width: 100%;
 }
 
 .zs-layout[data-compact="true"] .search-input {
-  height: 36px;
-  font-size: 14px;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.zs-layout[data-compact="true"] .sort-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 2.5px;
+  border-radius: 10px;
+  border: none;
+  background: var(--zs-seg-track);
+}
+
+.zs-layout[data-compact="true"] .sort-pill {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7.5px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.zs-layout[data-compact="true"] .sort-pill.is-selected {
+  background: var(--zs-seg-thumb);
+  color: var(--zoet-text);
+  box-shadow: var(--zs-seg-shadow);
+}
+
+.zs-layout[data-compact="true"] .entry-list {
+  border-radius: 16px;
+  border-width: 0.5px;
 }
 
 .zs-layout[data-compact="true"] .entry-row {
-  min-height: 56px;
-  padding: 10px 12px;
+  position: relative;
+  min-height: 58px;
+  padding: 11px 14px;
+  border-bottom: none;
+}
+
+.zs-layout[data-compact="true"] .entry-row + .entry-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: 0;
+  height: 0.5px;
+  background: var(--zoet-border);
+  pointer-events: none;
+}
+
+.zs-layout[data-compact="true"] .entry-row:hover {
+  background: transparent;
+}
+
+.zs-layout[data-compact="true"] .entry-row:active {
+  background: var(--zs-fill-subtle);
+}
+
+.zs-layout[data-compact="true"] .entry-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.zs-layout[data-compact="true"] .entry-name {
+  font-size: 15px;
+  font-weight: 550;
 }
 
 .zs-layout[data-compact="true"] .entry-date {
   display: none;
+}
+
+:root[data-platform="ios"] .login-card {
+  padding: 22px 18px;
+  border-radius: 20px;
+}
+
+:root[data-platform="ios"] .login-card input {
+  min-height: 44px;
+  font-size: 16px;
+  border-radius: 12px;
 }
 
 @media (max-width: 600px) {
@@ -1209,6 +1349,13 @@ button svg {
   }
 
   .login-card {
-    padding: 18px;
+    padding: 22px 18px;
+    border-radius: 20px;
+  }
+
+  .login-card input {
+    min-height: 44px;
+    font-size: 16px;
+    border-radius: 12px;
   }
 }

@@ -21,6 +21,7 @@ interface ShowViewProps {
   queue: QueueEntry[];
   nowPlaying: NowPlayingState | null;
   refreshing: boolean;
+  compact?: boolean;
   onRefresh: () => void;
   onMarkAllPlayed: () => void;
   onUnsubscribe: () => void;
@@ -76,37 +77,39 @@ export function ShowView(props: ShowViewProps) {
           <Show when={props.show.description}>
             <p class="show-hero-desc">{props.show.description}</p>
           </Show>
-          <div class="show-hero-actions">
-            <button
-              type="button"
-              class="btn btn-sm"
-              disabled={props.refreshing}
-              onClick={props.onRefresh}
-            >
-              <RefreshIcon size={13} class={props.refreshing ? "is-spinning" : ""} />
-              <span>{props.refreshing ? t("show.refreshing") : t("show.refreshFeed")}</span>
-            </button>
-            <button type="button" class="btn btn-sm" onClick={props.onMarkAllPlayed}>
-              <CheckIcon size={13} />
-              <span>{t("show.markAllPlayed")}</span>
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm"
-              classList={{ "btn-danger": confirmUnsub() }}
-              onClick={() => {
-                if (confirmUnsub()) {
-                  props.onUnsubscribe();
-                } else {
-                  setConfirmUnsub(true);
-                  setTimeout(() => setConfirmUnsub(false), 3500);
-                }
-              }}
-            >
-              <TrashIcon size={13} />
-              <span>{confirmUnsub() ? t("show.confirmUnsubscribe") : t("show.unsubscribe")}</span>
-            </button>
-          </div>
+          <Show when={!props.compact}>
+            <div class="show-hero-actions">
+              <button
+                type="button"
+                class="btn btn-sm"
+                disabled={props.refreshing}
+                onClick={props.onRefresh}
+              >
+                <RefreshIcon size={13} class={props.refreshing ? "is-spinning" : ""} />
+                <span>{props.refreshing ? t("show.refreshing") : t("show.refreshFeed")}</span>
+              </button>
+              <button type="button" class="btn btn-sm" onClick={props.onMarkAllPlayed}>
+                <CheckIcon size={13} />
+                <span>{t("show.markAllPlayed")}</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                classList={{ "btn-danger": confirmUnsub() }}
+                onClick={() => {
+                  if (confirmUnsub()) {
+                    props.onUnsubscribe();
+                  } else {
+                    setConfirmUnsub(true);
+                    setTimeout(() => setConfirmUnsub(false), 3500);
+                  }
+                }}
+              >
+                <TrashIcon size={13} />
+                <span>{confirmUnsub() ? t("show.confirmUnsubscribe") : t("show.unsubscribe")}</span>
+              </button>
+            </div>
+          </Show>
         </div>
       </section>
 

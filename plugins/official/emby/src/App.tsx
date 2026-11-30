@@ -2,7 +2,8 @@ import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
 import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
-import { ChevronLeftIcon, SidebarIcon } from "./components/Icons.tsx";
+import { ChevronLeftIcon, RefreshIcon } from "./components/Icons.tsx";
+import { MobileServerSheet } from "./components/MobileServerSheet.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { formatEpisodeCode } from "./lib/format.ts";
 import { currentLocale, type I18nKey, setLocale, t } from "./lib/i18n.ts";
@@ -50,6 +51,7 @@ export function App() {
   const [homeLoading, setHomeLoading] = createSignal(false);
   const [homeError, setHomeError] = createSignal("");
   const [refreshToken, setRefreshToken] = createSignal(0);
+  const [serverSheetOpen, setServerSheetOpen] = createSignal(false);
   const [toast, setToast] = createSignal("");
 
   let scrollEl: HTMLDivElement | undefined;
@@ -224,6 +226,29 @@ export function App() {
         return t("nav.back");
     }
   });
+
+  const mobileSectionTitle = createMemo(() => {
+    const sec = section();
+    switch (sec.kind) {
+      case "home":
+        return t("nav.home");
+      case "favorites":
+        return t("nav.favorites");
+      case "library":
+        return t("nav.media");
+      default:
+        return t("nav.home");
+    }
+  });
+
+  const detailTitleHint = createMemo(() => {
+    const cur = route();
+    return cur.kind === "detail" ? (cur.titleHint ?? "") : "";
+  });
+
+  const activeServerInitial = createMemo(
+    () => (session()?.profile.name.trim()[0] ?? "E").toUpperCase(),
+  );
 
   const focusLibrarySearch = () => {
     if (librarySearchEl) {
@@ -496,6 +521,11 @@ export function App() {
         focusLibrarySearch();
         return;
       }
+      if (e.key === "Escape" && serverSheetOpen()) {
+        e.preventDefault();
+        setServerSheetOpen(false);
+        return;
+      }
       if (((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !inInput)) && canGoBack()) {
         e.preventDefault();
         goBack();
@@ -549,6 +579,7 @@ export function App() {
               notice={loginPrefill().noticeKey ? t(loginPrefill().noticeKey!) : undefined}
               savedServers={servers()}
               canCancel={Boolean(session()) && addingServer()}
+              compact={sidebar.compact()}
               onSignIn={handleSignIn}
               onSelectSavedServer={(id) => void handleSwitchServer(id)}
               onCancel={() => setAddingServer(false)}
@@ -562,35 +593,37 @@ export function App() {
             data-compact={sidebar.compact() ? "true" : undefined}
             style={{ "--zs-sidebar-width": `${sidebar.width()}px` }}
           >
-            <Sidebar
-              mode={sidebar.mode()}
-              width={sidebar.width()}
-              section={section()}
-              hasLibraries={libraries().length > 0}
-              activeServer={session()!.profile}
-              servers={servers()}
-              connectionStatus={connectionStatus()}
-              preferences={preferences()}
-              onToggleSidebar={sidebar.toggle}
-              onResizeWidth={sidebar.setWidth}
-              onResizeStateChange={sidebar.setResizing}
-              onResetWidth={sidebar.resetWidth}
-              onSelectHome={resetToHome}
-              onSelectFavorites={() => selectSection({ kind: "favorites" })}
-              onSelectMedia={selectMedia}
-              onSwitchServer={(id) => void handleSwitchServer(id)}
-              onAddServer={() => {
-                setLoginPrefill({});
-                setAddingServer(true);
-              }}
-              onRefresh={handleRefresh}
-              onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
-              onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
-              onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
-              onSignOut={() => void handleSignOut()}
-            />
-            <Show when={sidebar.mode() === "overlay"}>
-              <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+            <Show when={!sidebar.compact()}>
+              <Sidebar
+                mode={sidebar.mode()}
+                width={sidebar.width()}
+                section={section()}
+                hasLibraries={libraries().length > 0}
+                activeServer={session()!.profile}
+                servers={servers()}
+                connectionStatus={connectionStatus()}
+                preferences={preferences()}
+                onToggleSidebar={sidebar.toggle}
+                onResizeWidth={sidebar.setWidth}
+                onResizeStateChange={sidebar.setResizing}
+                onResetWidth={sidebar.resetWidth}
+                onSelectHome={resetToHome}
+                onSelectFavorites={() => selectSection({ kind: "favorites" })}
+                onSelectMedia={selectMedia}
+                onSwitchServer={(id) => void handleSwitchServer(id)}
+                onAddServer={() => {
+                  setLoginPrefill({});
+                  setAddingServer(true);
+                }}
+                onRefresh={handleRefresh}
+                onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+                onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
+                onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
+                onSignOut={() => void handleSignOut()}
+              />
+              <Show when={sidebar.mode() === "overlay"}>
+                <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+              </Show>
             </Show>
 
             <div class="zs-main">
@@ -613,65 +646,107 @@ export function App() {
                   </Show>
                 }
               >
-                <div class="zs-main-bar emby-mobile-bar">
-                  <Show
-                    when={canGoBack()}
-                    fallback={
-                      <button
-                        type="button"
-                        class="zs-icon-btn"
-                        aria-label={t("nav.openMenu")}
-                        onClick={sidebar.toggle}
-                      >
-                        <SidebarIcon size={18} />
-                      </button>
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="zs-back-btn"
-                      aria-label={t("nav.backTo", { target: backLabel() })}
-                      onClick={goBack}
-                    >
-                      <ChevronLeftIcon size={18} />
-                      <span class="zs-back-label">{backLabel()}</span>
-                    </button>
-                  </Show>
+                <Show
+                  when={canGoBack()}
+                  fallback={
+                    <header class="zs-mobile-header">
+                      <div class="zs-mobile-header-top">
+                        <h1 class="zs-mobile-title">{mobileSectionTitle()}</h1>
+                        <div class="zs-mobile-actions">
+                          <button
+                            type="button"
+                            class="zs-mobile-circle-btn"
+                            aria-label={t("sidebar.refreshLibrary")}
+                            title={t("sidebar.refreshLibrary")}
+                            disabled={homeLoading()}
+                            onClick={handleRefresh}
+                          >
+                            <RefreshIcon size={16} class={homeLoading() ? "is-spinning" : ""} />
+                          </button>
+                          <button
+                            type="button"
+                            class="zs-mobile-circle-btn emby-mobile-avatar-btn"
+                            aria-label={t("sidebar.serverAria", { name: session()!.profile.name })}
+                            title={session()!.profile.name}
+                            onClick={() => setServerSheetOpen(true)}
+                          >
+                            <span>{activeServerInitial()}</span>
+                            <span
+                              class="emby-mobile-avatar-dot"
+                              classList={{ "is-offline": connectionStatus() === "offline" }}
+                            />
+                          </button>
+                        </div>
+                      </div>
 
-                  <Show when={!canGoBack()}>
-                    <div class="emby-mobile-seg" role="tablist" aria-label={t("nav.navigation")}>
-                      <button
-                        type="button"
-                        role="tab"
-                        class="emby-mobile-seg-btn"
-                        classList={{ "is-selected": section().kind === "home" }}
-                        onClick={resetToHome}
-                      >
-                        {t("nav.home")}
-                      </button>
-                      <Show when={libraries().length > 0}>
+                      <div class="zs-mobile-seg" role="tablist" aria-label={t("nav.navigation")}>
                         <button
                           type="button"
                           role="tab"
-                          class="emby-mobile-seg-btn"
-                          classList={{ "is-selected": section().kind === "library" }}
-                          onClick={selectMedia}
+                          aria-selected={section().kind === "home"}
+                          class="zs-mobile-seg-btn"
+                          classList={{ "is-selected": section().kind === "home" }}
+                          onClick={resetToHome}
                         >
-                          {t("nav.media")}
+                          {t("nav.home")}
                         </button>
-                      </Show>
-                      <button
-                        type="button"
-                        role="tab"
-                        class="emby-mobile-seg-btn"
-                        classList={{ "is-selected": section().kind === "favorites" }}
-                        onClick={() => selectSection({ kind: "favorites" })}
-                      >
-                        {t("nav.favorites")}
-                      </button>
+                        <Show when={libraries().length > 0}>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={section().kind === "library"}
+                            class="zs-mobile-seg-btn"
+                            classList={{ "is-selected": section().kind === "library" }}
+                            onClick={selectMedia}
+                          >
+                            {t("nav.media")}
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={section().kind === "favorites"}
+                          class="zs-mobile-seg-btn"
+                          classList={{ "is-selected": section().kind === "favorites" }}
+                          onClick={() => selectSection({ kind: "favorites" })}
+                        >
+                          {t("nav.favorites")}
+                        </button>
+                      </div>
+                    </header>
+                  }
+                >
+                  <header class="zs-mobile-header is-detail">
+                    <div class="zs-mobile-header-detail">
+                      <div class="zs-mobile-detail-left">
+                        <button
+                          type="button"
+                          class="zs-mobile-back-btn"
+                          aria-label={t("nav.backTo", { target: backLabel() })}
+                          onClick={goBack}
+                        >
+                          <ChevronLeftIcon size={20} />
+                          <span class="zs-mobile-back-label">{backLabel()}</span>
+                        </button>
+                      </div>
+                      <h1 class="zs-mobile-detail-title">{detailTitleHint()}</h1>
+                      <div class="zs-mobile-detail-right">
+                        <button
+                          type="button"
+                          class="zs-mobile-circle-btn emby-mobile-avatar-btn"
+                          aria-label={t("sidebar.serverAria", { name: session()!.profile.name })}
+                          onClick={() => setServerSheetOpen(true)}
+                        >
+                          <span>{activeServerInitial()}</span>
+                          <span
+                            class="emby-mobile-avatar-dot"
+                            classList={{ "is-offline": connectionStatus() === "offline" }}
+                          />
+                        </button>
+                      </div>
                     </div>
-                  </Show>
-                </div>
+                  </header>
+                </Show>
               </Show>
               <main ref={scrollEl} class="emby-scroll">
                 <Switch>
@@ -707,6 +782,7 @@ export function App() {
                           collectionType={r().collectionType}
                           libraries={libraries()}
                           onSelectLibrary={switchLibraryTab}
+                          compact={sidebar.compact()}
                           refreshToken={refreshToken()}
                           searchInputRef={(el) => {
                             librarySearchEl = el;
@@ -729,6 +805,7 @@ export function App() {
                       title={t("nav.favorites")}
                       collectionType="mixed"
                       favoritesOnly
+                      compact={sidebar.compact()}
                       refreshToken={refreshToken()}
                       searchInputRef={(el) => {
                         librarySearchEl = el;
@@ -769,6 +846,28 @@ export function App() {
               </main>
             </div>
           </div>
+
+          <Show when={sidebar.compact() && serverSheetOpen() && session()}>
+            {(active) => (
+              <MobileServerSheet
+                activeServer={active().profile}
+                servers={servers()}
+                connectionStatus={connectionStatus()}
+                preferences={preferences()}
+                onClose={() => setServerSheetOpen(false)}
+                onSwitchServer={(id) => void handleSwitchServer(id)}
+                onAddServer={() => {
+                  setLoginPrefill({});
+                  setAddingServer(true);
+                }}
+                onRefresh={handleRefresh}
+                onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+                onChangePlayMethod={(m) => void handleChangePlayMethod(m)}
+                onChangeTranscodeBitrate={(b) => void handleChangeTranscodeBitrate(b)}
+                onSignOut={() => void handleSignOut()}
+              />
+            )}
+          </Show>
         </Show>
       </Show>
 

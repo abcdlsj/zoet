@@ -1,7 +1,8 @@
 import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { WebDavApiError, WebDavClient } from "./api/client.ts";
-import { RefreshIcon, SidebarIcon } from "./components/Icons.tsx";
+import { ChevronLeftIcon, RefreshIcon } from "./components/Icons.tsx";
+import { MobileServerSheet } from "./components/MobileServerSheet.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { formatRemaining, formatTimecode, stripVideoExtension } from "./lib/format.ts";
 import { detectLocale, getMessages, type Locale } from "./lib/i18n.ts";
@@ -47,6 +48,7 @@ export function App() {
   const [dirError, setDirError] = createSignal("");
   const [connectionStatus, setConnectionStatus] = createSignal<"online" | "offline">("online");
   const [searchQuery, setSearchQuery] = createSignal("");
+  const [serverSheetOpen, setServerSheetOpen] = createSignal(false);
   const [toast, setToast] = createSignal("");
 
   let scrollEl: HTMLElement | undefined;
@@ -328,6 +330,12 @@ export function App() {
         target?.tagName === "SELECT" ||
         Boolean(target?.isContentEditable);
 
+      if (e.key === "Escape" && serverSheetOpen()) {
+        e.preventDefault();
+        setServerSheetOpen(false);
+        return;
+      }
+
       if (e.key === "/" && !inInput && session() && formMode() === "none" && searchEl) {
         e.preventDefault();
         searchEl.focus();
@@ -378,6 +386,32 @@ export function App() {
 
   const showingForm = () => !session() || formMode() !== "none";
 
+  const activeParentPath = createMemo(() => {
+    const active = session();
+    if (!active) return null;
+    return getParentPath(currentPath(), active.profile.rootPath);
+  });
+
+  const activeParentLabel = createMemo(() => {
+    const active = session();
+    const parent = activeParentPath();
+    if (!active || parent === null) return "";
+    if (normalizeDavPath(parent) === normalizeDavPath(active.profile.rootPath)) {
+      return active.profile.name;
+    }
+    return getBaseName(parent) || active.profile.name;
+  });
+
+  const activeFolderLabel = createMemo(() => {
+    const active = session();
+    if (!active) return "";
+    return getBaseName(currentPath()) || active.profile.name;
+  });
+
+  const activeServerInitial = createMemo(
+    () => (session()?.profile.name.trim()[0] ?? "W").toUpperCase(),
+  );
+
   return (
     <div class="dav-root">
       <Show
@@ -395,6 +429,7 @@ export function App() {
               editingServer={formMode() === "edit" ? editingServer() : null}
               savedServers={servers()}
               canCancel={Boolean(session()) && formMode() !== "none"}
+              compact={sidebar.compact()}
               messages={messages()}
               onSave={handleSaveServer}
               onSelectSavedServer={(id) => void handleSwitchServer(id)}
@@ -412,60 +447,119 @@ export function App() {
             data-compact={sidebar.compact() ? "true" : undefined}
             style={{ "--zs-sidebar-width": `${sidebar.width()}px` }}
           >
-            <Sidebar
-              mode={sidebar.mode()}
-              width={sidebar.width()}
-              activeServer={session()!.profile}
-              servers={servers()}
-              connectionStatus={connectionStatus()}
-              preferences={preferences()}
-              messages={messages()}
-              onToggleSidebar={sidebar.toggle}
-              onResizeWidth={sidebar.setWidth}
-              onResizeStateChange={sidebar.setResizing}
-              onResetWidth={sidebar.resetWidth}
-              onSwitchServer={(id) => void handleSwitchServer(id)}
-              onAddServer={() => {
-                sidebar.dismissOverlay();
-                setEditingServer(null);
-                setFormMode("add");
-              }}
-              onEditServer={(srv) => {
-                sidebar.dismissOverlay();
-                setEditingServer(srv);
-                setFormMode("edit");
-              }}
-              onRemoveServer={(id) => void handleRemoveServer(id)}
-              onRefresh={() => void loadDirectory(currentPath(), true)}
-              onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
-            />
+            <Show when={!sidebar.compact()}>
+              <Sidebar
+                mode={sidebar.mode()}
+                width={sidebar.width()}
+                activeServer={session()!.profile}
+                servers={servers()}
+                connectionStatus={connectionStatus()}
+                preferences={preferences()}
+                messages={messages()}
+                onToggleSidebar={sidebar.toggle}
+                onResizeWidth={sidebar.setWidth}
+                onResizeStateChange={sidebar.setResizing}
+                onResetWidth={sidebar.resetWidth}
+                onSwitchServer={(id) => void handleSwitchServer(id)}
+                onAddServer={() => {
+                  sidebar.dismissOverlay();
+                  setEditingServer(null);
+                  setFormMode("add");
+                }}
+                onEditServer={(srv) => {
+                  sidebar.dismissOverlay();
+                  setEditingServer(srv);
+                  setFormMode("edit");
+                }}
+                onRemoveServer={(id) => void handleRemoveServer(id)}
+                onRefresh={() => void loadDirectory(currentPath(), true)}
+                onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+              />
 
-            <Show when={sidebar.mode() === "overlay"}>
-              <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+              <Show when={sidebar.mode() === "overlay"}>
+                <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+              </Show>
             </Show>
 
             <div class="zs-main">
               <Show when={sidebar.compact()}>
-                <div class="zs-main-bar dav-mobile-bar">
-                  <button
-                    type="button"
-                    class="zs-icon-btn"
-                    aria-label={messages().openMenu}
-                    onClick={sidebar.toggle}
-                  >
-                    <SidebarIcon size={18} />
-                  </button>
-                  <span class="dav-mobile-title">{session()!.profile.name}</span>
-                  <button
-                    type="button"
-                    class="zs-icon-btn"
-                    classList={{ "is-spinning": loading() }}
-                    aria-label={messages().refresh}
-                    onClick={() => void loadDirectory(currentPath(), true)}
-                  >
-                    <RefreshIcon size={17} />
-                  </button>
-                </div>
+                <Show
+                  when={activeParentPath() !== null}
+                  fallback={
+                    <header class="zs-mobile-header">
+                      <div class="zs-mobile-header-top">
+                        <h1 class="zs-mobile-title">{session()!.profile.name}</h1>
+                        <div class="zs-mobile-actions">
+                          <button
+                            type="button"
+                            class="zs-mobile-circle-btn"
+                            aria-label={messages().refresh}
+                            disabled={loading()}
+                            onClick={() => void loadDirectory(currentPath(), true)}
+                          >
+                            <RefreshIcon size={16} class={loading() ? "is-spinning" : ""} />
+                          </button>
+                          <button
+                            type="button"
+                            class="zs-mobile-circle-btn dav-mobile-avatar-btn"
+                            aria-label={messages().openMenu}
+                            title={session()!.profile.name}
+                            onClick={() => setServerSheetOpen(true)}
+                          >
+                            <span>{activeServerInitial()}</span>
+                            <span
+                              class="dav-mobile-avatar-dot"
+                              classList={{ "is-offline": connectionStatus() === "offline" }}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    </header>
+                  }
+                >
+                  <header class="zs-mobile-header is-detail">
+                    <div class="zs-mobile-header-detail">
+                      <div class="zs-mobile-detail-left">
+                        <button
+                          type="button"
+                          class="zs-mobile-back-btn"
+                          aria-label={messages().upOneLevel}
+                          onClick={() => {
+                            const parent = activeParentPath();
+                            if (parent !== null) void loadDirectory(parent, false);
+                          }}
+                        >
+                          <ChevronLeftIcon size={20} />
+                          <span class="zs-mobile-back-label">{activeParentLabel()}</span>
+                        </button>
+                      </div>
+                      <h1 class="zs-mobile-detail-title">{activeFolderLabel()}</h1>
+                      <div class="zs-mobile-detail-right">
+                        <button
+                          type="button"
+                          class="zs-mobile-circle-btn"
+                          aria-label={messages().refresh}
+                          disabled={loading()}
+                          onClick={() => void loadDirectory(currentPath(), true)}
+                        >
+                          <RefreshIcon size={15} class={loading() ? "is-spinning" : ""} />
+                        </button>
+                        <button
+                          type="button"
+                          class="zs-mobile-circle-btn dav-mobile-avatar-btn"
+                          aria-label={messages().openMenu}
+                          onClick={() => setServerSheetOpen(true)}
+                        >
+                          <span>{activeServerInitial()}</span>
+                          <span
+                            class="dav-mobile-avatar-dot"
+                            classList={{ "is-offline": connectionStatus() === "offline" }}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  </header>
+                </Show>
               </Show>
 
               <main ref={scrollEl} class="dav-scroll">
@@ -481,6 +575,7 @@ export function App() {
                   progressByPath={progressByPath()}
                   locale={locale()}
                   messages={messages()}
+                  compact={sidebar.compact()}
                   searchInputRef={(el) => {
                     searchEl = el;
                   }}
@@ -499,6 +594,31 @@ export function App() {
               </main>
             </div>
           </div>
+
+          <Show when={sidebar.compact() && serverSheetOpen() && session()}>
+            {(active) => (
+              <MobileServerSheet
+                activeServer={active().profile}
+                servers={servers()}
+                connectionStatus={connectionStatus()}
+                preferences={preferences()}
+                messages={messages()}
+                onClose={() => setServerSheetOpen(false)}
+                onSwitchServer={(id) => void handleSwitchServer(id)}
+                onAddServer={() => {
+                  setEditingServer(null);
+                  setFormMode("add");
+                }}
+                onEditServer={(srv) => {
+                  setEditingServer(srv);
+                  setFormMode("edit");
+                }}
+                onRemoveServer={(id) => void handleRemoveServer(id)}
+                onRefresh={() => void loadDirectory(currentPath(), true)}
+                onToggleAutoPlayNext={() => void handleToggleAutoPlayNext()}
+              />
+            )}
+          </Show>
         </Show>
       </Show>
 

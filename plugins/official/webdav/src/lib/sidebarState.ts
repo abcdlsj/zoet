@@ -1,6 +1,7 @@
 import type { HostBridge } from "@zoet/plugin-sdk";
 import {
   clampSidebarWidth,
+  isMobileHostPlatform,
   isSidebarToggleShortcut,
   resolveSidebarMode,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -35,7 +36,9 @@ export function createSidebarState(host: HostBridge): SidebarState {
       ? window.matchMedia(SIDEBAR_COMPACT_QUERY)
       : null;
   const [narrow, setNarrow] = createSignal(media?.matches ?? false);
-  const [compact, setCompact] = createSignal(compactMedia?.matches ?? false);
+  const [compactWidth, setCompactWidth] = createSignal(compactMedia?.matches ?? false);
+  const [mobilePlatform, setMobilePlatform] = createSignal(isMobileHostPlatform());
+  const compact = createMemo(() => compactWidth() || mobilePlatform());
   const [collapsed, setCollapsed] = createSignal(false);
   const [overlayOpen, setOverlayOpen] = createSignal(false);
   const [width, setWidthSignal] = createSignal(SIDEBAR_DEFAULT_WIDTH);
@@ -46,11 +49,15 @@ export function createSidebarState(host: HostBridge): SidebarState {
     setOverlayOpen(false);
   };
   const onCompactChange = (e: MediaQueryListEvent) => {
-    setCompact(e.matches);
+    setCompactWidth(e.matches);
     setOverlayOpen(false);
   };
   media?.addEventListener("change", onMediaChange);
   compactMedia?.addEventListener("change", onCompactChange);
+
+  const unsubTheme = host.onThemeChange((vars) => {
+    setMobilePlatform(isMobileHostPlatform(vars));
+  });
 
   void host.storage
     .get<boolean>(SIDEBAR_COLLAPSED_STORAGE_KEY)
@@ -95,16 +102,19 @@ export function createSidebarState(host: HostBridge): SidebarState {
   };
 
   const toggle = () => {
-    if (narrow() || compact()) setOverlayOpen((open) => !open);
+    if (compact()) return;
+    if (narrow()) setOverlayOpen((open) => !open);
     else setPersistedCollapsed(!collapsed());
   };
 
   const reveal = () => {
-    if (narrow() || compact()) setOverlayOpen(true);
+    if (compact()) return;
+    if (narrow()) setOverlayOpen(true);
     else if (collapsed()) setPersistedCollapsed(false);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (compact()) return;
     if (isSidebarToggleShortcut(e)) {
       e.preventDefault();
       toggle();
@@ -119,6 +129,7 @@ export function createSidebarState(host: HostBridge): SidebarState {
   onCleanup(() => {
     media?.removeEventListener("change", onMediaChange);
     compactMedia?.removeEventListener("change", onCompactChange);
+    unsubTheme();
     window.removeEventListener("keydown", onKeyDown, true);
   });
 

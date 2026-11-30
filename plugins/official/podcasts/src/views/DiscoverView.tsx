@@ -17,6 +17,7 @@ const QUICK_TOPIC_KEYS: MessageKey[] = [
 interface DiscoverViewProps {
   client: PodcastFeedClient;
   subscribedUrls: Set<string>;
+  compact?: boolean;
   onSubscribeUrl: (feedUrl: string) => Promise<void>;
   onOpenShow: (feedUrl: string) => void;
 }
@@ -36,8 +37,12 @@ export function DiscoverView(props: DiscoverViewProps) {
   let searchSeq = 0;
   let searchInputEl: HTMLInputElement | undefined;
 
-  // Discover is a search-first screen: put the caret in the search box on entry.
-  onMount(() => searchInputEl?.focus({ preventScroll: true }));
+  // Discover is a search-first screen on desktop; avoid popping up the iOS virtual keyboard on mobile entry.
+  onMount(() => {
+    if (!props.compact) {
+      searchInputEl?.focus({ preventScroll: true });
+    }
+  });
 
   createEffect(() => {
     const q = query().trim();

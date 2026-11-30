@@ -251,3 +251,14 @@ export function ChevronLeftIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function MoreHorizontalIcon(props: IconProps) {
+  const s = () => props.size ?? 16;
+  return (
+    <svg width={s()} height={s()} viewBox="0 0 24 24" fill="currentColor" class={props.class} aria-hidden="true">
+      <circle cx="5.5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="18.5" cy="12" r="1.75" />
+    </svg>
+  );
+}

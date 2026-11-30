@@ -41,6 +41,7 @@ interface BrowserViewProps {
   progressByPath: Record<string, WatchProgressRecord>;
   locale: Locale;
   messages: Messages;
+  compact?: boolean;
   searchInputRef?: (el: HTMLInputElement) => void;
   onNavigate: (path: string) => void;
   onRefresh: () => void;
@@ -176,48 +177,50 @@ export function BrowserView(props: BrowserViewProps) {
       </Show>
 
       <div class="browser-toolbar">
-        <div class="breadcrumb-row">
-          <Show when={parentPath() !== null}>
-            <button
-              type="button"
-              class="icon-btn"
-              title={props.messages.upOneLevel}
-              aria-label={props.messages.upOneLevel}
-              onClick={() => {
-                const parent = parentPath();
-                if (parent !== null) props.onNavigate(parent);
-              }}
-            >
-              <ArrowUpIcon size={15} />
-            </button>
-          </Show>
+        <Show when={!props.compact || breadcrumbs().length > 2}>
+          <div class="breadcrumb-row">
+            <Show when={!props.compact && parentPath() !== null}>
+              <button
+                type="button"
+                class="icon-btn"
+                title={props.messages.upOneLevel}
+                aria-label={props.messages.upOneLevel}
+                onClick={() => {
+                  const parent = parentPath();
+                  if (parent !== null) props.onNavigate(parent);
+                }}
+              >
+                <ArrowUpIcon size={15} />
+              </button>
+            </Show>
 
-          <nav class="breadcrumbs" aria-label="Breadcrumb">
-            <For each={breadcrumbs()}>
-              {(crumb, idx) => {
-                const isLast = () => idx() === breadcrumbs().length - 1;
-                return (
-                  <>
-                    <Show when={idx() > 0}>
-                      <ChevronRightIcon size={13} class="crumb-sep" />
-                    </Show>
-                    <button
-                      type="button"
-                      class="crumb-btn"
-                      classList={{ "is-current": isLast() }}
-                      aria-current={isLast() ? "page" : undefined}
-                      onClick={() => {
-                        if (!isLast()) props.onNavigate(crumb.path);
-                      }}
-                    >
-                      {crumb.label}
-                    </button>
-                  </>
-                );
-              }}
-            </For>
-          </nav>
-        </div>
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+              <For each={breadcrumbs()}>
+                {(crumb, idx) => {
+                  const isLast = () => idx() === breadcrumbs().length - 1;
+                  return (
+                    <>
+                      <Show when={idx() > 0}>
+                        <ChevronRightIcon size={13} class="crumb-sep" />
+                      </Show>
+                      <button
+                        type="button"
+                        class="crumb-btn"
+                        classList={{ "is-current": isLast() }}
+                        aria-current={isLast() ? "page" : undefined}
+                        onClick={() => {
+                          if (!isLast()) props.onNavigate(crumb.path);
+                        }}
+                      >
+                        {crumb.label}
+                      </button>
+                    </>
+                  );
+                }}
+              </For>
+            </nav>
+          </div>
+        </Show>
 
         <div class="toolbar-controls">
           <div class="search-field">
@@ -269,16 +272,18 @@ export function BrowserView(props: BrowserViewProps) {
             </button>
           </div>
 
-          <button
-            type="button"
-            class="icon-btn"
-            classList={{ "is-spinning": props.loading }}
-            title={props.messages.refresh}
-            aria-label={props.messages.refresh}
-            onClick={props.onRefresh}
-          >
-            <RefreshIcon size={15} />
-          </button>
+          <Show when={!props.compact}>
+            <button
+              type="button"
+              class="icon-btn"
+              classList={{ "is-spinning": props.loading }}
+              title={props.messages.refresh}
+              aria-label={props.messages.refresh}
+              onClick={props.onRefresh}
+            >
+              <RefreshIcon size={15} />
+            </button>
+          </Show>
         </div>
       </div>
 

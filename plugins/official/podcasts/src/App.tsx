@@ -1,6 +1,13 @@
 import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { ChevronLeftIcon, SidebarIcon } from "./components/Icons.tsx";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  MoreHorizontalIcon,
+  OpmlIcon,
+  RefreshIcon,
+  TrashIcon,
+} from "./components/Icons.tsx";
 import { NowPlayingBar } from "./components/NowPlayingBar.tsx";
 import { OpmlModal } from "./components/OpmlModal.tsx";
 import { type PodSection, Sidebar } from "./components/Sidebar.tsx";
@@ -52,6 +59,8 @@ export function App() {
   const [refreshingAll, setRefreshingAll] = createSignal(false);
   const [refreshingShow, setRefreshingShow] = createSignal(false);
   const [opmlOpen, setOpmlOpen] = createSignal(false);
+  const [showActionsOpen, setShowActionsOpen] = createSignal(false);
+  const [confirmSheetUnsub, setConfirmSheetUnsub] = createSignal(false);
   const [toast, setToast] = createSignal("");
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -115,6 +124,8 @@ export function App() {
 
   const selectSection = (section: PodSection) => {
     sidebar.dismissOverlay();
+    setShowActionsOpen(false);
+    setConfirmSheetUnsub(false);
     setRoute({ kind: section });
     scrollToTop();
   };
@@ -123,12 +134,16 @@ export function App() {
     const cur = route();
     const returnTo = cur.kind === "show" ? cur.returnTo : cur.kind;
     sidebar.dismissOverlay();
+    setShowActionsOpen(false);
+    setConfirmSheetUnsub(false);
     setRoute({ kind: "show", feedUrl, returnTo });
     scrollToTop();
   };
 
   const goBack = () => {
     const r = route();
+    setShowActionsOpen(false);
+    setConfirmSheetUnsub(false);
     if (r.kind === "show") {
       setRoute({ kind: r.returnTo });
     }
@@ -294,6 +309,11 @@ export function App() {
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         Boolean(target?.isContentEditable);
+      if (e.key === "Escape" && showActionsOpen()) {
+        setShowActionsOpen(false);
+        setConfirmSheetUnsub(false);
+        return;
+      }
       if (e.key === "Escape" && opmlOpen()) {
         setOpmlOpen(false);
         return;
@@ -342,25 +362,27 @@ export function App() {
         data-sidebar-mode={sidebar.mode()}
         data-compact={sidebar.compact() ? "true" : undefined}
       >
-        <Sidebar
-          mode={sidebar.mode()}
-          section={route().kind === "show" ? null : (route().kind as PodSection)}
-          activeFeedUrl={activeShow()?.feedUrl ?? null}
-          shows={sortedShows()}
-          queueCount={snap().queue.length}
-          unplayedCounts={unplayedCounts()}
-          refreshing={refreshingAll()}
-          onToggleSidebar={sidebar.toggle}
-          onSelectSection={selectSection}
-          onOpenShow={openShow}
-          onRefreshAll={() => void handleRefreshAll()}
-          onOpenOpml={() => {
-            sidebar.dismissOverlay();
-            setOpmlOpen(true);
-          }}
-        />
-        <Show when={sidebar.mode() === "overlay"}>
-          <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+        <Show when={!sidebar.compact()}>
+          <Sidebar
+            mode={sidebar.mode()}
+            section={route().kind === "show" ? null : (route().kind as PodSection)}
+            activeFeedUrl={activeShow()?.feedUrl ?? null}
+            shows={sortedShows()}
+            queueCount={snap().queue.length}
+            unplayedCounts={unplayedCounts()}
+            refreshing={refreshingAll()}
+            onToggleSidebar={sidebar.toggle}
+            onSelectSection={selectSection}
+            onOpenShow={openShow}
+            onRefreshAll={() => void handleRefreshAll()}
+            onOpenOpml={() => {
+              sidebar.dismissOverlay();
+              setOpmlOpen(true);
+            }}
+          />
+          <Show when={sidebar.mode() === "overlay"}>
+            <div class="zs-scrim" onClick={sidebar.dismissOverlay} />
+          </Show>
         </Show>
 
         <div class="zs-main">
@@ -391,72 +413,128 @@ export function App() {
               </Show>
             }
           >
-            <div class="zs-main-bar pod-mobile-bar">
-              <Show
-                when={
-                  route().kind === "show"
-                    ? (route() as Extract<PodRoute, { kind: "show" }>)
-                    : null
-                }
-                fallback={
-                  <button
-                    type="button"
-                    class="zs-icon-btn"
-                    aria-label={t("nav.openMenu")}
-                    onClick={sidebar.toggle}
-                  >
-                    <SidebarIcon size={18} />
-                  </button>
-                }
-              >
-                {(r) => (
-                  <button
-                    type="button"
-                    class="zs-back-btn"
-                    aria-label={t("nav.backTo", { section: sectionLabel(r().returnTo) })}
-                    onClick={goBack}
-                  >
-                    <ChevronLeftIcon size={18} />
-                    <span class="zs-back-label">{sectionLabel(r().returnTo)}</span>
-                  </button>
-                )}
-              </Show>
+            <Show
+              when={
+                route().kind === "show"
+                  ? (route() as Extract<PodRoute, { kind: "show" }>)
+                  : null
+              }
+              fallback={
+                <header class="zs-mobile-header">
+                  <div class="zs-mobile-header-top">
+                    <h1 class="zs-mobile-title">
+                      {sectionLabel(route().kind as PodSection)}
+                    </h1>
+                    <div class="zs-mobile-actions">
+                      <button
+                        type="button"
+                        class="zs-mobile-circle-btn"
+                        aria-label={t("sidebar.refreshAll")}
+                        title={t("sidebar.refreshAllTitle")}
+                        disabled={refreshingAll() || snap().shows.length === 0}
+                        onClick={() => void handleRefreshAll()}
+                      >
+                        <RefreshIcon size={16} class={refreshingAll() ? "is-spinning" : ""} />
+                      </button>
+                      <button
+                        type="button"
+                        class="zs-mobile-circle-btn"
+                        aria-label={t("sidebar.opml")}
+                        title={t("sidebar.opmlTitle")}
+                        onClick={() => setOpmlOpen(true)}
+                      >
+                        <OpmlIcon size={16} />
+                      </button>
+                    </div>
+                  </div>
 
-              <Show when={route().kind !== "show"}>
-                <div class="pod-mobile-seg" role="tablist" aria-label={t("nav.sections")}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={route().kind === "queue"}
-                    class="pod-mobile-seg-btn"
-                    classList={{ "is-selected": route().kind === "queue" }}
-                    onClick={() => selectSection("queue")}
-                  >
-                    {t("nav.upNext")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={route().kind === "library"}
-                    class="pod-mobile-seg-btn"
-                    classList={{ "is-selected": route().kind === "library" }}
-                    onClick={() => selectSection("library")}
-                  >
-                    {t("nav.library")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={route().kind === "discover"}
-                    class="pod-mobile-seg-btn"
-                    classList={{ "is-selected": route().kind === "discover" }}
-                    onClick={() => selectSection("discover")}
-                  >
-                    {t("nav.discover")}
-                  </button>
-                </div>
-              </Show>
-            </div>
+                  <div class="zs-mobile-seg" role="tablist" aria-label={t("nav.sections")}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={route().kind === "queue"}
+                      class="zs-mobile-seg-btn"
+                      classList={{ "is-selected": route().kind === "queue" }}
+                      onClick={() => selectSection("queue")}
+                    >
+                      <span>{t("nav.upNext")}</span>
+                      <Show when={snap().queue.length > 0}>
+                        <span class="zs-mobile-seg-badge">
+                          {snap().queue.length > 99 ? "99+" : snap().queue.length}
+                        </span>
+                      </Show>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={route().kind === "library"}
+                      class="zs-mobile-seg-btn"
+                      classList={{ "is-selected": route().kind === "library" }}
+                      onClick={() => selectSection("library")}
+                    >
+                      <span>{t("nav.library")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={route().kind === "discover"}
+                      class="zs-mobile-seg-btn"
+                      classList={{ "is-selected": route().kind === "discover" }}
+                      onClick={() => selectSection("discover")}
+                    >
+                      <span>{t("nav.discover")}</span>
+                    </button>
+                  </div>
+                </header>
+              }
+            >
+              {(r) => (
+                <header class="zs-mobile-header is-detail">
+                  <div class="zs-mobile-header-detail">
+                    <div class="zs-mobile-detail-left">
+                      <button
+                        type="button"
+                        class="zs-mobile-back-btn"
+                        aria-label={t("nav.backTo", { section: sectionLabel(r().returnTo) })}
+                        onClick={goBack}
+                      >
+                        <ChevronLeftIcon size={20} />
+                        <span class="zs-mobile-back-label">{sectionLabel(r().returnTo)}</span>
+                      </button>
+                    </div>
+                    <h1 class="zs-mobile-detail-title">{activeShow()?.title ?? ""}</h1>
+                    <div class="zs-mobile-detail-right">
+                      <Show when={activeShow()}>
+                        {(show) => (
+                          <>
+                            <button
+                              type="button"
+                              class="zs-mobile-circle-btn"
+                              aria-label={t("show.refreshFeed")}
+                              disabled={refreshingShow()}
+                              onClick={() => void handleRefreshSingle(show().feedUrl)}
+                            >
+                              <RefreshIcon size={15} class={refreshingShow() ? "is-spinning" : ""} />
+                            </button>
+                            <button
+                              type="button"
+                              class="zs-mobile-circle-btn"
+                              aria-label={t("show.moreActions")}
+                              onClick={() => {
+                                setConfirmSheetUnsub(false);
+                                setShowActionsOpen(true);
+                              }}
+                            >
+                              <MoreHorizontalIcon size={16} />
+                            </button>
+                          </>
+                        )}
+                      </Show>
+                    </div>
+                  </div>
+                </header>
+              )}
+            </Show>
           </Show>
 
           <main ref={scrollEl} class="pod-scroll" classList={{ "has-player": nowPlaying() !== null }}>
@@ -503,6 +581,7 @@ export function App() {
                   <LibraryView
                     shows={sortedShows()}
                     episodesByFeed={snap().episodesByFeed}
+                    compact={sidebar.compact()}
                     getUnplayedCount={(url) => store.getUnplayedCount(url)}
                     onOpenShow={openShow}
                     onGoDiscover={() => selectSection("discover")}
@@ -519,6 +598,7 @@ export function App() {
                       queue={snap().queue}
                       nowPlaying={nowPlaying()}
                       refreshing={refreshingShow()}
+                      compact={sidebar.compact()}
                       onRefresh={() => void handleRefreshSingle(show().feedUrl)}
                       onMarkAllPlayed={() => {
                         void store.markAllPlayed(show().feedUrl, true);
@@ -552,6 +632,7 @@ export function App() {
                   <DiscoverView
                     client={store.getFeedClient()}
                     subscribedUrls={subscribedUrls()}
+                    compact={sidebar.compact()}
                     onSubscribeUrl={handleSubscribeUrl}
                     onOpenShow={openShow}
                   />
@@ -564,6 +645,7 @@ export function App() {
             {(st) => (
               <NowPlayingBar
                 state={st()}
+                compact={sidebar.compact()}
                 skipBackSeconds={snap().settings.skipBackSeconds}
                 skipForwardSeconds={snap().settings.skipForwardSeconds}
                 hasNextInQueue={snap().queue.length > 0}
@@ -596,6 +678,105 @@ export function App() {
           </Show>
         </div>
       </div>
+
+      <Show when={showActionsOpen() && activeShow()}>
+        {(show) => (
+          <div
+            class="zs-sheet-backdrop"
+            onClick={() => {
+              setShowActionsOpen(false);
+              setConfirmSheetUnsub(false);
+            }}
+          >
+            <div
+              class="zs-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("show.moreActions")}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div class="zs-sheet-handle" />
+              <div class="zs-sheet-header">
+                <h2 class="zs-sheet-title">{show().title}</h2>
+                <button
+                  type="button"
+                  class="zs-sheet-done"
+                  onClick={() => {
+                    setShowActionsOpen(false);
+                    setConfirmSheetUnsub(false);
+                  }}
+                >
+                  {t("player.done")}
+                </button>
+              </div>
+              <div class="zs-sheet-card">
+                <button
+                  type="button"
+                  class="zs-sheet-row"
+                  disabled={refreshingShow()}
+                  onClick={() => {
+                    setShowActionsOpen(false);
+                    void handleRefreshSingle(show().feedUrl);
+                  }}
+                >
+                  <span class="zs-sheet-row-main">
+                    <span class="zs-sheet-row-icon">
+                      <RefreshIcon size={15} class={refreshingShow() ? "is-spinning" : ""} />
+                    </span>
+                    <span class="zs-sheet-row-title">
+                      {refreshingShow() ? t("show.refreshing") : t("show.refreshFeed")}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="zs-sheet-row"
+                  onClick={() => {
+                    setShowActionsOpen(false);
+                    void store.markAllPlayed(show().feedUrl, true);
+                    showToast(t("toast.markedAllPlayed"));
+                  }}
+                >
+                  <span class="zs-sheet-row-main">
+                    <span class="zs-sheet-row-icon">
+                      <CheckIcon size={15} />
+                    </span>
+                    <span class="zs-sheet-row-title">{t("show.markAllPlayed")}</span>
+                  </span>
+                </button>
+              </div>
+              <div class="zs-sheet-card">
+                <button
+                  type="button"
+                  class="zs-sheet-row is-danger"
+                  onClick={() => {
+                    if (confirmSheetUnsub()) {
+                      const url = show().feedUrl;
+                      const title = show().title;
+                      setShowActionsOpen(false);
+                      setConfirmSheetUnsub(false);
+                      void store.unsubscribe(url);
+                      setRoute({ kind: "library" });
+                      showToast(t("toast.unsubscribed", { title }));
+                    } else {
+                      setConfirmSheetUnsub(true);
+                    }
+                  }}
+                >
+                  <span class="zs-sheet-row-main">
+                    <span class="zs-sheet-row-icon">
+                      <TrashIcon size={15} />
+                    </span>
+                    <span class="zs-sheet-row-title">
+                      {confirmSheetUnsub() ? t("show.confirmUnsubscribe") : t("show.unsubscribe")}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Show>
 
       <Show when={opmlOpen()}>
         <OpmlModal

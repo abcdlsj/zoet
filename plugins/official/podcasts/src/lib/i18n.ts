@@ -107,6 +107,7 @@ const EN_MESSAGES = {
   "show.oldestFirst": "Oldest First",
   "show.newestFirst": "Newest First",
   "show.noMatchingEpisodes": "No matching episodes in this feed.",
+  "show.moreActions": "Show actions",
 
   "discover.rssTitle": "Subscribe by RSS or Atom URL",
   "discover.rssInputAria": "Podcast RSS or Atom feed URL",
@@ -291,6 +292,7 @@ const ZH_MESSAGES: Record<MessageKey, string> = {
   "show.oldestFirst": "最早优先",
   "show.newestFirst": "最新优先",
   "show.noMatchingEpisodes": "没有符合条件的单集。",
+  "show.moreActions": "节目操作",
 
   "discover.rssTitle": "通过 RSS 或 Atom 链接订阅",
   "discover.rssInputAria": "播客 RSS 或 Atom 订阅链接",

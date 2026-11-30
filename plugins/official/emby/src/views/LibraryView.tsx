@@ -105,6 +105,7 @@ interface LibraryViewProps {
   onSelectLibrary?: (lib: MediaLibrary) => void;
   /** Lists favorites across all libraries (no parent, filter fixed to favorites). */
   favoritesOnly?: boolean;
+  compact?: boolean;
   refreshToken: number;
   searchInputRef?: (el: HTMLInputElement) => void;
   onOpenItem: (item: MediaItem) => void;
@@ -323,7 +324,9 @@ export function LibraryView(props: LibraryViewProps) {
 
         <div class="library-control-row">
           <div class="library-title-group">
-            <h1 class="library-heading">{props.title}</h1>
+            <Show when={!props.compact || !props.favoritesOnly}>
+              <h1 class="library-heading">{props.title}</h1>
+            </Show>
             <Show when={!loading()}>
               <span class="count-pill tabular-nums">{totalCount()}</span>
             </Show>
@@ -391,7 +394,14 @@ export function LibraryView(props: LibraryViewProps) {
                 }}
               />
               <span class="library-search-trailing">
-                <Show when={searchInput()} fallback={<kbd class="search-kbd">/</kbd>}>
+                <Show
+                  when={searchInput()}
+                  fallback={
+                    <Show when={!props.compact}>
+                      <kbd class="search-kbd">/</kbd>
+                    </Show>
+                  }
+                >
                   <button
                     type="button"
                     class="search-clear-btn"
@@ -436,6 +446,19 @@ export function LibraryView(props: LibraryViewProps) {
                     }
                   }}
                 >
+                  <Show when={props.compact}>
+                    <div class="zs-sheet-handle" />
+                    <div class="zs-sheet-header">
+                      <h2 class="zs-sheet-title">{t("library.filter")}</h2>
+                      <button
+                        type="button"
+                        class="zs-sheet-done"
+                        onClick={() => setOpenMenu("none")}
+                      >
+                        {t("common.done")}
+                      </button>
+                    </div>
+                  </Show>
                   <Show when={!props.favoritesOnly}>
                     <div class="toolbar-popover-group">
                       <div class="toolbar-popover-label">{t("library.status")}</div>
@@ -538,7 +561,22 @@ export function LibraryView(props: LibraryViewProps) {
                     }
                   }}
                 >
-                  <div class="toolbar-popover-label">{t("library.sortBy")}</div>
+                  <Show when={props.compact}>
+                    <div class="zs-sheet-handle" />
+                    <div class="zs-sheet-header">
+                      <h2 class="zs-sheet-title">{t("library.sortBy")}</h2>
+                      <button
+                        type="button"
+                        class="zs-sheet-done"
+                        onClick={() => setOpenMenu("none")}
+                      >
+                        {t("common.done")}
+                      </button>
+                    </div>
+                  </Show>
+                  <Show when={!props.compact}>
+                    <div class="toolbar-popover-label">{t("library.sortBy")}</div>
+                  </Show>
                   <div class="toolbar-sort-list">
                     <For each={SORT_OPTIONS}>
                       {(opt) => {

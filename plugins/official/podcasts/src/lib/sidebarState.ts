@@ -1,5 +1,6 @@
 import type { HostBridge } from "@zoet/plugin-sdk";
 import {
+  isMobileHostPlatform,
   isSidebarToggleShortcut,
   resolveSidebarMode,
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -12,9 +13,9 @@ import { createMemo, createSignal, onCleanup } from "solid-js";
 export interface SidebarState {
   mode: () => SidebarMode;
   compact: () => boolean;
-  /** Collapses or expands the sidebar (opens the overlay in narrow windows). */
+  /** Collapses or expands the sidebar (opens the overlay in narrow desktop windows). */
   toggle: () => void;
-  /** Shows the full sidebar (expands, or opens the overlay when narrow). */
+  /** Shows the full sidebar (expands, or opens the overlay when narrow on desktop). */
   reveal: () => void;
   /** Closes the narrow-window overlay after a selection. */
   dismissOverlay: () => void;
@@ -22,7 +23,8 @@ export interface SidebarState {
 
 /**
  * Sidebar collapse state: persisted user preference, narrow-window auto rail,
- * and the Cmd/Ctrl+\ shortcut. Must be called inside a component.
+ * mobile/iOS compact detection (no sidebar on mobile), and the Cmd/Ctrl+\ shortcut.
+ * Must be called inside a component.
  */
 export function createSidebarState(host: HostBridge): SidebarState {
   const media =
@@ -34,7 +36,9 @@ export function createSidebarState(host: HostBridge): SidebarState {
       ? window.matchMedia(SIDEBAR_COMPACT_QUERY)
       : null;
   const [narrow, setNarrow] = createSignal(media?.matches ?? false);
-  const [compact, setCompact] = createSignal(compactMedia?.matches ?? false);
+  const [compactWidth, setCompactWidth] = createSignal(compactMedia?.matches ?? false);
+  const [mobilePlatform, setMobilePlatform] = createSignal(isMobileHostPlatform());
+  const compact = createMemo(() => compactWidth() || mobilePlatform());
   const [collapsed, setCollapsed] = createSignal(false);
   const [overlayOpen, setOverlayOpen] = createSignal(false);
 
@@ -43,11 +47,15 @@ export function createSidebarState(host: HostBridge): SidebarState {
     setOverlayOpen(false);
   };
   const onCompactChange = (e: MediaQueryListEvent) => {
-    setCompact(e.matches);
+    setCompactWidth(e.matches);
     setOverlayOpen(false);
   };
   media?.addEventListener("change", onMediaChange);
   compactMedia?.addEventListener("change", onCompactChange);
+
+  const unsubTheme = host.onThemeChange((vars) => {
+    setMobilePlatform(isMobileHostPlatform(vars));
+  });
 
   void host.storage
     .get<boolean>(SIDEBAR_COLLAPSED_STORAGE_KEY)
@@ -71,16 +79,19 @@ export function createSidebarState(host: HostBridge): SidebarState {
   };
 
   const toggle = () => {
-    if (narrow() || compact()) setOverlayOpen((open) => !open);
+    if (compact()) return;
+    if (narrow()) setOverlayOpen((open) => !open);
     else setPersisted(!collapsed());
   };
 
   const reveal = () => {
-    if (narrow() || compact()) setOverlayOpen(true);
+    if (compact()) return;
+    if (narrow()) setOverlayOpen(true);
     else if (collapsed()) setPersisted(false);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (compact()) return;
     if (isSidebarToggleShortcut(e)) {
       e.preventDefault();
       toggle();
@@ -96,6 +107,7 @@ export function createSidebarState(host: HostBridge): SidebarState {
   onCleanup(() => {
     media?.removeEventListener("change", onMediaChange);
     compactMedia?.removeEventListener("change", onCompactChange);
+    unsubTheme();
     window.removeEventListener("keydown", onKeyDown, true);
   });
 

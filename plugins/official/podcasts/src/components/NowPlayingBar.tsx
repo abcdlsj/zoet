@@ -36,6 +36,7 @@ type BarPopover = "none" | "speed" | "sleep" | "chapters";
 
 interface NowPlayingBarProps {
   state: NowPlayingState;
+  compact?: boolean;
   skipBackSeconds: number;
   skipForwardSeconds: number;
   hasNextInQueue: boolean;
@@ -53,6 +54,7 @@ interface NowPlayingBarProps {
 export function NowPlayingBar(props: NowPlayingBarProps) {
   const [popover, setPopover] = createSignal<BarPopover>("none");
   const [expanded, setExpanded] = createSignal(false);
+  const [sheetPanel, setSheetPanel] = createSignal<BarPopover>("none");
   const [nowTick, setNowTick] = createSignal(Date.now());
   const [scrubPos, setScrubPos] = createSignal<number | null>(null);
   let seekEl: HTMLDivElement | undefined;
@@ -167,7 +169,8 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
           type="button"
           class="np-meta"
           onClick={() => {
-            if (window.matchMedia("(max-width: 600px)").matches) {
+            if (props.compact || window.matchMedia("(max-width: 600px)").matches) {
+              setSheetPanel("none");
               setExpanded(true);
             } else {
               props.onOpenShow(props.state.show.feedUrl);
@@ -392,26 +395,39 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
 
       {/* Mobile Full-Screen Expanded Podcast Player Sheet */}
       <Show when={expanded()}>
-        <div class="np-sheet-backdrop" onClick={() => setExpanded(false)}>
+        <div
+          class="np-sheet-backdrop"
+          onClick={() => {
+            setSheetPanel("none");
+            setExpanded(false);
+          }}
+        >
           <div class="np-sheet" onClick={(e) => e.stopPropagation()}>
-            <div class="np-sheet-head">
-              <button
-                type="button"
-                class="np-sheet-dismiss"
-                onClick={() => setExpanded(false)}
-              >
-                {t("player.done")}
-              </button>
-              <button
-                type="button"
-                class="np-sheet-show-link"
-                onClick={() => {
-                  setExpanded(false);
-                  props.onOpenShow(props.state.show.feedUrl);
-                }}
-              >
-                {t("player.openShow")}
-              </button>
+            <div class="np-sheet-top">
+              <div class="zs-sheet-handle" />
+              <div class="np-sheet-head">
+                <button
+                  type="button"
+                  class="np-sheet-dismiss"
+                  onClick={() => {
+                    setSheetPanel("none");
+                    setExpanded(false);
+                  }}
+                >
+                  {t("player.done")}
+                </button>
+                <button
+                  type="button"
+                  class="np-sheet-show-link"
+                  onClick={() => {
+                    setSheetPanel("none");
+                    setExpanded(false);
+                    props.onOpenShow(props.state.show.feedUrl);
+                  }}
+                >
+                  {t("player.openShow")}
+                </button>
+              </div>
             </div>
 
             <div class="np-sheet-art">
@@ -424,7 +440,17 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
 
             <div class="np-sheet-copy">
               <div class="np-sheet-title">{props.state.episode.title}</div>
-              <div class="np-sheet-sub">{props.state.show.title}</div>
+              <div class="np-sheet-sub">
+                <span>{props.state.show.title}</span>
+                <Show when={activeChapter()}>
+                  {(ch) => (
+                    <>
+                      <span class="meta-dot">·</span>
+                      <span>{ch().title}</span>
+                    </>
+                  )}
+                </Show>
+              </div>
             </div>
 
             <div class="np-sheet-scrub">
@@ -453,7 +479,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 aria-label={t("player.skipBackAria", { seconds: props.skipBackSeconds })}
                 onClick={props.onSkipBack}
               >
-                <SkipBackIcon size={22} />
+                <SkipBackIcon size={24} />
                 <span class="np-skip-num">{props.skipBackSeconds}</span>
               </button>
               <button
@@ -462,7 +488,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 aria-label={props.state.paused ? t("episode.play") : t("player.pause")}
                 onClick={props.onTogglePause}
               >
-                {props.state.paused ? <PlayIcon size={26} /> : <PauseIcon size={26} />}
+                {props.state.paused ? <PlayIcon size={28} /> : <PauseIcon size={28} />}
               </button>
               <button
                 type="button"
@@ -470,34 +496,122 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 aria-label={t("player.skipForwardAria", { seconds: props.skipForwardSeconds })}
                 onClick={props.onSkipForward}
               >
-                <SkipForwardIcon size={22} />
+                <SkipForwardIcon size={24} />
                 <span class="np-skip-num">{props.skipForwardSeconds}</span>
               </button>
             </div>
+
+            <Show when={sheetPanel() === "speed"}>
+              <div class="np-sheet-panel">
+                <div class="speed-grid">
+                  <For each={SPEED_OPTIONS}>
+                    {(s) => (
+                      <button
+                        type="button"
+                        class="speed-chip tabular-nums"
+                        classList={{ "is-selected": Math.abs(props.state.speed - s) < 0.01 }}
+                        onClick={() => {
+                          props.onSetSpeed(s);
+                          setSheetPanel("none");
+                        }}
+                      >
+                        {formatSpeed(s)}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            <Show when={sheetPanel() === "sleep"}>
+              <div class="np-sheet-panel">
+                <div class="np-sheet-sleep-grid">
+                  <For each={SLEEP_PRESET_VALUES}>
+                    {(presetValue) => (
+                      <button
+                        type="button"
+                        class="speed-chip"
+                        classList={{
+                          "is-selected":
+                            (presetValue === "off" && props.state.sleepTimer.kind === "off") ||
+                            (presetValue === "endOfEpisode" &&
+                              props.state.sleepTimer.kind === "endOfEpisode"),
+                        }}
+                        onClick={() => {
+                          props.onSetSleepTimer(presetValue);
+                          setSheetPanel("none");
+                        }}
+                      >
+                        {sleepPresetLabel(presetValue)}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            <Show when={sheetPanel() === "chapters" && props.state.chapters.length > 0}>
+              <div class="np-sheet-panel np-sheet-chapters">
+                <For each={props.state.chapters}>
+                  {(ch) => (
+                    <button
+                      type="button"
+                      class="popover-item"
+                      classList={{
+                        "is-selected": activeChapter()?.startSeconds === ch.startSeconds,
+                      }}
+                      onClick={() => {
+                        props.onSeek(ch.startSeconds);
+                        setSheetPanel("none");
+                      }}
+                    >
+                      <span class="chapter-pop-title">{ch.title}</span>
+                      <span class="chapter-pop-time tabular-nums">
+                        {formatTimecode(ch.startSeconds)}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
 
             <div class="np-sheet-tools">
               <button
                 type="button"
                 class="pill-btn tabular-nums"
-                aria-label={t("player.playbackSpeed")}
-                onClick={() => {
-                  const idx = SPEED_OPTIONS.findIndex((s) => Math.abs(s - props.state.speed) < 0.01);
-                  const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-                  props.onSetSpeed(next);
+                classList={{
+                  "is-active":
+                    sheetPanel() === "speed" || Math.abs(props.state.speed - 1.0) > 0.01,
                 }}
+                aria-label={t("player.playbackSpeed")}
+                onClick={() => setSheetPanel((cur) => (cur === "speed" ? "none" : "speed"))}
               >
                 {formatSpeed(props.state.speed)}
               </button>
               <button
                 type="button"
                 class="pill-btn"
-                onClick={() =>
-                  props.onSetSleepTimer(props.state.sleepTimer.kind === "off" ? 30 : "off")
-                }
+                classList={{
+                  "is-active": sheetPanel() === "sleep" || props.state.sleepTimer.kind !== "off",
+                }}
+                onClick={() => setSheetPanel((cur) => (cur === "sleep" ? "none" : "sleep"))}
               >
                 <MoonIcon size={14} />
                 <span>{sleepLabel() || t("player.sleepShort")}</span>
               </button>
+              <Show when={props.state.chapters.length > 0}>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  classList={{ "is-active": sheetPanel() === "chapters" }}
+                  onClick={() =>
+                    setSheetPanel((cur) => (cur === "chapters" ? "none" : "chapters"))
+                  }
+                >
+                  <ChaptersIcon size={14} />
+                  <span>{t("episode.chapters")}</span>
+                </button>
+              </Show>
               <Show when={props.hasNextInQueue}>
                 <button type="button" class="pill-btn" onClick={props.onPlayNext}>
                   <NextTrackIcon size={14} />
@@ -508,6 +622,7 @@ export function NowPlayingBar(props: NowPlayingBarProps) {
                 type="button"
                 class="pill-btn"
                 onClick={() => {
+                  setSheetPanel("none");
                   setExpanded(false);
                   props.onStop();
                 }}

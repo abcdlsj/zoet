@@ -75,6 +75,8 @@ export interface Messages {
   openMenu: string;
   upOneLevel: string;
   watched: string;
+  done: string;
+  options: string;
 }
 
 const ZH: Messages = {
@@ -146,6 +148,8 @@ const ZH: Messages = {
   openMenu: "打开 WebDAV 菜单",
   upOneLevel: "返回上一级",
   watched: "已看完",
+  done: "完成",
+  options: "选项",
 };
 
 const EN: Messages = {
@@ -221,6 +225,8 @@ const EN: Messages = {
   openMenu: "Open WebDAV menu",
   upOneLevel: "Up one level",
   watched: "Watched",
+  done: "Done",
+  options: "Options",
 };
 
 export function getMessages(locale: Locale): Messages {

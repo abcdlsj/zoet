@@ -240,6 +240,10 @@ export function applyHostThemeVars(vars: Record<string, string>): void {
       root.style.setProperty(key, value);
     }
   }
+  const platform = vars["--zoet-platform"]?.trim();
+  if (platform) {
+    root.dataset.platform = platform;
+  }
 }
 
 /** Minimal shape of a `contextmenu` event, so the helper is testable without a DOM. */

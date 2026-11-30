@@ -67,6 +67,8 @@ const EN = {
   "sidebar.streamHls": "HLS",
   "sidebar.maxBitrate": "Max Bitrate",
   "sidebar.bitrateAuto": "Auto",
+  "sidebar.playback": "Playback",
+  "sidebar.account": "Account",
   "sidebar.signOutUser": "Sign Out ({username})",
   "sidebar.show": "Show sidebar",
   "sidebar.hide": "Hide sidebar",
@@ -88,6 +90,7 @@ const EN = {
   // Common Actions
   "common.retry": "Retry",
   "common.refresh": "Refresh",
+  "common.done": "Done",
 
   // Library View
   "library.switcherAria": "Media libraries",
@@ -271,6 +274,8 @@ const ZH: Record<I18nKey, string> = {
   "sidebar.streamHls": "HLS",
   "sidebar.maxBitrate": "最大码率",
   "sidebar.bitrateAuto": "自动",
+  "sidebar.playback": "播放设置",
+  "sidebar.account": "账号与同步",
   "sidebar.signOutUser": "退出登录（{username}）",
   "sidebar.show": "展开侧边栏",
   "sidebar.hide": "收起侧边栏",
@@ -292,6 +297,7 @@ const ZH: Record<I18nKey, string> = {
   // Common Actions
   "common.retry": "重试",
   "common.refresh": "刷新",
+  "common.done": "完成",
 
   // Library View
   "library.switcherAria": "媒体库切换",

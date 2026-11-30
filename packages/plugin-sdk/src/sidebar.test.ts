@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   clampSidebarWidth,
   handleSidebarKeyDown,
+  isMobileHostPlatform,
   isSidebarToggleShortcut,
   nextSidebarIndex,
   resolveSidebarMode,
@@ -43,8 +44,20 @@ describe("sidebar helpers", () => {
     );
     assert.equal(
       resolveSidebarMode({ narrow: true, compact: true, collapsed: true, overlayOpen: true }),
-      "overlay",
+      "hidden",
     );
+    assert.equal(
+      resolveSidebarMode({ narrow: false, compact: true, collapsed: false, overlayOpen: false }),
+      "hidden",
+    );
+  });
+
+  it("detects mobile host platforms from pushed theme variables", () => {
+    assert.equal(isMobileHostPlatform({ "--zoet-platform": "ios" }), true);
+    assert.equal(isMobileHostPlatform({ "--zoet-platform": "android" }), true);
+    assert.equal(isMobileHostPlatform({ "--zoet-platform": "macos" }), false);
+    assert.equal(isMobileHostPlatform({ "--zoet-platform": "desktop" }), false);
+    assert.equal(isMobileHostPlatform({}), false);
   });
 
   it("computes the next focus index and clamps at the ends", () => {

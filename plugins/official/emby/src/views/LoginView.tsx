@@ -11,6 +11,7 @@ interface LoginViewProps {
   initialTrustSelfSigned?: boolean;
   savedServers: ServerProfile[];
   canCancel: boolean;
+  compact?: boolean;
   notice?: string;
   onSignIn: (params: SignInParams) => Promise<void>;
   onSelectSavedServer?: (serverId: string) => void;
@@ -26,8 +27,9 @@ export function LoginView(props: LoginViewProps) {
   let usernameEl: HTMLInputElement | undefined;
   let passwordEl: HTMLInputElement | undefined;
 
-  // Start typing in the first field that still needs a value.
+  // Start typing in the first field that still needs a value on desktop; skip auto-focus on mobile.
   onMount(() => {
+    if (props.compact) return;
     const target = !serverUrl() ? serverUrlEl : !username() ? usernameEl : passwordEl;
     target?.focus({ preventScroll: true });
   });

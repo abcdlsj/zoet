@@ -8,6 +8,7 @@ import type { PodcastEpisode, PodcastShow } from "../types.ts";
 interface LibraryViewProps {
   shows: PodcastShow[];
   episodesByFeed: Record<string, PodcastEpisode[]>;
+  compact?: boolean;
   getUnplayedCount: (feedUrl: string) => number;
   onOpenShow: (feedUrl: string) => void;
   onGoDiscover: () => void;
@@ -17,12 +18,14 @@ interface LibraryViewProps {
 export function LibraryView(props: LibraryViewProps) {
   return (
     <div class="pod-stage">
-      <div class="section-header">
-        <div class="section-title-group">
-          <h1 class="page-title">{t("library.title")}</h1>
-          <span class="count-pill tabular-nums">{props.shows.length}</span>
+      <Show when={!props.compact}>
+        <div class="section-header">
+          <div class="section-title-group">
+            <h1 class="page-title">{t("library.title")}</h1>
+            <span class="count-pill tabular-nums">{props.shows.length}</span>
+          </div>
         </div>
-      </div>
+      </Show>
 
       <Show
         when={props.shows.length > 0}
