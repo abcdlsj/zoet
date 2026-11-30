@@ -2,6 +2,13 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.5.3] - 2026-11-30
+
+### Highlights
+- **iOS-Native Mobile Plugin Layouts:** Removed desktop sidebar drawers on mobile across `@zoet/plugin-sdk`, **Podcasts**, **Emby**, and **WebDAV**, replacing them with iOS HIG large-title navigation headers, full-width segmented controls, inset grouped bottom sheets, floating mini-player & interactive playback pickers (speed, sleep timer, chapters), and refined `MobileShell` safe-area & landscape spacing.
+- **Smooth macOS Window Dragging & Resize:** Fixed macOS drag/resize stutter by avoiding redundant `setFrame` / shadow invalidation during `WindowEvent::Moved`, disabling duplicate full-window CSS `backdrop-filter` when native macOS glass is active, deduplicating HUD glass sync IPC calls, coalescing resize listeners, and guarding titlebar drag gestures.
+- **Cleaner Desktop Header:** Removed the exposed language toggle from the desktop header bar while keeping language preferences available in Settings and the Command Palette.
+
 ## [0.5.2] - 2026-11-30
 
 ### Highlights

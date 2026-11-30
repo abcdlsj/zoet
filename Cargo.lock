@@ -5457,7 +5457,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zoet-ai-pipeline"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5465,7 +5465,7 @@ dependencies = [
 
 [[package]]
 name = "zoet-desktop"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -5493,7 +5493,7 @@ dependencies = [
 
 [[package]]
 name = "zoet-os-integration"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5501,7 +5501,7 @@ dependencies = [
 
 [[package]]
 name = "zoet-player-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "pkg-config",
  "serde",
@@ -5512,7 +5512,7 @@ dependencies = [
 
 [[package]]
 name = "zoet-plugin-runtime"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "reqwest 0.12.28",
  "rusqlite",
