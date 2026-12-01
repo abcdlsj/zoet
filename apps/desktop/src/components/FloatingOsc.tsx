@@ -16,13 +16,13 @@ import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from 
 import {
   CheckIcon,
   FolderOpenIcon,
-  ForwardIcon,
   FullscreenIcon,
   NextTrackIcon,
   PauseIcon,
   PlayIcon,
   PrevTrackIcon,
-  RewindIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
   SubtitlesIcon,
   UpscaleIcon,
   VolumeIcon,
@@ -773,7 +773,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-label={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
               onClick={() => props.onSeekRelative(-(props.seekStepSeconds ?? 5))}
             >
-              <RewindIcon size={16} />
+              <SkipBackIcon size={18} seconds={props.seekStepSeconds ?? 5} />
             </button>
             <button
               type="button"
@@ -795,7 +795,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-label={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
               onClick={() => props.onSeekRelative(props.seekStepSeconds ?? 5)}
             >
-              <ForwardIcon size={16} />
+              <SkipForwardIcon size={18} seconds={props.seekStepSeconds ?? 5} />
             </button>
             <Show when={props.capabilities.canNext}>
               <button
@@ -856,7 +856,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-expanded={props.activePopover === "tracks"}
               onClick={() => togglePopover("tracks")}
             >
-              <SubtitlesIcon size={17} />
+              <SubtitlesIcon size={17} active={subtitlesActive()} />
             </button>
 
             <button

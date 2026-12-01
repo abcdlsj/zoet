@@ -48,6 +48,7 @@ targets:
       path: zoet-desktop_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        UIViewControllerBasedStatusBarAppearance: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UIBackgroundModes:

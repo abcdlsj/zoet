@@ -29,14 +29,15 @@ import {
   BackIcon,
   BrightnessIcon,
   CheckIcon,
-  ForwardIcon,
+  CloseIcon,
   LockIcon,
   NextTrackIcon,
   PauseIcon,
   PlayIcon,
   PrevTrackIcon,
-  RewindIcon,
   RotateIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
   SubtitlesIcon,
   UpscaleIcon,
   VolumeIcon,
@@ -322,7 +323,11 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
   function handleCanvasPointerDown(e: PointerEvent) {
     const target = e.target as HTMLElement | null;
-    if (target?.closest("button, .mobile-sheet, .mobile-seek-hit, .mobile-skip-pill")) {
+    if (
+      target?.closest(
+        "button, .mobile-sheet, .mobile-seek-hit, .mobile-skip-pill, .mobile-hud-top-capsule",
+      )
+    ) {
       return;
     }
 
@@ -720,7 +725,13 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             class="mobile-dtap-badge tabular-nums"
             classList={{ "is-left": fb().side === "left", "is-right": fb().side === "right" }}
           >
-            {formatSignedSeconds(fb().totalSeconds)}
+            <Show
+              when={fb().side === "left"}
+              fallback={<SkipForwardIcon size={20} />}
+            >
+              <SkipBackIcon size={20} />
+            </Show>
+            <span>{formatSignedSeconds(fb().totalSeconds)}</span>
           </div>
         )}
       </Show>
@@ -757,7 +768,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
       {/* Main Touch HUD */}
       <div class="mobile-hud" classList={{ "is-visible": hudVisible() && !locked() }}>
-        {/* Top bar — airy title + compact system output capsule (PiP & AirPlay) */}
+        {/* Top bar — Back, title/subtitle, and unified Liquid Glass utility capsule (Aspect · Lock · AirPlay) */}
         <header class="mobile-hud-top">
           <button
             type="button"
@@ -773,21 +784,45 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               {(sub) => <div class="mobile-hud-subtitle">{sub()}</div>}
             </Show>
           </div>
-          <button
-            type="button"
-            class="mobile-hud-circle-btn"
-            aria-label={t("mobilePlayer.airplay")}
-            onClick={() => {
-              void ipc.iosShowAirplay();
-              void ipc.iosHaptic("light");
-              bumpHudTimeout();
-            }}
-          >
-            <AirplayIcon size={18} />
-          </button>
+          <div class="mobile-hud-top-capsule">
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              classList={{ "is-active": videoFill() }}
+              aria-label={videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}
+              onClick={toggleVideoFill}
+            >
+              <AspectIcon size={18} fill={videoFill()} />
+            </button>
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              aria-label={t("mobilePlayer.lockControls")}
+              onClick={() => {
+                setLocked(true);
+                setHudVisible(false);
+                setSheet("none");
+                void ipc.iosHaptic("medium");
+              }}
+            >
+              <LockIcon size={17} />
+            </button>
+            <button
+              type="button"
+              class="mobile-hud-btn"
+              aria-label={t("mobilePlayer.airplay")}
+              onClick={() => {
+                void ipc.iosShowAirplay();
+                void ipc.iosHaptic("light");
+                bumpHudTimeout();
+              }}
+            >
+              <AirplayIcon size={18} />
+            </button>
+          </div>
         </header>
 
-        {/* Center spacious transport cluster — hidden while initial startup veil or error is active */}
+        {/* Center spacious transport cluster — pure luminous glyphs around a Liquid Glass Play/Pause disc */}
         <div
           class="mobile-hud-center"
           classList={{ "is-hidden": !props.streamReady || Boolean(props.playbackError) }}
@@ -810,12 +845,12 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 bumpHudTimeout();
               }}
             >
-              <PrevTrackIcon size={20} />
+              <PrevTrackIcon size={22} />
             </button>
           </Show>
           <button
             type="button"
-            class="mobile-transport-btn"
+            class="mobile-transport-btn is-skip"
             aria-label={t("mobilePlayer.rewindSec", { sec: props.doubleTapSeekSeconds })}
             onClick={() => {
               props.onSeekRelative(-props.doubleTapSeekSeconds);
@@ -823,7 +858,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               bumpHudTimeout();
             }}
           >
-            <RewindIcon size={21} />
+            <SkipBackIcon size={30} seconds={props.doubleTapSeekSeconds} />
           </button>
           <button
             type="button"
@@ -837,14 +872,14 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             }}
           >
             {props.snapshot.paused || props.snapshot.eofReached ? (
-              <PlayIcon size={26} />
+              <PlayIcon size={28} />
             ) : (
-              <PauseIcon size={26} />
+              <PauseIcon size={28} />
             )}
           </button>
           <button
             type="button"
-            class="mobile-transport-btn"
+            class="mobile-transport-btn is-skip"
             aria-label={t("mobilePlayer.forwardSec", { sec: props.doubleTapSeekSeconds })}
             onClick={() => {
               props.onSeekRelative(props.doubleTapSeekSeconds);
@@ -852,7 +887,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               bumpHudTimeout();
             }}
           >
-            <ForwardIcon size={21} />
+            <SkipForwardIcon size={30} seconds={props.doubleTapSeekSeconds} />
           </button>
           <Show
             when={props.capabilities.canNext}
@@ -872,15 +907,14 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 bumpHudTimeout();
               }}
             >
-              <NextTrackIcon size={20} />
+              <NextTrackIcon size={22} />
             </button>
           </Show>
         </div>
 
-        {/* Bottom seek & balanced action toolbar */}
+        {/* Bottom dock — Full-width Apple TV / Infuse scrubber + uncluttered playback action bar */}
         <footer class="mobile-hud-bottom">
-          <div class="mobile-seek-row">
-            <span class="mobile-time tabular-nums">{formatTimecode(displayPos())}</span>
+          <div class="mobile-seek-block">
             <div
               ref={seekEl}
               class="mobile-seek-hit"
@@ -924,50 +958,25 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 <div class="mobile-seek-thumb" style={{ left: `${playedPct()}%` }} />
               </div>
             </div>
-            <button
-              type="button"
-              class="mobile-time mobile-time-btn tabular-nums"
-              onClick={() => {
-                setShowRemaining((v) => !v);
-                void ipc.iosHaptic("selection");
-                bumpHudTimeout();
-              }}
-            >
-              {showRemaining()
-                ? formatRemainingTime(displayPos(), duration())
-                : formatTimecode(duration())}
-            </button>
+            <div class="mobile-time-row">
+              <span class="mobile-time tabular-nums">{formatTimecode(displayPos())}</span>
+              <button
+                type="button"
+                class="mobile-time mobile-time-btn tabular-nums"
+                onClick={() => {
+                  setShowRemaining((v) => !v);
+                  void ipc.iosHaptic("selection");
+                  bumpHudTimeout();
+                }}
+              >
+                {showRemaining()
+                  ? formatRemainingTime(displayPos(), duration())
+                  : formatTimecode(duration())}
+              </button>
+            </div>
           </div>
 
           <div class="mobile-hud-actions">
-            <div class="mobile-hud-action-group">
-              <button
-                type="button"
-                class="mobile-action-btn is-icon-only"
-                aria-label={t("mobilePlayer.lockControls")}
-                onClick={() => {
-                  setLocked(true);
-                  setHudVisible(false);
-                  setSheet("none");
-                  void ipc.iosHaptic("medium");
-                }}
-              >
-                <LockIcon size={16} />
-              </button>
-              <button
-                type="button"
-                class="mobile-action-btn"
-                classList={{ "is-active": videoFill() }}
-                aria-label={videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}
-                onClick={toggleVideoFill}
-              >
-                <AspectIcon size={16} fill={videoFill()} />
-                <span class="mobile-action-label">
-                  {videoFill() ? t("mobilePlayer.fill") : t("mobilePlayer.fit")}
-                </span>
-              </button>
-            </div>
-
             <div class="mobile-hud-action-group">
               <button
                 type="button"
@@ -994,9 +1003,16 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                   void ipc.iosHaptic("light");
                 }}
               >
-                <UpscaleIcon size={16} active={isUpscaleLit()} />
-                <span class="mobile-action-label">{t("mobilePlayer.upscale")}</span>
+                <UpscaleIcon size={17} active={isUpscaleLit()} />
+                <span class="mobile-action-label">
+                  {isUpscaleLit()
+                    ? mobileUpscalePresetLabel(props.upscaleStatus.effectivePreset)
+                    : t("mobilePlayer.upscale")}
+                </span>
               </button>
+            </div>
+
+            <div class="mobile-hud-action-group">
               <button
                 type="button"
                 class="mobile-action-btn mobile-tracks-pill"
@@ -1010,7 +1026,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                   void ipc.iosHaptic("light");
                 }}
               >
-                <SubtitlesIcon size={16} />
+                <SubtitlesIcon size={18} active={subtitlesActive()} />
                 <span class="mobile-action-label">{t("mobilePlayer.tracks")}</span>
               </button>
               <button
@@ -1019,7 +1035,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                 aria-label={t("mobilePlayer.rotate")}
                 onClick={toggleOrientation}
               >
-                <RotateIcon size={16} />
+                <RotateIcon size={18} />
               </button>
             </div>
           </div>
@@ -1061,14 +1077,24 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
             <Show when={sheet() === "upscale"}>
               <div class="mobile-sheet-header-row">
-                <span class="mobile-sheet-header">{t("osc.upscaleMobileHeader")}</span>
-                <Show when={upscaleUnavailable()}>
-                  <span class="mobile-sheet-pill">
-                    {props.upscaleStatus.autoBypassed
-                      ? t("osc.upscaleBypassed")
-                      : t("osc.upscaleUnavailable")}
-                  </span>
-                </Show>
+                <div class="mobile-sheet-title-group">
+                  <span class="mobile-sheet-title">{t("osc.upscaleMobileHeader")}</span>
+                  <Show when={upscaleUnavailable()}>
+                    <span class="mobile-sheet-pill">
+                      {props.upscaleStatus.autoBypassed
+                        ? t("osc.upscaleBypassed")
+                        : t("osc.upscaleUnavailable")}
+                    </span>
+                  </Show>
+                </div>
+                <button
+                  type="button"
+                  class="mobile-sheet-close"
+                  aria-label={t("common.close")}
+                  onClick={() => setSheet("none")}
+                >
+                  <CloseIcon size={14} />
+                </button>
               </div>
               <Show when={upscaleBypassNote()}>
                 {(reason) => <div class="mobile-upscale-bypass-note">{reason()}</div>}
@@ -1139,7 +1165,17 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
             </Show>
 
             <Show when={sheet() === "speed"}>
-              <div class="mobile-sheet-header">{t("osc.speedHeader")}</div>
+              <div class="mobile-sheet-header-row">
+                <span class="mobile-sheet-title">{t("osc.speedHeader")}</span>
+                <button
+                  type="button"
+                  class="mobile-sheet-close"
+                  aria-label={t("common.close")}
+                  onClick={() => setSheet("none")}
+                >
+                  <CloseIcon size={14} />
+                </button>
+              </div>
               <div class="mobile-speed-grid">
                 <For each={SPEED_PRESETS}>
                   {(spd) => (
@@ -1149,6 +1185,7 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                       classList={{ "is-selected": Math.abs(props.snapshot.speed - spd) < 0.01 }}
                       onClick={() => {
                         props.onSetSpeed(spd);
+                        void ipc.iosHaptic("selection");
                         setSheet("none");
                       }}
                     >
@@ -1161,15 +1198,25 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
 
             <Show when={sheet() === "tracks"}>
               <div class="mobile-sheet-header-row">
-                <span class="mobile-sheet-header">{t("osc.subtitles")}</span>
-                <button
-                  type="button"
-                  class="mobile-sheet-toggle"
-                  classList={{ "is-selected": props.snapshot.subVisible }}
-                  onClick={props.onToggleSubVisibility}
-                >
-                  {props.snapshot.subVisible ? t("osc.shown") : t("osc.hidden")}
-                </button>
+                <span class="mobile-sheet-title">{t("osc.subtitles")}</span>
+                <div class="mobile-sheet-header-actions">
+                  <button
+                    type="button"
+                    class="mobile-sheet-toggle"
+                    classList={{ "is-selected": props.snapshot.subVisible }}
+                    onClick={props.onToggleSubVisibility}
+                  >
+                    {props.snapshot.subVisible ? t("osc.shown") : t("osc.hidden")}
+                  </button>
+                  <button
+                    type="button"
+                    class="mobile-sheet-close"
+                    aria-label={t("common.close")}
+                    onClick={() => setSheet("none")}
+                  >
+                    <CloseIcon size={14} />
+                  </button>
+                </div>
               </div>
               <div class="mobile-sheet-list">
                 <button

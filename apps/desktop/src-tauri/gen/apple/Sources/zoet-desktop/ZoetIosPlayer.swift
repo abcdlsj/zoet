@@ -2,6 +2,7 @@ import AVFoundation
 import AVKit
 import Foundation
 import MediaPlayer
+import ObjectiveC
 import UIKit
 import WebKit
 
@@ -101,6 +102,8 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     private var lastSyncedSafeArea: UIEdgeInsets?
     private var pipController: AVPictureInPictureController?
     private var airplayPicker: AVRoutePickerView?
+    fileprivate var isVideoPlayMode: Bool = false
+    private var patchedViewControllerClasses: Set<ObjectIdentifier> = []
 
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
@@ -232,10 +235,123 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 self.mpvBackend = backend
             }
 
+            self.installAppearanceHooksIfNeeded()
             self.syncWebViewLayoutAndSafeArea(force: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                self?.installAppearanceHooksIfNeeded()
                 self?.syncWebViewLayoutAndSafeArea(force: true)
             }
+        }
+    }
+
+    private func resolveHostViewControllers() -> [UIViewController] {
+        var result: [UIViewController] = []
+        var responder: UIResponder? = self.webView?.next
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                result.append(vc)
+                break
+            }
+            responder = current.next
+        }
+        if let root = self.webView?.window?.rootViewController,
+           !result.contains(where: { $0 === root })
+        {
+            result.append(root)
+        }
+        if result.isEmpty {
+            for scene in UIApplication.shared.connectedScenes {
+                if let ws = scene as? UIWindowScene,
+                   let root = ws.windows.first(where: { $0.isKeyWindow })?.rootViewController ?? ws.windows.first?.rootViewController
+                {
+                    result.append(root)
+                    break
+                }
+            }
+        }
+        return result
+    }
+
+    private static func replaceObjcMethod(
+        _ cls: AnyClass,
+        selector: Selector,
+        imp: IMP,
+        fallbackEncoding: String
+    ) {
+        if let method = class_getInstanceMethod(cls, selector),
+           let encoding = method_getTypeEncoding(method)
+        {
+            class_replaceMethod(cls, selector, imp, encoding)
+        } else {
+            fallbackEncoding.withCString { cEncoding in
+                _ = class_replaceMethod(cls, selector, imp, cEncoding)
+            }
+        }
+    }
+
+    /// Patches the host `UIViewController` class once so video Play mode hides the system
+    /// status bar (clock/signal/battery), auto-hides the Home indicator, and defers system
+    /// edge gestures — matching Apple TV and Infuse fullscreen ergonomics.
+    private func installAppearanceHooksIfNeeded() {
+        for vc in resolveHostViewControllers() {
+            let cls: AnyClass = type(of: vc)
+            guard patchedViewControllerClasses.insert(ObjectIdentifier(cls)).inserted else { continue }
+
+            let hideStatusBarBlock: @convention(block) (AnyObject) -> Bool = { _ in
+                ZoetIosPlayerController.shared.isVideoPlayMode
+            }
+            Self.replaceObjcMethod(
+                cls,
+                selector: #selector(getter: UIViewController.prefersStatusBarHidden),
+                imp: imp_implementationWithBlock(hideStatusBarBlock),
+                fallbackEncoding: "B@:"
+            )
+
+            let animBlock: @convention(block) (AnyObject) -> Int = { _ in
+                UIStatusBarAnimation.fade.rawValue
+            }
+            Self.replaceObjcMethod(
+                cls,
+                selector: #selector(getter: UIViewController.preferredStatusBarUpdateAnimation),
+                imp: imp_implementationWithBlock(animBlock),
+                fallbackEncoding: "q@:"
+            )
+
+            let homeIndicatorBlock: @convention(block) (AnyObject) -> Bool = { _ in
+                ZoetIosPlayerController.shared.isVideoPlayMode
+            }
+            Self.replaceObjcMethod(
+                cls,
+                selector: #selector(getter: UIViewController.prefersHomeIndicatorAutoHidden),
+                imp: imp_implementationWithBlock(homeIndicatorBlock),
+                fallbackEncoding: "B@:"
+            )
+
+            let deferEdgesBlock: @convention(block) (AnyObject) -> UInt = { _ in
+                ZoetIosPlayerController.shared.isVideoPlayMode ? UIRectEdge.all.rawValue : 0
+            }
+            Self.replaceObjcMethod(
+                cls,
+                selector: #selector(getter: UIViewController.preferredScreenEdgesDeferringSystemGestures),
+                imp: imp_implementationWithBlock(deferEdgesBlock),
+                fallbackEncoding: "Q@:"
+            )
+        }
+    }
+
+    private func setVideoPlayChromeHidden(_ hidden: Bool) {
+        installAppearanceHooksIfNeeded()
+        isVideoPlayMode = hidden
+        let controllers = resolveHostViewControllers()
+        guard !controllers.isEmpty else { return }
+        UIView.animate(withDuration: 0.2) {
+            for vc in controllers {
+                vc.setNeedsStatusBarAppearanceUpdate()
+            }
+        }
+        for vc in controllers {
+            vc.setNeedsUpdateOfHomeIndicatorAutoHidden()
+            vc.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         }
     }
 
@@ -244,6 +360,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     /// stale portrait/landscape insets after rotation.
     private func syncWebViewLayoutAndSafeArea(force: Bool = false) {
         guard let wv = self.webView, let superview = wv.superview else { return }
+        self.installAppearanceHooksIfNeeded()
         if wv.frame != superview.bounds {
             wv.frame = superview.bounds
         }
@@ -294,16 +411,19 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 activeView?.layer.masksToBounds = false
                 activeView?.isHidden = self.currentAudioOnly
                 self.metalUpscaler?.setViewportActive(self.activeBackend == .avPlayer && !self.currentAudioOnly)
+                self.setVideoPlayChromeHidden(!self.currentAudioOnly)
             case 2: // MiniPlayer
                 activeView?.frame = rect.width > 1 && rect.height > 1 ? rect : superview.bounds
                 activeView?.layer.cornerRadius = 12
                 activeView?.layer.masksToBounds = true
                 activeView?.isHidden = self.currentAudioOnly
                 self.metalUpscaler?.setViewportActive(self.activeBackend == .avPlayer && !self.currentAudioOnly)
+                self.setVideoPlayChromeHidden(false)
             default: // Browse
                 avView?.isHidden = true
                 mpvView?.isHidden = true
                 self.metalUpscaler?.setViewportActive(false)
+                self.setVideoPlayChromeHidden(false)
             }
             self.syncWebViewLayoutAndSafeArea(force: true)
         }
@@ -364,6 +484,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 mpvBackend?.hostView.frame = superview.bounds
             }
             mpvBackend?.hostView.isHidden = false
+            setVideoPlayChromeHidden(true)
             updateNowPlayingMetadata(
                 title: payload.title,
                 subtitle: payload.subtitle ?? "",
@@ -385,6 +506,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         mpvBackend?.stop()
         mpvBackend?.hostView.isHidden = true
         activeBackend = .avPlayer
+        setVideoPlayChromeHidden(false)
         cleanupItemObservers()
 
         let url: URL
@@ -612,6 +734,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             self.player.pause()
             self.player.replaceCurrentItem(with: nil)
             self.hostView?.isHidden = true
+            self.setVideoPlayChromeHidden(false)
             UIApplication.shared.isIdleTimerDisabled = false
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         }

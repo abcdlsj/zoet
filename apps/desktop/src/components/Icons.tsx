@@ -19,7 +19,7 @@ const baseProps = (size = 18) => ({
 export function PlayIcon(props: IconProps): JSX.Element {
   return (
     <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
-      <path d="M7.5 5.4c0-.9.98-1.45 1.75-.98l10.2 6.6c.72.46.72 1.5 0 1.96l-10.2 6.6c-.77.47-1.75-.08-1.75-.98V5.4z" />
+      <path d="M7.2 5.45c0-1.08 1.18-1.74 2.1-1.18l10.55 6.55c.88.54.88 1.82 0 2.36L9.3 19.73c-.92.56-2.1-.1-2.1-1.18V5.45z" />
     </svg>
   );
 }
@@ -27,8 +27,80 @@ export function PlayIcon(props: IconProps): JSX.Element {
 export function PauseIcon(props: IconProps): JSX.Element {
   return (
     <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
-      <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
-      <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+      <rect x="6.25" y="4.75" width="4.25" height="14.5" rx="1.6" />
+      <rect x="13.5" y="4.75" width="4.25" height="14.5" rx="1.6" />
+    </svg>
+  );
+}
+
+export function SkipBackIcon(props: IconProps & { seconds?: number }): JSX.Element {
+  const size = () => props.size ?? 22;
+  return (
+    <svg
+      width={size()}
+      height={size()}
+      viewBox="0 0 28 28"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.85"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class={props.class}
+      aria-hidden="true"
+    >
+      <path d="M13.4 6.72a8.9 8.9 0 1 1-5.69 2.59" />
+      <path d="M16 4l-3.1 2.72L16 9.44" />
+      {props.seconds !== undefined && (
+        <text
+          x="14"
+          y="19.2"
+          text-anchor="middle"
+          fill="currentColor"
+          stroke="none"
+          font-size="8.6"
+          font-weight="700"
+          letter-spacing="-0.3"
+          style={{ "font-variant-numeric": "tabular-nums" }}
+        >
+          {props.seconds}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+export function SkipForwardIcon(props: IconProps & { seconds?: number }): JSX.Element {
+  const size = () => props.size ?? 22;
+  return (
+    <svg
+      width={size()}
+      height={size()}
+      viewBox="0 0 28 28"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.85"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class={props.class}
+      aria-hidden="true"
+    >
+      <path d="M14.6 6.72a8.9 8.9 0 1 0 5.69 2.59" />
+      <path d="M12 4l3.1 2.72L12 9.44" />
+      {props.seconds !== undefined && (
+        <text
+          x="14"
+          y="19.2"
+          text-anchor="middle"
+          fill="currentColor"
+          stroke="none"
+          font-size="8.6"
+          font-weight="700"
+          letter-spacing="-0.3"
+          style={{ "font-variant-numeric": "tabular-nums" }}
+        >
+          {props.seconds}
+        </text>
+      )}
     </svg>
   );
 }
@@ -72,13 +144,18 @@ export function VolumeIcon(props: IconProps & { level: number; muted: boolean })
   );
 }
 
-export function SubtitlesIcon(props: IconProps): JSX.Element {
+export function SubtitlesIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="3" y="5.5" width="18" height="13" rx="2.5" />
-      <path d="M7 13h4" />
-      <path d="M13 13h4" />
-      <path d="M7 15.8h7" />
+    <svg {...baseProps(props.size)} stroke-width={1.7} class={props.class}>
+      <path
+        d="M5.5 5.25h13A2.75 2.75 0 0 1 21.25 8v7.25A2.75 2.75 0 0 1 18.5 18H11l-3.65 2.65a.45.45 0 0 1-.7-.36V18H5.5a2.75 2.75 0 0 1-2.75-2.75V8A2.75 2.75 0 0 1 5.5 5.25Z"
+        fill={props.active ? "currentColor" : "none"}
+        fill-opacity={props.active ? 0.16 : 0}
+      />
+      <path d="M6.75 11.25h4.25" />
+      <path d="M13.5 11.25h3.75" />
+      <path d="M6.75 14.5h6.75" />
+      <path d="M15.75 14.5h1.5" />
     </svg>
   );
 }
@@ -192,43 +269,37 @@ export function CheckIcon(props: IconProps): JSX.Element {
 
 export function UpscaleIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <path
-        d="M10 6.2Q10.6 11.9 16.3 12.5Q10.6 13.1 10 18.8Q9.4 13.1 3.7 12.5Q9.4 11.9 10 6.2Z"
+    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
+      <path d="M4.25 9.25V6.75A2.5 2.5 0 0 1 6.75 4.25h10.5a2.5 2.5 0 0 1 2.5 2.5v10.5a2.5 2.5 0 0 1-2.5 2.5h-2.5" />
+      <rect
+        x="4.25"
+        y="12.25"
+        width="7.5"
+        height="7.5"
+        rx="1.8"
         fill={props.active ? "currentColor" : "none"}
-        stroke-width={props.active ? 1.35 : 1.6}
+        fill-opacity={props.active ? 0.32 : 0}
       />
-      <path
-        d="M18.2 4.4Q18.5 6.9 21 7.2Q18.5 7.5 18.2 10Q17.9 7.5 15.4 7.2Q17.9 6.9 18.2 4.4Z"
-        fill={props.active ? "currentColor" : "none"}
-        stroke-width={props.active ? 1.15 : 1.45}
-      />
-      <circle
-        cx="18.2"
-        cy="17.6"
-        r={props.active ? 1.15 : 0.95}
-        fill="currentColor"
-        stroke="none"
-        opacity={props.active ? 0.95 : 0.72}
-      />
+      <path d="m12.25 11.75 4.25-4.25" />
+      <path d="M13 7.5h3.5V11" />
     </svg>
   );
 }
 
 export function PrevTrackIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <path d="M6 6v12" />
-      <path d="M18 6.5 10.5 12 18 17.5V6.5z" fill="currentColor" stroke="none" />
+    <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
+      <rect x="5" y="5.75" width="2.4" height="12.5" rx="1.2" />
+      <path d="M18.6 6.45c0-.95-1.08-1.5-1.86-.94l-7.65 5.55a1.15 1.15 0 0 0 0 1.88l7.65 5.55c.78.56 1.86.01 1.86-.94V6.45z" />
     </svg>
   );
 }
 
 export function NextTrackIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <path d="M18 6v12" />
-      <path d="M6 6.5 13.5 12 6 17.5V6.5z" fill="currentColor" stroke="none" />
+    <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
+      <rect x="16.6" y="5.75" width="2.4" height="12.5" rx="1.2" />
+      <path d="M5.4 6.45c0-.95 1.08-1.5 1.86-.94l7.65 5.55a1.15 1.15 0 0 1 0 1.88l-7.65 5.55c-.78.56-1.86.01-1.86-.94V6.45z" />
     </svg>
   );
 }
@@ -296,21 +367,33 @@ export function PipIcon(props: IconProps): JSX.Element {
 
 export function AirplayIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <path d="M5 17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-1" />
-      <path d="M12 14.5 16.5 20h-9L12 14.5z" fill="currentColor" stroke="none" />
+    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
+      <path d="M5.75 16.5H5A2.25 2.25 0 0 1 2.75 14.25v-7A2.25 2.25 0 0 1 5 5h14a2.25 2.25 0 0 1 2.25 2.25v7A2.25 2.25 0 0 1 19 16.5h-.75" />
+      <path
+        d="M11.35 14.35a.82.82 0 0 1 1.3 0l3.7 4.65a.65.65 0 0 1-.52 1.05H8.17a.65.65 0 0 1-.52-1.05l3.7-4.65Z"
+        fill="currentColor"
+        stroke="none"
+      />
     </svg>
   );
 }
 
 export function LockIcon(props: IconProps & { locked?: boolean }): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="5" y="10.5" width="14" height="9.5" rx="2.2" />
+    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
+      <rect
+        x="5"
+        y="10.75"
+        width="14"
+        height="9.5"
+        rx="2.6"
+        fill={props.locked ? "currentColor" : "none"}
+        fill-opacity={props.locked ? 0.22 : 0}
+      />
       {props.locked ? (
-        <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+        <path d="M8.5 10.75V7.75a3.5 3.5 0 0 1 7 0v3" />
       ) : (
-        <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.6-1.6" />
+        <path d="M8.5 10.75V7.75a3.5 3.5 0 0 1 6.55-1.7" />
       )}
     </svg>
   );
@@ -318,22 +401,32 @@ export function LockIcon(props: IconProps & { locked?: boolean }): JSX.Element {
 
 export function RotateIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="4" y="7" width="12" height="10" rx="2" />
-      <path d="M18.5 5.5a5 5 0 0 1 1.5 3.5v1" />
-      <path d="m17.5 8 2.5 2 2-2.5" />
+    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
+      <rect x="3.5" y="7.5" width="12.5" height="9.5" rx="2.2" />
+      <path d="M16.5 4.25a5.5 5.5 0 0 1 4.25 5.35v.65" />
+      <path d="m18.5 8.5 2.25 2.25L23 8.5" />
     </svg>
   );
 }
 
 export function AspectIcon(props: IconProps & { fill?: boolean }): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="3" y="5.5" width="18" height="13" rx="2" />
+    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
+      <rect x="3" y="5" width="18" height="14" rx="2.8" />
       {props.fill ? (
-        <rect x="6" y="8" width="12" height="8" rx="1" fill="currentColor" stroke="none" />
+        <>
+          <path d="M6.75 8.5 10 11.75" />
+          <path d="M10 9v2.75H7.25" />
+          <path d="M17.25 15.5 14 12.25" />
+          <path d="M14 15v-2.75h2.75" />
+        </>
       ) : (
-        <path d="M8 9.5H6.5V11M16 9.5h1.5V11M8 14.5H6.5V13M16 14.5h1.5V13" />
+        <>
+          <path d="M10.25 11.25 7 8" />
+          <path d="M7 10.75V8h2.75" />
+          <path d="M13.75 12.75 17 16" />
+          <path d="M17 13.25V16h-2.75" />
+        </>
       )}
     </svg>
   );
