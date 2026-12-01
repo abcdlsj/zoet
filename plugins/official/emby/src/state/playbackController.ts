@@ -1,11 +1,18 @@
 import type { HostBridge, PlaySessionPayload } from "@zoet/plugin-sdk";
-import { EmbyApiClient, resolveTrackSelection, secondsToTicks } from "../api/client.ts";
+import {
+  EmbyApiClient,
+  isAppleNativeContainer,
+  resolveTrackSelection,
+  secondsToTicks,
+  selectPreferredMediaSource,
+} from "../api/client.ts";
 import type { MediaItem, MediaSourceInfo } from "../api/types.ts";
 import { formatEpisodeCode } from "../lib/format.ts";
 
 export interface PlayOptions {
   resume?: boolean;
   transcode?: boolean;
+  preferAppleNative?: boolean;
   maxBitrate?: number;
   mediaSourceId?: string;
   audioStreamIndex?: number;
@@ -19,6 +26,7 @@ export interface ActivePlaybackState {
   playlist: MediaItem[];
   index: number;
   transcodedFallbackUsed: boolean;
+  preferAppleNative: boolean;
   maxBitrate?: number;
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
@@ -55,19 +63,29 @@ export class EmbyPlaybackController {
     if (!api) throw new Error("Not signed in to Emby");
 
     const resume = options.resume ?? true;
-    const transcode = options.transcode ?? false;
+    const preferAppleNative = options.preferAppleNative ?? false;
 
     // Fetch authoritative PlaybackInfo for direct/transcode URLs and PlaySessionId,
     // falling back gracefully to item MediaSources when unavailable.
-    const playbackInfo = await api.getPlaybackInfo(item.id);
+    const playbackInfo = await api.getPlaybackInfo(item.id, {
+      iosProfile: preferAppleNative,
+      maxBitrate: options.maxBitrate,
+    });
     const sources =
       playbackInfo && playbackInfo.mediaSources.length > 0
         ? playbackInfo.mediaSources
         : item.mediaSources;
 
-    const chosenSource =
-      (options.mediaSourceId ? sources.find((s) => s.id === options.mediaSourceId) : undefined) ??
-      sources[0];
+    const chosenSource = selectPreferredMediaSource(sources, {
+      mediaSourceId: options.mediaSourceId,
+      preferAppleNative,
+    });
+
+    const iosNeedsHls =
+      preferAppleNative &&
+      Boolean(chosenSource?.container) &&
+      !isAppleNativeContainer(chosenSource?.container);
+    const transcode = options.transcode ?? iosNeedsHls;
 
     const playSessionId = playbackInfo?.playSessionId || `emby:${item.id}:${Date.now()}`;
     const resolvedTracks = resolveTrackSelection(
@@ -87,6 +105,7 @@ export class EmbyPlaybackController {
           maxBitrate: options.maxBitrate,
           audioStreamIndex: resolvedTracks.audioStreamIndex,
           subtitleStreamIndex: resolvedTracks.subtitleStreamIndex,
+          includeApiKey: preferAppleNative,
         })
       : api.buildDirectStreamUrl(item.id, chosenSource);
 
@@ -128,6 +147,7 @@ export class EmbyPlaybackController {
       playlist: effectivePlaylist,
       index,
       transcodedFallbackUsed: transcode,
+      preferAppleNative,
       maxBitrate: options.maxBitrate,
       audioStreamIndex: resolvedTracks.audioStreamIndex,
       subtitleStreamIndex: resolvedTracks.subtitleStreamIndex,
@@ -222,7 +242,11 @@ export class EmbyPlaybackController {
           finished.index + 1 < finished.playlist.length
         ) {
           const nextItem = finished.playlist[finished.index + 1];
-          await this.playItem(nextItem, finished.playlist, { resume: false });
+          await this.playItem(nextItem, finished.playlist, {
+            resume: false,
+            preferAppleNative: finished.preferAppleNative,
+            maxBitrate: finished.maxBitrate,
+          });
         }
       }),
     );
@@ -230,9 +254,13 @@ export class EmbyPlaybackController {
     this.unsubscribers.push(
       this.host.player.on("playback:next", async ({ sessionId }) => {
         if (!this.active || this.active.sessionId !== sessionId) return;
-        const { playlist, index } = this.active;
+        const { playlist, index, preferAppleNative, maxBitrate } = this.active;
         if (index >= 0 && index + 1 < playlist.length) {
-          await this.playItem(playlist[index + 1], playlist, { resume: false });
+          await this.playItem(playlist[index + 1], playlist, {
+            resume: false,
+            preferAppleNative,
+            maxBitrate,
+          });
         }
       }),
     );
@@ -240,9 +268,13 @@ export class EmbyPlaybackController {
     this.unsubscribers.push(
       this.host.player.on("playback:prev", async ({ sessionId }) => {
         if (!this.active || this.active.sessionId !== sessionId) return;
-        const { playlist, index } = this.active;
+        const { playlist, index, preferAppleNative, maxBitrate } = this.active;
         if (index > 0) {
-          await this.playItem(playlist[index - 1], playlist, { resume: false });
+          await this.playItem(playlist[index - 1], playlist, {
+            resume: false,
+            preferAppleNative,
+            maxBitrate,
+          });
         }
       }),
     );
@@ -256,6 +288,7 @@ export class EmbyPlaybackController {
           playlist,
           mediaSource,
           lastReportedPosition,
+          preferAppleNative,
           maxBitrate,
           audioStreamIndex,
           subtitleStreamIndex,
@@ -266,6 +299,7 @@ export class EmbyPlaybackController {
           {
             resume: lastReportedPosition > 0,
             transcode: true,
+            preferAppleNative,
             maxBitrate,
             mediaSourceId: mediaSource?.id,
             audioStreamIndex,

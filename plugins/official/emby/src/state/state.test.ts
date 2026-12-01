@@ -288,6 +288,44 @@ describe("EmbyPlaybackController", () => {
     ctrl.detach();
   });
 
+  it("prefers Apple-native MP4 sources on iOS and sends iOS DeviceProfile to PlaybackInfo", async () => {
+    const playbackBodies: Array<Record<string, unknown>> = [];
+    const env = createTestHost((req) => {
+      const url = new URL(req.url);
+      if (url.pathname.includes("/PlaybackInfo")) {
+        playbackBodies.push(JSON.parse(req.body ?? "{}"));
+        return {
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            PlaySessionId: "ps-ios",
+            MediaSources: [
+              { Id: "ms-mkv", Container: "mkv", MediaStreams: [] },
+              { Id: "ms-mp4", Container: "mp4", MediaStreams: [] },
+            ],
+          }),
+        };
+      }
+      return { status: 204, headers: {}, body: "" };
+    });
+
+    const api = new EmbyApiClient(env.host, {
+      serverUrl: "https://media.local",
+      userId: "u-1",
+      token: "tok",
+      deviceId: "dev-1",
+    });
+
+    const ctrl = new EmbyPlaybackController(env.host, () => api);
+    const payload = await ctrl.playItem(sampleEpisodes[0], sampleEpisodes, {
+      preferAppleNative: true,
+    });
+    expect(playbackBodies).toHaveLength(1);
+    expect(playbackBodies[0].DeviceProfile).toBeTruthy();
+    expect(payload.source.url).toContain("/Videos/ep-1/stream.mp4");
+    expect(payload.source.url).toContain("MediaSourceId=ms-mp4");
+  });
+
   it("persists stream preferences and recent searches across session restore", async () => {
     const env = createTestHost(() => ({ status: 200, headers: {}, body: "{}" }));
     const store = new EmbySessionStore(env.host);

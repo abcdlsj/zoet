@@ -33,7 +33,6 @@ import {
   LockIcon,
   NextTrackIcon,
   PauseIcon,
-  PipIcon,
   PlayIcon,
   PrevTrackIcon,
   RewindIcon,
@@ -92,6 +91,7 @@ interface MobilePlayerHudProps {
   upscaleStatus: UpscaleStatus;
   streamReady: boolean;
   startupPhase: "connecting" | "buffering" | "ready";
+  playbackError?: string | null;
   markers: TimelineMarker[];
   activeSkipMarker: TimelineMarker | null;
   capabilities: PlaybackCapabilities;
@@ -253,16 +253,12 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
     }
   });
 
-  // Auto-select default external subtitle if plugin marked one selected.
+  // Reset any HTML fallback subtitle state when the media changes; native libmpv loads
+  // external subtitles via `sub-add` so they render natively through libass without duplication.
   createEffect(() => {
-    const subs = props.externalSubtitles;
-    const preselected = subs.find((s) => s.selected);
-    if (preselected) {
-      void loadExternalSub(preselected.url);
-    } else {
-      setSelectedExternalSubUrl(null);
-      setExternalCues([]);
-    }
+    void props.externalSubtitles;
+    setSelectedExternalSubUrl(null);
+    setExternalCues([]);
   });
 
   // Auto-landscape once video dimensions resolve for widescreen videos.
@@ -609,19 +605,46 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
       {/* Minimal cinematic startup veil with sleek progress-bar shimmer (no spinner/radar wave) */}
       <div
         class="play-startup-backdrop is-mobile"
-        classList={{ "is-ready": props.streamReady }}
-        aria-hidden={props.streamReady}
+        classList={{
+          "is-ready": props.streamReady && !props.playbackError,
+          "is-error": Boolean(props.playbackError),
+        }}
+        aria-hidden={props.streamReady && !props.playbackError}
       >
         <div class="play-startup-center">
-          <div class="play-startup-title">{props.title || t("play.loadingVideo")}</div>
-          <div class="play-loading-bar" aria-hidden="true">
-            <div class="play-loading-shimmer" />
-          </div>
-          <div class="play-startup-sub">
-            {props.startupPhase === "buffering"
-              ? t("play.startingPlayback")
-              : t("mobilePlayer.connecting")}
-          </div>
+          <Show
+            when={props.playbackError}
+            fallback={
+              <>
+                <div class="play-startup-title">{props.title || t("play.loadingVideo")}</div>
+                <div class="play-loading-bar" aria-hidden="true">
+                  <div class="play-loading-shimmer" />
+                </div>
+                <div class="play-startup-sub">
+                  {props.startupPhase === "buffering"
+                    ? t("play.startingPlayback")
+                    : t("mobilePlayer.connecting")}
+                </div>
+              </>
+            }
+          >
+            {(err) => (
+              <>
+                <div class="play-startup-title">{t("mobilePlayer.playbackFailed")}</div>
+                <div class="play-startup-error-detail">{err()}</div>
+                <button
+                  type="button"
+                  class="play-startup-back-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.onBack();
+                  }}
+                >
+                  {t("mobilePlayer.goBack")}
+                </button>
+              </>
+            )}
+          </Show>
         </div>
       </div>
 
@@ -750,38 +773,33 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
               {(sub) => <div class="mobile-hud-subtitle">{sub()}</div>}
             </Show>
           </div>
-          <div class="mobile-hud-top-capsule">
-            <button
-              type="button"
-              class="mobile-hud-btn"
-              aria-label={t("mobilePlayer.pip")}
-              onClick={() => {
-                void ipc.iosStartPip();
-                void ipc.iosHaptic("light");
-                bumpHudTimeout();
-              }}
-            >
-              <PipIcon size={18} />
-            </button>
-            <span class="mobile-hud-capsule-sep" aria-hidden="true" />
-            <button
-              type="button"
-              class="mobile-hud-btn"
-              aria-label={t("mobilePlayer.airplay")}
-              onClick={() => {
-                void ipc.iosShowAirplay();
-                void ipc.iosHaptic("light");
-                bumpHudTimeout();
-              }}
-            >
-              <AirplayIcon size={18} />
-            </button>
-          </div>
+          <button
+            type="button"
+            class="mobile-hud-circle-btn"
+            aria-label={t("mobilePlayer.airplay")}
+            onClick={() => {
+              void ipc.iosShowAirplay();
+              void ipc.iosHaptic("light");
+              bumpHudTimeout();
+            }}
+          >
+            <AirplayIcon size={18} />
+          </button>
         </header>
 
-        {/* Center spacious transport cluster — hidden while initial startup veil is active */}
-        <div class="mobile-hud-center" classList={{ "is-hidden": !props.streamReady }}>
-          <Show when={props.capabilities.canPrev}>
+        {/* Center spacious transport cluster — hidden while initial startup veil or error is active */}
+        <div
+          class="mobile-hud-center"
+          classList={{ "is-hidden": !props.streamReady || Boolean(props.playbackError) }}
+        >
+          <Show
+            when={props.capabilities.canPrev}
+            fallback={
+              <Show when={props.capabilities.canNext}>
+                <span class="mobile-transport-spacer" aria-hidden="true" />
+              </Show>
+            }
+          >
             <button
               type="button"
               class="mobile-transport-btn"
@@ -836,7 +854,14 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
           >
             <ForwardIcon size={21} />
           </button>
-          <Show when={props.capabilities.canNext}>
+          <Show
+            when={props.capabilities.canNext}
+            fallback={
+              <Show when={props.capabilities.canPrev}>
+                <span class="mobile-transport-spacer" aria-hidden="true" />
+              </Show>
+            }
+          >
             <button
               type="button"
               class="mobile-transport-btn"
@@ -1201,29 +1226,31 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                   )}
                 </For>
 
-                <For each={props.externalSubtitles}>
-                  {(sub) => (
-                    <button
-                      type="button"
-                      class="mobile-sheet-row"
-                      classList={{ "is-selected": selectedExternalSubUrl() === sub.url }}
-                      onClick={() => {
-                        props.onSelectSubTrack(null);
-                        void loadExternalSub(sub.url);
-                      }}
-                    >
-                      <span>
-                        {sub.title} · {sub.language.toUpperCase()}
-                      </span>
-                      <Show when={selectedExternalSubUrl() === sub.url}>
-                        <CheckIcon size={16} />
-                      </Show>
-                    </button>
-                  )}
-                </For>
+                <Show when={!nativeSubTracks().some((t) => t.external)}>
+                  <For each={props.externalSubtitles}>
+                    {(sub) => (
+                      <button
+                        type="button"
+                        class="mobile-sheet-row"
+                        classList={{ "is-selected": selectedExternalSubUrl() === sub.url }}
+                        onClick={() => {
+                          props.onSelectSubTrack(null);
+                          void loadExternalSub(sub.url);
+                        }}
+                      >
+                        <span>
+                          {sub.title} · {sub.language.toUpperCase()}
+                        </span>
+                        <Show when={selectedExternalSubUrl() === sub.url}>
+                          <CheckIcon size={16} />
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </Show>
               </div>
 
-              <Show when={selectedExternalSubUrl() !== null}>
+              <Show when={subtitlesActive()}>
                 <div class="mobile-sheet-delay tabular-nums">
                   <span>{t("mobilePlayer.subtitleOffset")}</span>
                   <div class="mobile-delay-btns">

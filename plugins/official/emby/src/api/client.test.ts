@@ -5,9 +5,11 @@ import {
   EmbyApiError,
   extractExternalSubtitles,
   extractMarkers,
+  isAppleNativeContainer,
   normalizeServerUrl,
   resolveTrackSelection,
   secondsToTicks,
+  selectPreferredMediaSource,
   ticksToSeconds,
 } from "./client.ts";
 
@@ -326,6 +328,32 @@ describe("EmbyApiClient HTTP operations", () => {
     ).toBe(
       "https://media.local:8920/Videos/item-1/master.m3u8?MediaSourceId=src-1&PlaySessionId=sess-42&MaxStreamingBitrate=8000000&AudioStreamIndex=2&SubtitleStreamIndex=4",
     );
+
+    expect(
+      api.buildHlsTranscodeUrl(
+        "item-1",
+        { id: "src-1", name: "Remux", mediaStreams: [] },
+        "sess-42",
+        { includeApiKey: true },
+      ),
+    ).toBe(
+      "https://media.local:8920/Videos/item-1/master.m3u8?MediaSourceId=src-1&PlaySessionId=sess-42&api_key=tok",
+    );
+
+    expect(isAppleNativeContainer("mp4")).toBe(true);
+    expect(isAppleNativeContainer("mov,mp4,m4a")).toBe(true);
+    expect(isAppleNativeContainer("mkv")).toBe(false);
+
+    const sources = [
+      { id: "src-mkv", name: "4K MKV", container: "mkv", mediaStreams: [] },
+      { id: "src-mp4", name: "1080p MP4", container: "mp4", mediaStreams: [] },
+    ];
+    expect(selectPreferredMediaSource(sources, { preferAppleNative: false })?.id).toBe("src-mkv");
+    expect(selectPreferredMediaSource(sources, { preferAppleNative: true })?.id).toBe("src-mp4");
+    expect(
+      selectPreferredMediaSource(sources, { preferAppleNative: true, mediaSourceId: "src-mkv" })
+        ?.id,
+    ).toBe("src-mkv");
   });
 
   it("maps server MediaStream indices to libmpv track IDs and external subtitle selection", () => {

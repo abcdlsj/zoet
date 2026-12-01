@@ -3,6 +3,9 @@ options:
   bundleIdPrefix: app.zoet.player
   deploymentTarget:
     iOS: 15.0
+packages:
+  ZoetMpvKit:
+    path: Packages/ZoetMpvKit
 fileGroups: [../../src]
 configs:
   debug: debug
@@ -84,14 +87,14 @@ targets:
     dependencies:
       - framework: libapp.a
         embed: false
+      - package: ZoetMpvKit
+        product: ZoetMpvKit
       - sdk: AVFoundation.framework
       - sdk: AVKit.framework
       - sdk: CoreGraphics.framework
       - sdk: CoreVideo.framework
       - sdk: MediaPlayer.framework
       - sdk: Metal.framework
-      - sdk: MetalFX.framework
-        weak: true
       - sdk: MetalKit.framework
       - sdk: QuartzCore.framework
       - sdk: Security.framework

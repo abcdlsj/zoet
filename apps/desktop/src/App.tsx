@@ -180,6 +180,7 @@ export function App() {
   const [startupPhase, setStartupPhase] = createSignal<"connecting" | "buffering" | "ready">(
     "ready",
   );
+  const [playbackError, setPlaybackError] = createSignal<string | null>(null);
   const streamReady = () => startupPhase() === "ready";
   const [oscLayoutTick, setOscLayoutTick] = createSignal(0);
   let playCanvasEl: HTMLDivElement | undefined;
@@ -951,6 +952,7 @@ export function App() {
         }
         break;
       case "fileLoaded":
+        setPlaybackError(null);
         if (startupPhase() === "connecting") {
           setStartupPhase("buffering");
         }
@@ -973,6 +975,7 @@ export function App() {
         }
         break;
       case "playbackReady":
+        setPlaybackError(null);
         setStartupPhase("ready");
         if (!sess || sess.payload.presentation !== "background") {
           const title =
@@ -984,15 +987,17 @@ export function App() {
         }
         break;
       case "endFile":
-        if (event.reason === "error" && event.error) {
+        if (event.reason === "error") {
+          const errMessage = event.error || t("osd.playbackError");
           if (!sess || sess.payload.presentation !== "background") {
-            showOsd(t("osd.playbackError"), event.error);
+            setPlaybackError(errMessage);
+            showOsd(t("osd.playbackError"), errMessage);
           }
           if (sess) {
             pluginBridge.emitPlaybackEvent(sess.pluginId, "playback:error", {
               sessionId: sess.payload.sessionId,
               code: "PLAYBACK_ERROR",
-              message: event.error,
+              message: errMessage,
             });
           }
         } else if (event.reason === "eof") {
@@ -1040,6 +1045,7 @@ export function App() {
     setActivePopover("none");
     setContextMenu(null);
     setAspectOverride(null);
+    setPlaybackError(null);
     setStartupPhase("connecting");
     setMode("play");
     setHudMachine(createHudMachine(false));
@@ -1084,6 +1090,7 @@ export function App() {
     setContextMenu(null);
     setAspectOverride(null);
     if (!isBackground) {
+      setPlaybackError(null);
       setStartupPhase("connecting");
       setMode("play");
       setHudMachine(createHudMachine(false));
@@ -1183,6 +1190,7 @@ export function App() {
       await ipc.setWindowFullscreen(false);
       setFullscreen(false);
     }
+    setPlaybackError(null);
     setStartupPhase("connecting");
     setMode("browse");
     await ipc.setWindowMode("browse");
@@ -2693,6 +2701,7 @@ export function App() {
               upscaleStatus={upscaleStatus()}
               streamReady={streamReady()}
               startupPhase={startupPhase()}
+              playbackError={playbackError()}
               markers={activeMarkers()}
               activeSkipMarker={activeSkipMarker()}
               capabilities={activeCapabilities()}
@@ -2733,21 +2742,45 @@ export function App() {
           {/* Minimal cinematic startup veil with sleek progress-bar shimmer (no spinner) */}
           <div
             class="play-startup-backdrop"
-            classList={{ "is-ready": streamReady() }}
-            aria-hidden={streamReady()}
+            classList={{
+              "is-ready": streamReady() && !playbackError(),
+              "is-error": Boolean(playbackError()),
+            }}
+            aria-hidden={streamReady() && !playbackError()}
           >
             <div class="play-startup-center">
-              <div class="play-startup-title">{displayTitle() || t("play.loadingVideo")}</div>
-              <div class="play-loading-bar" aria-hidden="true">
-                <div class="play-loading-shimmer" />
-              </div>
-              <div class="play-startup-sub">
-                {startupPhase() === "buffering"
-                  ? t("play.startingPlayback")
-                  : activeSession()
-                    ? t("play.connectingStream")
-                    : t("play.preparingPlayback")}
-              </div>
+              <Show
+                when={playbackError()}
+                fallback={
+                  <>
+                    <div class="play-startup-title">{displayTitle() || t("play.loadingVideo")}</div>
+                    <div class="play-loading-bar" aria-hidden="true">
+                      <div class="play-loading-shimmer" />
+                    </div>
+                    <div class="play-startup-sub">
+                      {startupPhase() === "buffering"
+                        ? t("play.startingPlayback")
+                        : activeSession()
+                          ? t("play.connectingStream")
+                          : t("play.preparingPlayback")}
+                    </div>
+                  </>
+                }
+              >
+                {(err) => (
+                  <>
+                    <div class="play-startup-title">{t("mobilePlayer.playbackFailed")}</div>
+                    <div class="play-startup-error-detail">{err()}</div>
+                    <button
+                      type="button"
+                      class="play-startup-back-btn"
+                      onClick={() => void stopAndReturnToBrowse()}
+                    >
+                      {t("mobilePlayer.goBack")}
+                    </button>
+                  </>
+                )}
+              </Show>
             </div>
           </div>
 

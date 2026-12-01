@@ -333,25 +333,12 @@ export function App() {
           .catch(() => [item]);
       }
       const prefs = preferences();
-      const isIosHost =
-        typeof document !== "undefined" &&
-        getComputedStyle(document.documentElement).getPropertyValue("--zoet-platform").trim() ===
-          "ios";
-      const chosenSource =
-        (options?.mediaSourceId
-          ? item.mediaSources.find((s) => s.id === options.mediaSourceId)
-          : undefined) ?? item.mediaSources[0];
-      const container = (chosenSource?.container ?? "").toLowerCase();
-      const iosNeedsHls =
-        isIosHost &&
-        container.length > 0 &&
-        !["mp4", "m4v", "mov", "hls", "m3u8"].includes(container);
-      const useTranscode =
-        options?.transcode ?? (prefs.playMethod === "transcode" || iosNeedsHls);
+      const explicitTranscode =
+        options?.transcode ?? (prefs.playMethod === "transcode" ? true : false);
       await playback.playItem(item, effectivePlaylist ?? [item], {
         resume: options?.resume ?? item.resumeSeconds > 0,
         mediaSourceId: options?.mediaSourceId,
-        transcode: useTranscode,
+        transcode: explicitTranscode,
         maxBitrate: prefs.transcodeMaxBitrate,
         audioStreamIndex: options?.audioStreamIndex,
         subtitleStreamIndex: options?.subtitleStreamIndex,

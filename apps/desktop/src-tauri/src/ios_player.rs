@@ -33,7 +33,11 @@ use zoet_player_core::{
 
 /// Events pushed from Swift `ZoetIosPlayer` into Rust via `zoet_ios_player_emit_event`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum IosNativeEvent {
     Progress {
         position: f64,
@@ -466,7 +470,7 @@ impl IosEngineState {
     }
 }
 
-/// JSON payload serialized to Swift when loading a media URL/file into `AVPlayer`.
+/// JSON payload serialized to Swift when loading a media URL/file on iOS.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IosLoadPayload {
@@ -478,6 +482,8 @@ pub struct IosLoadPayload {
     pub start_position: Option<f64>,
     pub speed: Option<f64>,
     pub audio_only: bool,
+    pub audio_track_id: Option<i64>,
+    pub subtitle_track_id: Option<i64>,
 }
 
 #[cfg(target_os = "ios")]
@@ -503,6 +509,9 @@ pub struct ZoetIosVTable {
     pub set_audio_track: unsafe extern "C" fn(i64),
     pub set_sub_track: unsafe extern "C" fn(i64),
     pub set_sub_visibility: unsafe extern "C" fn(bool),
+    pub set_sub_delay: unsafe extern "C" fn(f64),
+    pub set_audio_delay: unsafe extern "C" fn(f64),
+    pub add_external_sub: unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, bool),
     pub set_video_gravity: unsafe extern "C" fn(*const c_char),
     pub start_pip: unsafe extern "C" fn(),
     pub show_airplay: unsafe extern "C" fn(),
@@ -512,6 +521,9 @@ pub struct ZoetIosVTable {
     pub haptic: unsafe extern "C" fn(*const c_char),
     pub set_now_playing: unsafe extern "C" fn(*const c_char, *const c_char, *const c_char),
     pub set_upscale: unsafe extern "C" fn(*const c_char, bool),
+    pub set_glsl_shaders: unsafe extern "C" fn(*const c_char),
+    pub set_deband: unsafe extern "C" fn(bool),
+    pub set_tls_verify: unsafe extern "C" fn(bool),
 }
 
 #[cfg(target_os = "ios")]
@@ -699,6 +711,8 @@ impl PlayerController for IosPlayerEngine {
             start_position: opts.start_position,
             speed: opts.speed,
             audio_only: opts.audio_only,
+            audio_track_id: opts.audio_track_id,
+            subtitle_track_id: opts.subtitle_track_id,
         };
         let json = serde_json::to_string(&payload)
             .map_err(|e| PlayerError::InvalidArgument(e.to_string()))?;
@@ -820,6 +834,9 @@ impl PlayerController for IosPlayerEngine {
         if let Ok(mut g) = self.state.snapshot.write() {
             g.sub_delay = delay_seconds;
         }
+        if let Some(vt) = vtable() {
+            unsafe { (vt.set_sub_delay)(delay_seconds) };
+        }
         self.state.emit_hud(HudEvent::StateChanged {
             snapshot: self.state.snapshot(),
         });
@@ -833,12 +850,20 @@ impl PlayerController for IosPlayerEngine {
 
     fn add_external_sub(
         &self,
-        _url_or_path: &str,
-        _title: Option<&str>,
-        _lang: Option<&str>,
-        _select: bool,
+        url_or_path: &str,
+        title: Option<&str>,
+        lang: Option<&str>,
+        select: bool,
     ) -> Result<()> {
-        // External SRT/VTT tracks are rendered by the iOS Play Mode subtitle overlay layer.
+        let Some(vt) = vtable() else {
+            return Ok(());
+        };
+        let Ok(c_url) = CString::new(url_or_path) else {
+            return Ok(());
+        };
+        let c_title = CString::new(title.unwrap_or("")).unwrap_or_else(|_| CString::new("").unwrap());
+        let c_lang = CString::new(lang.unwrap_or("")).unwrap_or_else(|_| CString::new("").unwrap());
+        unsafe { (vt.add_external_sub)(c_url.as_ptr(), c_title.as_ptr(), c_lang.as_ptr(), select) };
         Ok(())
     }
 
@@ -856,6 +881,9 @@ impl PlayerController for IosPlayerEngine {
     fn set_audio_delay(&self, delay_seconds: f64) -> Result<()> {
         if let Ok(mut g) = self.state.snapshot.write() {
             g.audio_delay = delay_seconds;
+        }
+        if let Some(vt) = vtable() {
+            unsafe { (vt.set_audio_delay)(delay_seconds) };
         }
         Ok(())
     }
@@ -884,11 +912,18 @@ impl PlayerController for IosPlayerEngine {
         None
     }
 
-    fn set_glsl_shaders(&self, _shader_paths: &[String]) -> Result<()> {
+    fn set_glsl_shaders(&self, shader_paths: &[String]) -> Result<()> {
+        let joined = shader_paths.join(":");
+        if let (Some(vt), Ok(c)) = (vtable(), CString::new(joined)) {
+            unsafe { (vt.set_glsl_shaders)(c.as_ptr()) };
+        }
         Ok(())
     }
 
-    fn set_deband(&self, _enabled: bool) -> Result<()> {
+    fn set_deband(&self, enabled: bool) -> Result<()> {
+        if let Some(vt) = vtable() {
+            unsafe { (vt.set_deband)(enabled) };
+        }
         Ok(())
     }
 
@@ -901,7 +936,10 @@ impl PlayerController for IosPlayerEngine {
         Ok(())
     }
 
-    fn set_tls_verify(&self, _verify: bool) -> Result<()> {
+    fn set_tls_verify(&self, verify: bool) -> Result<()> {
+        if let Some(vt) = vtable() {
+            unsafe { (vt.set_tls_verify)(verify) };
+        }
         Ok(())
     }
 
@@ -1079,5 +1117,64 @@ mod tests {
         );
         assert!(!state.snapshot().buffering);
         assert!(!state.snapshot().paused);
+    }
+
+    #[test]
+    fn ios_native_event_deserializes_swift_camel_case_wire_payloads() {
+        let progress: IosNativeEvent = serde_json::from_str(
+            r#"{"kind":"progress","position":12.5,"duration":1425.0,"cacheTime":45.0,"paused":false,"buffering":true}"#,
+        )
+        .expect("Swift progress payload should deserialize");
+        assert!(matches!(
+            progress,
+            IosNativeEvent::Progress {
+                position,
+                duration,
+                cache_time,
+                paused: false,
+                buffering: true,
+            } if (position - 12.5).abs() < 1e-6
+                && (duration - 1425.0).abs() < 1e-6
+                && (cache_time - 45.0).abs() < 1e-6
+        ));
+
+        let state: IosNativeEvent = serde_json::from_str(
+            r#"{"kind":"state","paused":true,"buffering":false,"eofReached":false,"speed":1.25,"volume":80.0,"muted":false,"position":12.5,"duration":1425.0}"#,
+        )
+        .expect("Swift state payload should deserialize");
+        assert!(matches!(
+            state,
+            IosNativeEvent::State {
+                paused: true,
+                buffering: false,
+                eof_reached: false,
+                ..
+            }
+        ));
+
+        let tracks: IosNativeEvent = serde_json::from_str(
+            r#"{"kind":"tracks","tracks":[{"id":1,"trackType":"audio","title":"Japanese","lang":"ja","codec":null,"selected":true,"default":true,"external":false}],"activeAudioId":1,"activeSubId":null}"#,
+        )
+        .expect("Swift tracks payload should deserialize");
+        assert!(matches!(
+            tracks,
+            IosNativeEvent::Tracks {
+                active_audio_id: Some(1),
+                active_sub_id: None,
+                ..
+            }
+        ));
+
+        let err_ev: IosNativeEvent = serde_json::from_str(
+            r#"{"kind":"endFile","reason":"error","error":"HTTP 404"}"#,
+        )
+        .expect("Swift endFile payload should deserialize");
+        assert!(matches!(
+            err_ev,
+            IosNativeEvent::EndFile {
+                reason: EndFileReason::Error,
+                error: Some(ref msg),
+            } if msg == "HTTP 404"
+        ));
     }
 }

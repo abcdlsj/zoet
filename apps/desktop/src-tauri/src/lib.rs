@@ -64,9 +64,14 @@ fn resolve_shader_dir(app: &tauri::App) -> PathBuf {
         }
     }
     if let Ok(res_dir) = app.path().resource_dir() {
-        let bundled = res_dir.join("assets").join("shaders");
-        if bundled.is_dir() {
-            return bundled;
+        for bundled in [
+            res_dir.join("assets").join("shaders"),
+            res_dir.join("assets").join("assets").join("shaders"),
+            res_dir.join("shaders"),
+        ] {
+            if bundled.is_dir() {
+                return bundled;
+            }
         }
     }
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/shaders");
@@ -319,7 +324,7 @@ pub fn run() {
 
             #[cfg(target_os = "ios")]
             let engine: Arc<dyn PlayerController> = {
-                let ios_engine = IosPlayerEngine::new();
+                let ios_engine = Arc::new(IosPlayerEngine::new());
                 let ios_state = ios_engine.state();
                 let win_for_remote = window.clone();
                 ios_state.set_remote_command_sink(Arc::new(move |cmd| {
@@ -331,9 +336,12 @@ pub fn run() {
                 }));
                 let win_for_upscale = window.clone();
                 let upscale_for_ios = Arc::clone(&upscale);
+                let engine_for_upscale = Arc::clone(&ios_engine);
                 ios_state.set_upscale_bypass_sink(Arc::new(move |reason| {
                     if let Ok(mut mgr) = upscale_for_ios.lock() {
-                        let (status, _, _) = mgr.set_external_bypass(reason);
+                        let (status, shaders, deband) = mgr.set_external_bypass(reason);
+                        let _ = engine_for_upscale.set_glsl_shaders(&shaders);
+                        let _ = engine_for_upscale.set_deband(deband);
                         IosPlayerEngine::set_upscale(
                             status.effective_preset,
                             status.split_compare,
@@ -341,7 +349,7 @@ pub fn run() {
                         let _ = win_for_upscale.emit("zoet://upscale-status", status);
                     }
                 }));
-                Arc::new(ios_engine)
+                ios_engine
             };
 
             info!(

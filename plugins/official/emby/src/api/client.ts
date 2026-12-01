@@ -355,6 +355,69 @@ function sanitizeSubtitleExtension(codec: string | undefined): string {
   return clean;
 }
 
+const APPLE_NATIVE_CONTAINERS = new Set(["mp4", "m4v", "mov", "hls", "m3u8"]);
+
+export function isAppleNativeContainer(container: string | undefined): boolean {
+  if (!container) return false;
+  return container
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .some((part) => APPLE_NATIVE_CONTAINERS.has(part));
+}
+
+export function selectPreferredMediaSource(
+  sources: readonly MediaSourceInfo[],
+  options?: { mediaSourceId?: string; preferAppleNative?: boolean },
+): MediaSourceInfo | undefined {
+  if (sources.length === 0) return undefined;
+  if (options?.mediaSourceId) {
+    const exact = sources.find((s) => s.id === options.mediaSourceId);
+    if (exact) return exact;
+  }
+  if (options?.preferAppleNative) {
+    const appleNative = sources.find((s) => isAppleNativeContainer(s.container));
+    if (appleNative) return appleNative;
+  }
+  return sources[0];
+}
+
+export function buildIosDeviceProfile(maxBitrate = 120_000_000): Record<string, unknown> {
+  return {
+    Name: "Zoet iOS",
+    MaxStreamingBitrate: maxBitrate,
+    MaxStaticBitrate: 100_000_000,
+    DirectPlayProfiles: [
+      {
+        Container: "mp4,m4v,mov",
+        Type: "Video",
+        VideoCodec: "h264,hevc",
+        AudioCodec: "aac,mp3,ac3,eac3,alac,flac",
+      },
+      {
+        Container: "mp3,aac,m4a,flac,wav",
+        Type: "Audio",
+      },
+    ],
+    TranscodingProfiles: [
+      {
+        Container: "ts",
+        Type: "Video",
+        VideoCodec: "hevc,h264",
+        AudioCodec: "aac,ac3,eac3",
+        Protocol: "hls",
+        Context: "Streaming",
+        SegmentLength: 6,
+        MinSegments: 1,
+        BreakOnNonKeyFrames: true,
+      },
+    ],
+    SubtitleProfiles: [
+      { Format: "vtt", Method: "External" },
+      { Format: "srt", Method: "External" },
+    ],
+  };
+}
+
 export function resolveServerPath(serverUrl: string, pathOrUrl: string): string {
   if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
   const rel = pathOrUrl.startsWith("/") ? pathOrUrl : `/${pathOrUrl}`;
@@ -839,18 +902,27 @@ export class EmbyApiClient {
     return result;
   }
 
-  async getPlaybackInfo(itemId: string): Promise<PlaybackInfoResult | null> {
+  async getPlaybackInfo(
+    itemId: string,
+    options?: { iosProfile?: boolean; maxBitrate?: number },
+  ): Promise<PlaybackInfoResult | null> {
     const { userId } = this.requireUser();
+    const body: Record<string, unknown> = {
+      UserId: userId,
+      AutoOpenLiveStream: Boolean(options?.iosProfile),
+    };
+    if (options?.iosProfile) {
+      const bitrate = options.maxBitrate && options.maxBitrate > 0 ? options.maxBitrate : 120_000_000;
+      body.MaxStreamingBitrate = bitrate;
+      body.DeviceProfile = buildIosDeviceProfile(bitrate);
+    }
     try {
       const data = await this.requestJson<{
         PlaySessionId?: string;
         MediaSources?: RawMediaSource[];
       }>(`/Items/${encodeURIComponent(itemId)}/PlaybackInfo?UserId=${encodeURIComponent(userId)}`, {
         method: "POST",
-        body: {
-          UserId: userId,
-          AutoOpenLiveStream: false,
-        },
+        body,
       });
       return {
         playSessionId: data?.PlaySessionId,
@@ -930,6 +1002,7 @@ export class EmbyApiClient {
       maxBitrate?: number;
       audioStreamIndex?: number;
       subtitleStreamIndex?: number;
+      includeApiKey?: boolean;
     },
   ): string {
     const base = source?.transcodingUrl
@@ -955,8 +1028,10 @@ export class EmbyApiClient {
       extra.set("SubtitleStreamIndex", String(options.subtitleStreamIndex));
     }
     const qs = extra.toString();
-    if (!qs) return base;
-    return `${base}${base.includes("?") ? "&" : "?"}${qs}`;
+    const combined = qs ? `${base}${base.includes("?") ? "&" : "?"}${qs}` : base;
+    return options?.includeApiKey
+      ? appendApiKeyIfMissing(combined, this.ctx.token ?? "")
+      : combined;
   }
 
   buildImageUrl(

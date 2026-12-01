@@ -271,6 +271,37 @@ input:focus-visible {
   letter-spacing: 0.01em;
 }
 
+.play-startup-backdrop.is-error {
+  z-index: 25;
+  pointer-events: auto;
+}
+
+.play-startup-error-detail {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(245, 245, 247, 0.68);
+  max-width: 100%;
+  word-break: break-word;
+}
+
+.play-startup-back-btn {
+  margin-top: 6px;
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(245, 245, 247, 0.94);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 140ms ease, transform 100ms ease;
+}
+
+.play-startup-back-btn:active {
+  background: rgba(255, 255, 255, 0.22);
+  transform: scale(0.97);
+}
+
 /* Soft top and bottom scrims while the HUD is visible, so the top bar (which has no pill)
  * and the OSC edges stay readable over bright frames. */
 .hud-scrim {

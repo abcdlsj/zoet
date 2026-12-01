@@ -196,7 +196,11 @@ pub enum EndFileReason {
 
 /// Events streamed over Tauri `Channel` to the HUD frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum HudEvent {
     /// High-frequency progress telemetry throttled to 10-15 Hz.
     Progress {
@@ -268,4 +272,24 @@ pub struct LoadOptions {
     pub audio_track_id: Option<i64>,
     #[serde(default)]
     pub subtitle_track_id: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_event_serializes_variant_fields_in_camel_case() {
+        let json = serde_json::to_value(HudEvent::Progress {
+            position: 10.0,
+            duration: 120.0,
+            cache_time: 25.0,
+            paused: false,
+            buffering: true,
+        })
+        .unwrap();
+        assert_eq!(json["kind"], "progress");
+        assert_eq!(json["cacheTime"], 25.0);
+        assert!(json.get("cache_time").is_none());
+    }
 }

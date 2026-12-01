@@ -117,6 +117,9 @@ restore_generated() {
 trap restore_generated EXIT
 
 # --- build ------------------------------------------------------------------
+log "Ensuring ZoetMpvKit iOS XCFrameworks are cached"
+python3 scripts/prefetch-mpvkit-ios.py
+
 log "Building plugins and frontend (pnpm build)"
 pnpm build
 

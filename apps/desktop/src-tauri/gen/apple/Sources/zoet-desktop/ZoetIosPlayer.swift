@@ -26,6 +26,9 @@ private struct ZoetIosVTable {
     var set_audio_track: @convention(c) (Int64) -> Void
     var set_sub_track: @convention(c) (Int64) -> Void
     var set_sub_visibility: @convention(c) (Bool) -> Void
+    var set_sub_delay: @convention(c) (Double) -> Void
+    var set_audio_delay: @convention(c) (Double) -> Void
+    var add_external_sub: @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, Bool) -> Void
     var set_video_gravity: @convention(c) (UnsafePointer<CChar>?) -> Void
     var start_pip: @convention(c) () -> Void
     var show_airplay: @convention(c) () -> Void
@@ -35,6 +38,9 @@ private struct ZoetIosVTable {
     var haptic: @convention(c) (UnsafePointer<CChar>?) -> Void
     var set_now_playing: @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void
     var set_upscale: @convention(c) (UnsafePointer<CChar>?, Bool) -> Void
+    var set_glsl_shaders: @convention(c) (UnsafePointer<CChar>?) -> Void
+    var set_deband: @convention(c) (Bool) -> Void
+    var set_tls_verify: @convention(c) (Bool) -> Void
 }
 
 private struct LoadPayload: Decodable {
@@ -46,6 +52,8 @@ private struct LoadPayload: Decodable {
     let startPosition: Double?
     let speed: Double?
     let audioOnly: Bool
+    let audioTrackId: Int64?
+    let subtitleTrackId: Int64?
 }
 
 private final class PlayerHostView: UIView {
@@ -72,10 +80,22 @@ private final class SafeAreaObserverView: UIView {
 private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControllerDelegate {
     static let shared = ZoetIosPlayerController()
 
+    private enum ActiveBackend {
+        case none
+        case avPlayer
+        case mpv
+    }
+
+    private var activeBackend: ActiveBackend = .none
     private let player = AVPlayer()
     private var hostView: PlayerHostView?
+    private var mpvBackend: ZoetMpvBackend?
     private var safeAreaObserver: SafeAreaObserverView?
     private var metalUpscaler: ZoetMetalUpscaler?
+    private var pendingGlslShaders: String = ""
+    private var pendingDeband: Bool = false
+    private var pendingTlsVerify: Bool = true
+    private var pendingVideoGravity: String = "fit"
     private weak var webView: WKWebView?
     private var webViewLoadingObservation: NSKeyValueObservation?
     private var lastSyncedSafeArea: UIEdgeInsets?
@@ -88,6 +108,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     private var timeControlObservation: NSKeyValueObservation?
     private var externalPlaybackObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    private var failedToEndObserver: NSObjectProtocol?
 
     private var isPipActive: Bool = false
     private var isAirPlayActive: Bool = false
@@ -193,6 +214,24 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 }
             }
 
+            if self.mpvBackend == nil {
+                let backend = ZoetMpvBackend(frame: superview.bounds)
+                backend.onEmitEvent = { [weak self] ev in
+                    self?.emitEvent(ev)
+                }
+                backend.onStateUpdated = { [weak self] in
+                    DispatchQueue.main.async {
+                        self?.refreshNowPlayingInfo()
+                    }
+                }
+                backend.setGlslShaders(self.pendingGlslShaders)
+                backend.setDeband(self.pendingDeband)
+                backend.setTlsVerify(self.pendingTlsVerify)
+                backend.setVideoGravity(self.pendingVideoGravity)
+                superview.insertSubview(backend.hostView, belowSubview: wv)
+                self.mpvBackend = backend
+            }
+
             self.syncWebViewLayoutAndSafeArea(force: true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                 self?.syncWebViewLayoutAndSafeArea(force: true)
@@ -213,6 +252,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         }
         if let pv = self.hostView, !pv.isHidden, pv.frame != superview.bounds {
             pv.frame = superview.bounds
+        }
+        if let mv = self.mpvBackend?.hostView, !mv.isHidden, mv.frame != superview.bounds {
+            mv.frame = superview.bounds
         }
         let insets = superview.safeAreaInsets
         let rounded = UIEdgeInsets(
@@ -236,22 +278,31 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     func setViewport(mode: Int32, rect: CGRect) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let pv = self.hostView, let superview = pv.superview else { return }
+            guard let self, let superview = self.webView?.superview ?? self.hostView?.superview else {
+                return
+            }
+            let avView = self.hostView
+            let mpvView = self.mpvBackend?.hostView
+            let activeView: UIView? = (self.activeBackend == .avPlayer) ? avView : mpvView
+            let inactiveView: UIView? = (self.activeBackend == .avPlayer) ? mpvView : avView
+            inactiveView?.isHidden = true
+
             switch mode {
             case 1: // Play
-                pv.frame = superview.bounds
-                pv.layer.cornerRadius = 0
-                pv.layer.masksToBounds = false
-                pv.isHidden = false
-                self.metalUpscaler?.setViewportActive(!self.currentAudioOnly)
+                activeView?.frame = superview.bounds
+                activeView?.layer.cornerRadius = 0
+                activeView?.layer.masksToBounds = false
+                activeView?.isHidden = self.currentAudioOnly
+                self.metalUpscaler?.setViewportActive(self.activeBackend == .avPlayer && !self.currentAudioOnly)
             case 2: // MiniPlayer
-                pv.frame = rect.width > 1 && rect.height > 1 ? rect : superview.bounds
-                pv.layer.cornerRadius = 12
-                pv.layer.masksToBounds = true
-                pv.isHidden = false
-                self.metalUpscaler?.setViewportActive(!self.currentAudioOnly)
+                activeView?.frame = rect.width > 1 && rect.height > 1 ? rect : superview.bounds
+                activeView?.layer.cornerRadius = 12
+                activeView?.layer.masksToBounds = true
+                activeView?.isHidden = self.currentAudioOnly
+                self.metalUpscaler?.setViewportActive(self.activeBackend == .avPlayer && !self.currentAudioOnly)
             default: // Browse
-                pv.isHidden = true
+                avView?.isHidden = true
+                mpvView?.isHidden = true
                 self.metalUpscaler?.setViewportActive(false)
             }
             self.syncWebViewLayoutAndSafeArea(force: true)
@@ -271,6 +322,69 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     }
 
     private func loadOnMain(_ payload: LoadPayload) {
+        currentPath = payload.url
+        currentTitle = payload.title
+        currentSubtitle = payload.subtitle ?? ""
+        currentAudioOnly = payload.audioOnly
+        desiredSpeed = Float(max(0.25, min(4.0, payload.speed ?? 1.0)))
+
+        activateAudioSession(audioOnly: payload.audioOnly)
+
+        // Route all video playback through `ZoetMpvBackend` (libmpv + MoltenVK + VideoToolbox)
+        // for full MKV/HEVC/HDR/DTS/ASS/PGS support; keep `AVPlayer` for ultra-low-power
+        // background audio (Podcasts).
+        if !payload.audioOnly {
+            cleanupItemObservers()
+            metalUpscaler?.stop()
+            metalUpscaler?.setViewportActive(false)
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            hostView?.isHidden = true
+
+            if mpvBackend == nil, let wv = webView, let superview = wv.superview {
+                let backend = ZoetMpvBackend(frame: superview.bounds)
+                backend.onEmitEvent = { [weak self] ev in
+                    self?.emitEvent(ev)
+                }
+                backend.onStateUpdated = { [weak self] in
+                    DispatchQueue.main.async {
+                        self?.refreshNowPlayingInfo()
+                    }
+                }
+                backend.setGlslShaders(pendingGlslShaders)
+                backend.setDeband(pendingDeband)
+                backend.setTlsVerify(pendingTlsVerify)
+                backend.setVideoGravity(pendingVideoGravity)
+                superview.insertSubview(backend.hostView, belowSubview: wv)
+                mpvBackend = backend
+            }
+
+            activeBackend = .mpv
+            if let superview = webView?.superview {
+                mpvBackend?.hostView.frame = superview.bounds
+            }
+            mpvBackend?.hostView.isHidden = false
+            updateNowPlayingMetadata(
+                title: payload.title,
+                subtitle: payload.subtitle ?? "",
+                artworkUrl: payload.artworkUrl ?? ""
+            )
+            mpvBackend?.load(MpvLoadRequest(
+                url: payload.url,
+                headers: payload.headers,
+                title: payload.title,
+                startPosition: payload.startPosition,
+                speed: payload.speed,
+                audioTrackId: payload.audioTrackId,
+                subtitleTrackId: payload.subtitleTrackId
+            ))
+            return
+        }
+
+        // Audio-only playback via AVPlayer.
+        mpvBackend?.stop()
+        mpvBackend?.hostView.isHidden = true
+        activeBackend = .avPlayer
         cleanupItemObservers()
 
         let url: URL
@@ -283,19 +397,12 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             return
         }
 
-        currentPath = payload.url
-        currentTitle = payload.title
-        currentSubtitle = payload.subtitle ?? ""
-        currentAudioOnly = payload.audioOnly
-        desiredSpeed = Float(max(0.25, min(4.0, payload.speed ?? 1.0)))
         pendingStartPosition = (payload.startPosition ?? 0) > 0.5 ? payload.startPosition : nil
         sentReadyForCurrentItem = false
         audioGroup = nil
         subGroup = nil
         audioOptions = []
         subOptions = []
-
-        activateAudioSession(audioOnly: payload.audioOnly)
 
         var headerMap: [String: String] = [:]
         for pair in payload.headers where pair.count == 2 {
@@ -324,15 +431,26 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             self.emitEvent(["kind": "endFile", "reason": "eof"])
         }
 
-        player.replaceCurrentItem(with: item)
-        if !payload.audioOnly {
-            metalUpscaler?.attach(to: item)
-            hostView?.isHidden = false
-            metalUpscaler?.setViewportActive(true)
-        } else {
-            metalUpscaler?.stop()
-            metalUpscaler?.setViewportActive(false)
+        failedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] note in
+            guard let self else { return }
+            let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let message = self.describeItemError(item, fallbackError: err)
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.emitEvent([
+                "kind": "endFile",
+                "reason": "error",
+                "error": message,
+            ])
         }
+
+        player.replaceCurrentItem(with: item)
+        metalUpscaler?.stop()
+        metalUpscaler?.setViewportActive(false)
+        hostView?.isHidden = true
         if #available(iOS 16.0, *) {
             player.defaultRate = desiredSpeed
         }
@@ -383,7 +501,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
             }
 
         case .failed:
-            let message = item.error?.localizedDescription ?? "AVPlayer failed to load stream"
+            let message = describeItemError(item, fallbackError: nil)
             UIApplication.shared.isIdleTimerDisabled = false
             emitEvent([
                 "kind": "endFile",
@@ -393,6 +511,34 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         default:
             break
         }
+    }
+
+    private func describeItemError(_ item: AVPlayerItem, fallbackError: Error?) -> String {
+        let error = item.error ?? fallbackError
+        var parts: [String] = []
+        if let nsErr = error as NSError? {
+            let desc = nsErr.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !desc.isEmpty {
+                parts.append(desc)
+            }
+            if let reason = nsErr.localizedFailureReason?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !reason.isEmpty,
+               !desc.contains(reason)
+            {
+                parts.append(reason)
+            }
+        }
+        if let lastLog = item.errorLog()?.events.last {
+            if let comment = lastLog.errorComment?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !comment.isEmpty,
+               !parts.contains(where: { $0.contains(comment) })
+            {
+                parts.append(comment)
+            } else if lastLog.errorStatusCode != 0 {
+                parts.append("Code \(lastLog.errorStatusCode)")
+            }
+        }
+        return parts.isEmpty ? "AVPlayer failed to load stream" : parts.joined(separator: " — ")
     }
 
     private func inspectTracks(for item: AVPlayerItem) {
@@ -458,6 +604,9 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func stop() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.activeBackend = .none
+            self.mpvBackend?.stop()
+            self.mpvBackend?.hostView.isHidden = true
             self.cleanupItemObservers()
             self.metalUpscaler?.stop()
             self.player.pause()
@@ -471,6 +620,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func setPaused(_ paused: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setPaused(paused)
+                return
+            }
             if paused {
                 self.player.pause()
             } else {
@@ -483,6 +636,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func togglePause() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.togglePause()
+                return
+            }
             if self.player.timeControlStatus == .paused {
                 if let item = self.player.currentItem {
                     let dur = item.duration.seconds
@@ -502,6 +659,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func seekAbsolute(_ seconds: Double) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.seekAbsolute(seconds)
+                return
+            }
             let clamped = max(0, seconds)
             let target = CMTime(seconds: clamped, preferredTimescale: 600)
             self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -515,6 +676,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func seekRelative(_ delta: Double) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.seekRelative(delta)
+                return
+            }
             let cur = self.player.currentTime().seconds
             let base = cur.isFinite ? cur : 0
             let dur = self.player.currentItem?.duration.seconds ?? .infinity
@@ -526,6 +691,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func setVolume(_ volume: Double) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setVolume(volume)
+                return
+            }
             self.player.volume = Float(max(0, min(1, volume / 100.0)))
             self.pushStateSnapshot()
         }
@@ -534,6 +703,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     func setMuted(_ muted: Bool) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setMuted(muted)
+                return
+            }
             self.player.isMuted = muted
             self.pushStateSnapshot()
         }
@@ -543,6 +716,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.desiredSpeed = Float(max(0.25, min(4.0, speed)))
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setSpeed(speed)
+                return
+            }
             if #available(iOS 16.0, *) {
                 self.player.defaultRate = self.desiredSpeed
             }
@@ -555,7 +732,12 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     func setAudioTrack(_ trackId: Int64) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let item = self.player.currentItem,
+            guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setAudioTrack(trackId)
+                return
+            }
+            guard let item = self.player.currentItem,
                   let group = self.audioGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
             else { return }
             self.audioGroup = group
@@ -570,7 +752,12 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
 
     func setSubTrack(_ trackId: Int64) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let item = self.player.currentItem,
+            guard let self else { return }
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setSubTrack(trackId)
+                return
+            }
+            guard let item = self.player.currentItem,
                   let group = self.subGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
             else { return }
             self.subGroup = group
@@ -591,6 +778,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.subVisible = visible
+            if self.activeBackend == .mpv {
+                self.mpvBackend?.setSubVisibility(visible)
+                return
+            }
             guard let item = self.player.currentItem,
                   let group = self.subGroup ?? item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
             else { return }
@@ -603,12 +794,59 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         }
     }
 
+    func setSubDelay(_ seconds: Double) {
+        DispatchQueue.main.async { [weak self] in
+            self?.mpvBackend?.setSubDelay(seconds)
+        }
+    }
+
+    func setAudioDelay(_ seconds: Double) {
+        DispatchQueue.main.async { [weak self] in
+            self?.mpvBackend?.setAudioDelay(seconds)
+        }
+    }
+
+    func addExternalSub(url: String, title: String, lang: String, select: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.activeBackend == .mpv else { return }
+            self.mpvBackend?.addExternalSub(url: url, title: title, lang: lang, select: select)
+        }
+    }
+
     func setVideoGravity(_ mode: String) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let pv = self.hostView else { return }
-            let fill = (mode == "fill")
-            pv.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
-            self.metalUpscaler?.setFillMode(fill)
+            guard let self else { return }
+            self.pendingVideoGravity = mode
+            self.mpvBackend?.setVideoGravity(mode)
+            if let pv = self.hostView {
+                let fill = (mode == "fill")
+                pv.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+                self.metalUpscaler?.setFillMode(fill)
+            }
+        }
+    }
+
+    func setGlslShaders(_ colonSeparatedPaths: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingGlslShaders = colonSeparatedPaths
+            self.mpvBackend?.setGlslShaders(colonSeparatedPaths)
+        }
+    }
+
+    func setDeband(_ enabled: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingDeband = enabled
+            self.mpvBackend?.setDeband(enabled)
+        }
+    }
+
+    func setTlsVerify(_ verify: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingTlsVerify = verify
+            self.mpvBackend?.setTlsVerify(verify)
         }
     }
 
@@ -781,17 +1019,31 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
                 displayTitle.removeLast(suffix.count)
             }
         }
+        let elapsed: Double
+        let playbackRate: Float
+        let duration: Double
+        if activeBackend == .mpv, let mpvSnap = mpvBackend?.nowPlayingSnapshot() {
+            elapsed = max(0, mpvSnap.position)
+            playbackRate = mpvSnap.rate
+            duration = mpvSnap.duration
+        } else {
+            let cur = player.currentTime().seconds
+            elapsed = cur.isFinite ? max(0, cur) : 0
+            playbackRate = player.rate
+            let d = player.currentItem?.duration.seconds ?? 0
+            duration = d.isFinite ? d : 0
+        }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: displayTitle,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0),
-            MPNowPlayingInfoPropertyPlaybackRate: player.rate,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: playbackRate,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: desiredSpeed,
         ]
         if !currentSubtitle.isEmpty {
             info[MPMediaItemPropertyArtist] = currentSubtitle
         }
-        if let dur = player.currentItem?.duration.seconds, dur.isFinite, dur > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = dur
+        if duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
         }
         if let art = currentArtwork {
             info[MPMediaItemPropertyArtwork] = art
@@ -899,7 +1151,7 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
     private func observePlayer() {
         let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self, let item = self.player.currentItem else { return }
+            guard let self, self.activeBackend == .avPlayer, let item = self.player.currentItem else { return }
             let pos = time.seconds.isFinite ? max(0, time.seconds) : 0
             let dur = item.duration.seconds.isFinite ? max(0, item.duration.seconds) : 0
             var cacheEnd = pos
@@ -920,10 +1172,16 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         }
 
         rateObservation = player.observe(\.rate, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.pushStateSnapshot() }
+            DispatchQueue.main.async {
+                guard let self, self.activeBackend == .avPlayer else { return }
+                self.pushStateSnapshot()
+            }
         }
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.pushStateSnapshot() }
+            DispatchQueue.main.async {
+                guard let self, self.activeBackend == .avPlayer else { return }
+                self.pushStateSnapshot()
+            }
         }
         externalPlaybackObservation = player.observe(\.isExternalPlaybackActive, options: [.new, .initial]) { [weak self] observed, _ in
             DispatchQueue.main.async {
@@ -961,6 +1219,10 @@ private final class ZoetIosPlayerController: NSObject, AVPictureInPictureControl
         if let obs = endObserver {
             NotificationCenter.default.removeObserver(obs)
             endObserver = nil
+        }
+        if let obs = failedToEndObserver {
+            NotificationCenter.default.removeObserver(obs)
+            failedToEndObserver = nil
         }
     }
 
@@ -1069,6 +1331,30 @@ public func zoet_ios_player_set_sub_visibility(_ visible: Bool) {
     ZoetIosPlayerController.shared.setSubVisibility(visible)
 }
 
+@_cdecl("zoet_ios_player_set_sub_delay")
+public func zoet_ios_player_set_sub_delay(_ seconds: Double) {
+    ZoetIosPlayerController.shared.setSubDelay(seconds)
+}
+
+@_cdecl("zoet_ios_player_set_audio_delay")
+public func zoet_ios_player_set_audio_delay(_ seconds: Double) {
+    ZoetIosPlayerController.shared.setAudioDelay(seconds)
+}
+
+@_cdecl("zoet_ios_player_add_external_sub")
+public func zoet_ios_player_add_external_sub(
+    _ urlPtr: UnsafePointer<CChar>?,
+    _ titlePtr: UnsafePointer<CChar>?,
+    _ langPtr: UnsafePointer<CChar>?,
+    _ select: Bool
+) {
+    guard let urlPtr else { return }
+    let url = String(cString: urlPtr)
+    let title = titlePtr.map { String(cString: $0) } ?? ""
+    let lang = langPtr.map { String(cString: $0) } ?? ""
+    ZoetIosPlayerController.shared.addExternalSub(url: url, title: title, lang: lang, select: select)
+}
+
 @_cdecl("zoet_ios_player_set_video_gravity")
 public func zoet_ios_player_set_video_gravity(_ gravityPtr: UnsafePointer<CChar>?) {
     let mode = gravityPtr.map { String(cString: $0) } ?? "fit"
@@ -1129,6 +1415,22 @@ public func zoet_ios_player_set_upscale(_ presetPtr: UnsafePointer<CChar>?, _ sp
     ZoetIosPlayerController.shared.setUpscale(presetName: preset, splitCompare: splitCompare)
 }
 
+@_cdecl("zoet_ios_player_set_glsl_shaders")
+public func zoet_ios_player_set_glsl_shaders(_ pathsPtr: UnsafePointer<CChar>?) {
+    let paths = pathsPtr.map { String(cString: $0) } ?? ""
+    ZoetIosPlayerController.shared.setGlslShaders(paths)
+}
+
+@_cdecl("zoet_ios_player_set_deband")
+public func zoet_ios_player_set_deband(_ enabled: Bool) {
+    ZoetIosPlayerController.shared.setDeband(enabled)
+}
+
+@_cdecl("zoet_ios_player_set_tls_verify")
+public func zoet_ios_player_set_tls_verify(_ verify: Bool) {
+    ZoetIosPlayerController.shared.setTlsVerify(verify)
+}
+
 @_cdecl("zoet_ios_bootstrap")
 public func zoet_ios_bootstrap() {
     _ = ZoetIosPlayerController.shared
@@ -1147,6 +1449,9 @@ public func zoet_ios_bootstrap() {
         set_audio_track: zoet_ios_player_set_audio_track,
         set_sub_track: zoet_ios_player_set_sub_track,
         set_sub_visibility: zoet_ios_player_set_sub_visibility,
+        set_sub_delay: zoet_ios_player_set_sub_delay,
+        set_audio_delay: zoet_ios_player_set_audio_delay,
+        add_external_sub: zoet_ios_player_add_external_sub,
         set_video_gravity: zoet_ios_player_set_video_gravity,
         start_pip: zoet_ios_player_start_pip,
         show_airplay: zoet_ios_player_show_airplay,
@@ -1155,7 +1460,10 @@ public func zoet_ios_bootstrap() {
         get_brightness: zoet_ios_player_get_brightness,
         haptic: zoet_ios_player_haptic,
         set_now_playing: zoet_ios_player_set_now_playing,
-        set_upscale: zoet_ios_player_set_upscale
+        set_upscale: zoet_ios_player_set_upscale,
+        set_glsl_shaders: zoet_ios_player_set_glsl_shaders,
+        set_deband: zoet_ios_player_set_deband,
+        set_tls_verify: zoet_ios_player_set_tls_verify
     )
     withUnsafePointer(to: &table) { ptr in
         zoet_ios_register_vtable(ptr)
