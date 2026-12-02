@@ -1664,11 +1664,63 @@ button svg {
 
 /* ---------- Item Detail View (Full-Bleed Dissolving Cinema Hero) ---------- */
 
+.zs-main.is-detail-route {
+  position: relative;
+}
+
+.zs-main-bar.is-overlay {
+  position: absolute;
+  top: 16px;
+  left: 24px;
+  right: auto;
+  z-index: 20;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border-bottom: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.zs-main-bar.is-overlay .zs-back-btn {
+  pointer-events: auto;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  background: rgba(12, 12, 16, 0.54);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(245, 245, 247, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+}
+
+.zs-main-bar.is-overlay .zs-back-btn:hover {
+  background: rgba(24, 24, 30, 0.76);
+  color: #ffffff;
+}
+
+.detail-stage {
+  max-width: none;
+  padding: 0 0 56px;
+  gap: 28px;
+}
+
+.detail-stage > .detail-section,
+.detail-stage > .inline-error-bar,
+.detail-stage > .detail-skeleton {
+  max-width: 1320px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 var(--space-6);
+}
+
 .detail-hero {
   position: relative;
-  border-radius: 18px;
+  border-radius: 0;
   overflow: hidden;
-  min-height: 330px;
+  min-height: 380px;
+  width: 100%;
   border: none;
   display: flex;
   align-items: flex-end;
@@ -1684,18 +1736,20 @@ button svg {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(7, 7, 10, 0.92) 0%, rgba(7, 7, 10, 0.56) 52%, rgba(7, 7, 10, 0.16) 100%),
-    linear-gradient(180deg, rgba(7, 7, 10, 0.10) 0%, rgba(7, 7, 10, 0.68) 68%, var(--zoet-bg) 100%);
+    linear-gradient(90deg, rgba(7, 7, 10, 0.92) 0%, rgba(7, 7, 10, 0.56) 52%, rgba(7, 7, 10, 0.14) 100%),
+    linear-gradient(180deg, rgba(7, 7, 10, 0.28) 0%, rgba(7, 7, 10, 0.08) 28%, rgba(7, 7, 10, 0.68) 74%, var(--emby-canvas) 100%);
 }
 
 .detail-hero-inner {
   position: relative;
   z-index: 2;
+  max-width: 1320px;
   width: 100%;
-  padding: 32px;
+  margin: 0 auto;
+  padding: 72px var(--space-6) 36px;
   display: flex;
   align-items: flex-end;
-  gap: 26px;
+  gap: 28px;
   color: #f5f5f7;
 }
 
@@ -1848,9 +1902,19 @@ button svg {
 }
 
 .hero-icon-btn.is-active {
-  background: #f5f5f7;
-  color: #141416;
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.30);
+}
+
+.hero-icon-btn.is-favorite.is-active {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.38);
+}
+
+.hero-icon-btn.is-favorite.is-active:hover {
+  background: rgba(244, 63, 94, 0.28);
 }
 
 .hero-select {

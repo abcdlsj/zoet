@@ -625,12 +625,12 @@ export function App() {
               </Show>
             </Show>
 
-            <div class="zs-main">
+            <div class="zs-main" classList={{ "is-detail-route": route().kind === "detail" }}>
               <Show
                 when={sidebar.compact()}
                 fallback={
                   <Show when={canGoBack()}>
-                    <div class="zs-main-bar">
+                    <div class="zs-main-bar" classList={{ "is-overlay": route().kind === "detail" }}>
                       <button
                         type="button"
                         class="zs-back-btn"

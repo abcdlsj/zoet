@@ -472,7 +472,7 @@ export function DetailView(props: DetailViewProps) {
 
                     <button
                       type="button"
-                      class="hero-icon-btn"
+                      class="hero-icon-btn is-favorite"
                       classList={{ "is-active": detail().isFavorite }}
                       title={
                         detail().isFavorite ? t("detail.removeFavorite") : t("detail.addFavorite")
