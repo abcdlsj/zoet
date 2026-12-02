@@ -3,6 +3,7 @@
  * Vibrancy, and 100%-Opaque modes with deterministic `[data-theme]` resolution. */
 
 :root {
+  color-scheme: dark;
   /* Typography — Geist + Geist Mono (bundled offline) with crisp CJK pairing */
   --font-sans: "Geist Variable", "Geist", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
     "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system,
@@ -86,6 +87,7 @@
 
 /* Light Mode — honored via explicit `[data-theme="light"]` OR system media query */
 :root[data-theme="light"] {
+  color-scheme: light;
   --browse-bg-rgb: 245, 245, 248;
   --browse-bg: rgba(var(--browse-bg-rgb), var(--window-opacity));
   --browse-surface: #ffffff;
@@ -125,6 +127,7 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --browse-bg-rgb: 245, 245, 248;
     --browse-bg: rgba(var(--browse-bg-rgb), var(--window-opacity));
     --browse-surface: #ffffff;

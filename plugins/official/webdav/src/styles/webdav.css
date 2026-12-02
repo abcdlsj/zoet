@@ -2,6 +2,7 @@
  * so Light, Dark, and Liquid Glass surfaces stay crisp on Desktop and iOS. */
 
 :root {
+  color-scheme: dark;
   /* WebDAV File Browser Identity — Cool Slate-Graphite + Sky-Cyan Accent */
   --zoet-bg: #0c0e12;
   --zoet-surface: #13161c;
@@ -33,6 +34,7 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --zoet-bg: #f5f5f7;
     --zoet-surface: #ffffff;
     --zoet-surface-hover: #ececf0;
@@ -45,6 +47,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --dav-elevated-bg: rgba(255, 255, 255, 0.94);
   --dav-input-bg: rgba(0, 0, 0, 0.045);
   --dav-chip-bg: rgba(0, 0, 0, 0.06);

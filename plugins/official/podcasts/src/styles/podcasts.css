@@ -1,6 +1,7 @@
 /* Zoet Official Podcasts Plugin Styles — aligned with docs/DESIGN.md Chapter 6 & docs/plugins/podcasts.md */
 
 :root {
+  color-scheme: dark;
   /* Podcasts Editorial Audio Identity — Warm Charcoal + Coral-Rose Accent */
   --zoet-bg: #111012;
   --zoet-surface: #171519;
@@ -42,6 +43,7 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --zoet-bg: #f5f5f7;
     --zoet-surface: #ffffff;
     --zoet-surface-hover: #ececf0;
@@ -75,6 +77,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --pod-nav-bg: rgba(245, 245, 247, 0.8);
   --pod-elevated-bg: rgba(255, 255, 255, 0.96);
   --pod-input-bg: rgba(0, 0, 0, 0.05);
