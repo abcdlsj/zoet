@@ -288,8 +288,11 @@ export function DetailView(props: DetailViewProps) {
       >
         {(detail) => (
           <>
-            {/* Cinematic Backdrop Hero */}
-            <section class="detail-hero">
+            {/* Cinematic Widescreen Backdrop Hero (Apple TV+ / Infuse 8 style) */}
+            <section
+              class="detail-hero"
+              classList={{ "has-no-backdrop": !detail().backdrop && !detail().landscape }}
+            >
               <div class="detail-hero-bg">
                 <ArtworkImage
                   image={detail().backdrop ?? detail().landscape ?? detail().poster}
@@ -304,18 +307,6 @@ export function DetailView(props: DetailViewProps) {
               </div>
 
               <div class="detail-hero-inner">
-                <div class="detail-poster">
-                  <ArtworkImage
-                    image={detail().poster}
-                    alt={detail().name}
-                    aspect="poster"
-                    eager
-                    proxyCache={props.proxyCache}
-                    proxyHeaders={props.proxyHeaders}
-                    useProxy={props.useProxy}
-                  />
-                </div>
-
                 <div class="detail-hero-content">
                   <Show
                     when={detail().logo && !logoFailed()}
@@ -331,6 +322,10 @@ export function DetailView(props: DetailViewProps) {
 
                   <Show when={detail().tagline}>
                     <p class="detail-tagline">{detail().tagline}</p>
+                  </Show>
+
+                  <Show when={detail().overview}>
+                    <p class="detail-hero-overview">{detail().overview}</p>
                   </Show>
 
                   <div class="detail-meta-strip tabular-nums">
@@ -597,23 +592,52 @@ export function DetailView(props: DetailViewProps) {
                     </div>
                   </Show>
                 </div>
+
+                {/* Lower-right balanced credits column (Apple TV+ style) */}
+                {(() => {
+                  const directors = () =>
+                    detail()
+                      .people.filter((p) => p.type === "Director")
+                      .map((p) => p.name)
+                      .slice(0, 2);
+                  const castNames = () =>
+                    detail()
+                      .people.filter((p) => p.type === "Actor")
+                      .map((p) => p.name)
+                      .slice(0, 3);
+                  const hasCredits = () =>
+                    directors().length > 0 ||
+                    castNames().length > 0 ||
+                    detail().studios.length > 0;
+                  return (
+                    <Show when={hasCredits()}>
+                      <aside class="detail-hero-credits">
+                        <Show when={directors().length > 0}>
+                          <div class="hero-credit-row">
+                            <span class="hero-credit-label">Director</span>
+                            <span class="hero-credit-value">{directors().join(", ")}</span>
+                          </div>
+                        </Show>
+                        <Show when={castNames().length > 0}>
+                          <div class="hero-credit-row">
+                            <span class="hero-credit-label">Starring</span>
+                            <span class="hero-credit-value">{castNames().join(", ")}</span>
+                          </div>
+                        </Show>
+                        <Show when={detail().studios.length > 0}>
+                          <div class="hero-credit-row">
+                            <span class="hero-credit-label">{t("detail.studio")}</span>
+                            <span class="hero-credit-value">
+                              {detail().studios.slice(0, 2).join(" · ")}
+                            </span>
+                          </div>
+                        </Show>
+                      </aside>
+                    </Show>
+                  );
+                })()}
               </div>
             </section>
-
-            {/* Overview & Studios */}
-            <Show when={detail().overview || detail().studios.length > 0}>
-              <section class="detail-section">
-                <Show when={detail().overview}>
-                  <p class="detail-overview">{detail().overview}</p>
-                </Show>
-                <Show when={detail().studios.length > 0}>
-                  <div class="detail-studios">
-                    <span class="muted-label">{t("detail.studio")}</span>
-                    <span>{detail().studios.slice(0, 3).join(" · ")}</span>
-                  </div>
-                </Show>
-              </section>
-            </Show>
 
             {/* Seasons & Episodes (for Series) */}
             <Show when={detail().type === "Series"}>
