@@ -82,6 +82,8 @@ function mobileUpscalePresetLabel(preset: UpscalePreset): string {
       return t("osc.upscaleDenoise");
     case "cinemaSharp":
       return t("osc.upscaleCinema");
+    default:
+      return t("mobilePlayer.upscale");
   }
 }
 
@@ -727,9 +729,9 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
           >
             <Show
               when={fb().side === "left"}
-              fallback={<SkipForwardIcon size={20} />}
+              fallback={<SkipForwardIcon size={20} seconds={props.doubleTapSeekSeconds} />}
             >
-              <SkipBackIcon size={20} />
+              <SkipBackIcon size={20} seconds={props.doubleTapSeekSeconds} />
             </Show>
             <span>{formatSignedSeconds(fb().totalSeconds)}</span>
           </div>

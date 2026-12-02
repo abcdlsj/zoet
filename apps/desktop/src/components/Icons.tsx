@@ -53,11 +53,11 @@ export function SkipBackIcon(props: IconProps & { seconds?: number }): JSX.Eleme
       {props.seconds !== undefined && (
         <text
           x="14"
-          y="19.2"
+          y="19.6"
           text-anchor="middle"
           fill="currentColor"
           stroke="none"
-          font-size="8.6"
+          font-size="9.6"
           font-weight="700"
           letter-spacing="-0.3"
           style={{ "font-variant-numeric": "tabular-nums" }}
@@ -89,11 +89,11 @@ export function SkipForwardIcon(props: IconProps & { seconds?: number }): JSX.El
       {props.seconds !== undefined && (
         <text
           x="14"
-          y="19.2"
+          y="19.6"
           text-anchor="middle"
           fill="currentColor"
           stroke="none"
-          font-size="8.6"
+          font-size="9.6"
           font-weight="700"
           letter-spacing="-0.3"
           style={{ "font-variant-numeric": "tabular-nums" }}

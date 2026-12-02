@@ -773,7 +773,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-label={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
               onClick={() => props.onSeekRelative(-(props.seekStepSeconds ?? 5))}
             >
-              <SkipBackIcon size={18} seconds={props.seekStepSeconds ?? 5} />
+              <SkipBackIcon size={21} seconds={props.seekStepSeconds ?? 5} />
             </button>
             <button
               type="button"
@@ -795,7 +795,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-label={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
               onClick={() => props.onSeekRelative(props.seekStepSeconds ?? 5)}
             >
-              <SkipForwardIcon size={18} seconds={props.seekStepSeconds ?? 5} />
+              <SkipForwardIcon size={21} seconds={props.seekStepSeconds ?? 5} />
             </button>
             <Show when={props.capabilities.canNext}>
               <button

@@ -54,8 +54,10 @@ export function formatUpscaleBypassReason(
 
 /** HUD badge for the super-resolution pipeline, or `null` when upscaling is off. */
 export function upscaleBadge(status: UpscaleStatus, locale: Locale = "en"): UpscaleBadge | null {
-  if (status.selectedPreset === "off") return null;
-  const parts = [localizedBadgeName(status.selectedPreset, locale)];
+  if (!status.selectedPreset || status.selectedPreset === "off") return null;
+  const baseName = localizedBadgeName(status.selectedPreset, locale);
+  if (!baseName) return null;
+  const parts = [baseName];
   let tone: UpscaleBadgeTone = "active";
   let detail: string | null = null;
   if (status.overloadAlert) {

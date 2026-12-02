@@ -550,12 +550,14 @@ export function BrowseView(props: BrowseViewProps) {
                                             {remaining() || formatTimecode(item.duration)}
                                           </span>
                                         </Show>
-                                        <div class="recent-progress-rail">
-                                          <div
-                                            class="recent-progress-fill"
-                                            style={{ width: `${pct}%` }}
-                                          />
-                                        </div>
+                                        <Show when={!finished() && pct > 0}>
+                                          <div class="recent-progress-rail">
+                                            <div
+                                              class="recent-progress-fill"
+                                              style={{ width: `${pct}%` }}
+                                            />
+                                          </div>
+                                        </Show>
                                       </div>
                                       <div class="recent-meta">
                                         <span class="recent-title">{item.title}</span>
