@@ -250,32 +250,34 @@ export function BrowserView(props: BrowserViewProps) {
             </Show>
           </div>
 
-          <div class="sort-pills" role="group" aria-label="Sort">
-            <button
-              type="button"
-              class="sort-pill"
-              classList={{ "is-selected": props.sortMode === "name" }}
-              onClick={() => props.onSortChange("name")}
-            >
-              {props.messages.sortName}
-            </button>
-            <button
-              type="button"
-              class="sort-pill"
-              classList={{ "is-selected": props.sortMode === "modified" }}
-              onClick={() => props.onSortChange("modified")}
-            >
-              {props.messages.sortModified}
-            </button>
-            <button
-              type="button"
-              class="sort-pill"
-              classList={{ "is-selected": props.sortMode === "size" }}
-              onClick={() => props.onSortChange("size")}
-            >
-              {props.messages.sortSize}
-            </button>
-          </div>
+          <Show when={props.compact}>
+            <div class="sort-pills" role="group" aria-label="Sort">
+              <button
+                type="button"
+                class="sort-pill"
+                classList={{ "is-selected": props.sortMode === "name" }}
+                onClick={() => props.onSortChange("name")}
+              >
+                {props.messages.sortName}
+              </button>
+              <button
+                type="button"
+                class="sort-pill"
+                classList={{ "is-selected": props.sortMode === "modified" }}
+                onClick={() => props.onSortChange("modified")}
+              >
+                {props.messages.sortModified}
+              </button>
+              <button
+                type="button"
+                class="sort-pill"
+                classList={{ "is-selected": props.sortMode === "size" }}
+                onClick={() => props.onSortChange("size")}
+              >
+                {props.messages.sortSize}
+              </button>
+            </div>
+          </Show>
 
           <Show when={!props.compact}>
             <button
@@ -370,6 +372,37 @@ export function BrowserView(props: BrowserViewProps) {
           </div>
 
           <div class="entry-list" role="list">
+            <Show when={!props.compact}>
+              <div class="entry-list-header" role="row">
+                <span class="entry-col-icon-spacer" aria-hidden="true" />
+                <button
+                  type="button"
+                  class="entry-col-header is-left"
+                  classList={{ "is-active": props.sortMode === "name" }}
+                  onClick={() => props.onSortChange("name")}
+                >
+                  {props.messages.sortName}
+                </button>
+                <span class="entry-col-header is-left" aria-hidden="true" />
+                <button
+                  type="button"
+                  class="entry-col-header is-right"
+                  classList={{ "is-active": props.sortMode === "size" }}
+                  onClick={() => props.onSortChange("size")}
+                >
+                  {props.messages.sortSize}
+                </button>
+                <button
+                  type="button"
+                  class="entry-col-header is-right"
+                  classList={{ "is-active": props.sortMode === "modified" }}
+                  onClick={() => props.onSortChange("modified")}
+                >
+                  {props.messages.sortModified}
+                </button>
+                <span class="entry-col-chevron-spacer" aria-hidden="true" />
+              </div>
+            </Show>
             <For each={browsableEntries()}>
               {(entry) => {
                 const subInfo = () => subtitleCountByPath()[entry.path];
@@ -407,22 +440,6 @@ export function BrowserView(props: BrowserViewProps) {
                         <span class="entry-name">
                           {entry.isDir ? entry.name : stripVideoExtension(entry.name)}
                         </span>
-                        <Show when={!entry.isDir && entry.ext}>
-                          <span class="entry-badge">{entry.ext.toUpperCase()}</span>
-                        </Show>
-                        <Show when={subInfo()}>
-                          {(info) => (
-                            <span class="entry-badge entry-badge-sub" title={info().tooltip}>
-                              <SubtitlesIcon size={11} />
-                              <span>SUB</span>
-                            </span>
-                          )}
-                        </Show>
-                        <Show when={prog()?.completed}>
-                          <span class="entry-badge entry-badge-watched">
-                            {props.messages.watched}
-                          </span>
-                        </Show>
                       </div>
 
                       <Show when={progressRatio() > 0}>
@@ -440,19 +457,38 @@ export function BrowserView(props: BrowserViewProps) {
                       </Show>
                     </div>
 
-                    <div class="entry-meta tabular-nums">
-                      <Show when={!entry.isDir && entry.sizeBytes > 0}>
-                        <span class="entry-size">{formatFileSize(entry.sizeBytes)}</span>
+                    <div class="entry-badges">
+                      <Show when={!entry.isDir && entry.ext}>
+                        <span class="entry-badge">{entry.ext.toUpperCase()}</span>
                       </Show>
-                      <Show when={entry.modifiedAt > 0}>
-                        <span class="entry-date">
-                          {formatDateShort(entry.modifiedAt, props.locale)}
+                      <Show when={subInfo()}>
+                        {(info) => (
+                          <span class="entry-badge entry-badge-sub" title={info().tooltip}>
+                            <SubtitlesIcon size={11} />
+                            <span>SUB</span>
+                          </span>
+                        )}
+                      </Show>
+                      <Show when={prog()?.completed}>
+                        <span class="entry-badge entry-badge-watched">
+                          {props.messages.watched}
                         </span>
                       </Show>
+                    </div>
+
+                    <span class="entry-size tabular-nums">
+                      {!entry.isDir && entry.sizeBytes > 0 ? formatFileSize(entry.sizeBytes) : "—"}
+                    </span>
+
+                    <span class="entry-date tabular-nums">
+                      {entry.modifiedAt > 0 ? formatDateShort(entry.modifiedAt, props.locale) : ""}
+                    </span>
+
+                    <span class="entry-chevron-slot" aria-hidden="true">
                       <Show when={entry.isDir}>
                         <ChevronRightIcon size={15} class="entry-chevron" />
                       </Show>
-                    </div>
+                    </span>
                   </button>
                 );
               }}
