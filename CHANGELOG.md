@@ -2,6 +2,40 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.6.0] - 2026-12-02
+
+### Highlights
+- **Cinematic Emby Detail Pages:** Emby titles now open into a full-bleed, dissolving Apple TV+ style hero with an inline overview, floating back pill, balanced lower-right credits and a dedicated secondary favorite row.
+- **Native iOS Player:** Zoet runs on iPhone and iPad for the first time, with a dual-backend MPVKit video pipeline, direct-play of Emby streams, iOS upscale shaders, and a rebuilt mobile HUD.
+- **Geist Typography:** The whole app ships with bundled Geist fonts, giving Emby, WebDAV, Podcasts and the desktop shell distinct, consistent typographic identities.
+
+### Player
+- Smooth upscale preset switching with no blank frames, and bypassed presets are now disabled instead of silently doing nothing.
+- Redesigned upscale and transport icons, aligned popovers, and the seek shimmer is gone.
+- Mobile HUD pills are unified and desktop OSC padding is balanced; the progress rail no longer shows on already-watched cards.
+- Loading shimmer is consistent across the player.
+
+### iOS
+- Dual-backend MPVKit player with direct-play Emby streams and GPU upscale shaders.
+- Status bar is hidden during playback; the HUD and transport controls were redesigned for touch.
+- Safe areas now resync on rotation, with a compact landscape top layout that no longer overflows.
+- Button widths adapt, inputs are polished, and plugin/shell layouts no longer overflow on small screens.
+- Podcasts player polished, Emby card and sheet layout fixed, refresh spinner unified.
+
+### Browse
+- Recent items are split into **Continue Watching** and **Watched** sections.
+- Desktop recent cards gained richer meta, and mobile tab bar scrim was tuned.
+
+### Plugins
+- Podcasts controls, WebDAV table columns and the desktop recent card meta are aligned again.
+- Podcasts skip icons redesigned, with tighter form and action buttons on both desktop and iOS.
+- Emby, WebDAV and Podcasts each get their own domain aesthetic rather than sharing one generic look.
+
+### Shell & Fixes
+- An explicit `color-scheme` is declared on the desktop shell and on WebDAV/Podcasts plugins, so dark mode no longer flashes a white iframe backdrop.
+- Windows opaque shell polish.
+- `install:ios` now installs over USB and keeps generated Xcode files clean; the build scripts fall back to Xcode's selected team when no profile exists.
+
 ## [0.5.5] - 2026-11-30
 
 ### Highlights
