@@ -226,7 +226,220 @@ fn extract_frame_with_libmpv(
 
     let result = run_headless_mpv_screenshot(media_path, &out_dir, start_pos);
     let _ = fs::remove_dir_all(&out_dir);
+    #[cfg(target_os = "macos")]
+    let result = result.or_else(|_| run_headless_mpv_sw_render(media_path, start_pos));
     result
+}
+
+#[cfg(target_os = "macos")]
+fn run_headless_mpv_sw_render(media_path: &Path, start_pos: &str) -> Result<Vec<u8>> {
+    use std::ffi::{c_int, c_void};
+
+    let ctx = unsafe { ffi::mpv_create() };
+    if ctx.is_null() {
+        return Err(PlayerError::CreateFailed);
+    }
+
+    struct MpvGuard(*mut ffi::mpv_handle);
+    impl Drop for MpvGuard {
+        fn drop(&mut self) {
+            unsafe { ffi::mpv_terminate_destroy(self.0) };
+        }
+    }
+    struct RenderGuard(*mut ffi::mpv_render_context);
+    impl Drop for RenderGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { ffi::mpv_render_context_free(self.0) };
+            }
+        }
+    }
+
+    let mpv_guard = MpvGuard(ctx);
+
+    let opts: &[(&str, &str)] = &[
+        ("config", "no"),
+        ("terminal", "no"),
+        ("load-scripts", "no"),
+        ("ytdl", "no"),
+        ("osc", "no"),
+        ("osd-level", "0"),
+        ("input-default-bindings", "no"),
+        ("input-vo-keyboard", "no"),
+        ("input-cursor", "no"),
+        ("audio", "no"),
+        ("sub", "no"),
+        ("hwdec", "no"),
+        ("idle", "yes"),
+        ("pause", "yes"),
+        ("vo", "libmpv"),
+        ("start", start_pos),
+    ];
+
+    for &(k, v) in opts {
+        let ck = CString::new(k).expect("static key");
+        let cv = CString::new(v)
+            .map_err(|_| PlayerError::InvalidArgument(format!("NUL byte in option {k}")))?;
+        let rc = unsafe { ffi::mpv_set_option_string(mpv_guard.0, ck.as_ptr(), cv.as_ptr()) };
+        if rc < 0 && k == "vo" {
+            return Err(PlayerError::Mpv {
+                code: rc,
+                message: format!("failed to configure headless vo=libmpv ({rc})"),
+            });
+        }
+    }
+
+    let init_rc = unsafe { ffi::mpv_initialize(mpv_guard.0) };
+    if init_rc < 0 {
+        return Err(PlayerError::Mpv {
+            code: init_rc,
+            message: "failed to initialize headless sw-render libmpv context".into(),
+        });
+    }
+
+    let mut render_ctx: *mut ffi::mpv_render_context = ptr::null_mut();
+    let api_sw = c"sw";
+    let mut create_params = [
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_API_TYPE,
+            data: api_sw.as_ptr() as *mut c_void,
+        },
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_INVALID,
+            data: ptr::null_mut(),
+        },
+    ];
+    let rc = unsafe {
+        ffi::mpv_render_context_create(&mut render_ctx, mpv_guard.0, create_params.as_mut_ptr())
+    };
+    if rc < 0 || render_ctx.is_null() {
+        return Err(PlayerError::Mpv {
+            code: rc,
+            message: "failed to create libmpv software render context".into(),
+        });
+    }
+    // Declare after `mpv_guard` so `render_guard` is dropped before `mpv_terminate_destroy`.
+    let render_guard = RenderGuard(render_ctx);
+
+    let path_str = media_path.to_string_lossy();
+    let c_cmd = CString::new("loadfile").unwrap();
+    let c_path = CString::new(path_str.as_ref())
+        .map_err(|_| PlayerError::InvalidArgument("NUL byte in media path".into()))?;
+    let args: [*const c_char; 3] = [c_cmd.as_ptr(), c_path.as_ptr(), ptr::null()];
+    let cmd_rc = unsafe { ffi::mpv_command(mpv_guard.0, args.as_ptr()) };
+    if cmd_rc < 0 {
+        return Err(PlayerError::Mpv {
+            code: cmd_rc,
+            message: "failed to queue sw-render thumbnail loadfile".into(),
+        });
+    }
+
+    let mut frame_ready = false;
+    let deadline = Instant::now() + EXTRACTION_TIMEOUT;
+    while Instant::now() < deadline {
+        let flags = unsafe { ffi::mpv_render_context_update(render_guard.0) };
+        if (flags & ffi::MPV_RENDER_UPDATE_FRAME) != 0 {
+            frame_ready = true;
+            break;
+        }
+        let ev_ptr = unsafe { ffi::mpv_wait_event(mpv_guard.0, 0.05) };
+        if ev_ptr.is_null() {
+            continue;
+        }
+        let ev = unsafe { &*ev_ptr };
+        if ev.event_id == ffi::MPV_EVENT_END_FILE || ev.event_id == ffi::MPV_EVENT_SHUTDOWN {
+            break;
+        }
+    }
+
+    if !frame_ready {
+        return Err(PlayerError::InvalidArgument(
+            "no thumbnail frame decoded for sw render".into(),
+        ));
+    }
+
+    let mut dwidth: i64 = 0;
+    let mut dheight: i64 = 0;
+    unsafe {
+        let _ = ffi::mpv_get_property(
+            mpv_guard.0,
+            c"dwidth".as_ptr(),
+            ffi::MPV_FORMAT_INT64,
+            &mut dwidth as *mut i64 as *mut c_void,
+        );
+        let _ = ffi::mpv_get_property(
+            mpv_guard.0,
+            c"dheight".as_ptr(),
+            ffi::MPV_FORMAT_INT64,
+            &mut dheight as *mut i64 as *mut c_void,
+        );
+    }
+
+    let (src_w, src_h) = if dwidth > 0 && dheight > 0 {
+        (dwidth as usize, dheight as usize)
+    } else {
+        (480usize, 270usize)
+    };
+    let out_w = 480usize.min(src_w.max(16));
+    let out_h =
+        (((src_h as f64) * (out_w as f64) / (src_w as f64)).round() as usize).max(16) & !1usize;
+    let out_h = out_h.max(2);
+    let stride = out_w * 4;
+    let mut pixels = vec![0u8; stride * out_h];
+
+    let mut sw_size: [c_int; 2] = [out_w as c_int, out_h as c_int];
+    let sw_format = c"rgba";
+    let mut sw_stride: usize = stride;
+    let mut render_params = [
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_SW_SIZE,
+            data: sw_size.as_mut_ptr() as *mut c_void,
+        },
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_SW_FORMAT,
+            data: sw_format.as_ptr() as *mut c_void,
+        },
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_SW_STRIDE,
+            data: &mut sw_stride as *mut usize as *mut c_void,
+        },
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_SW_POINTER,
+            data: pixels.as_mut_ptr() as *mut c_void,
+        },
+        ffi::mpv_render_param {
+            type_: ffi::MPV_RENDER_PARAM_INVALID,
+            data: ptr::null_mut(),
+        },
+    ];
+
+    let render_rc =
+        unsafe { ffi::mpv_render_context_render(render_guard.0, render_params.as_mut_ptr()) };
+    if render_rc < 0 {
+        return Err(PlayerError::Mpv {
+            code: render_rc,
+            message: "failed to render sw thumbnail frame".into(),
+        });
+    }
+
+    let bytes = crate::macos_image::encode_pixels(
+        &pixels,
+        out_w,
+        out_h,
+        stride,
+        crate::macos_image::PixelLayout::Rgba,
+        crate::macos_image::ImageFormat::Jpeg { quality: 0.82 },
+    )?;
+    if !is_valid_jpeg(&bytes) {
+        return Err(PlayerError::InvalidArgument(
+            "sw-rendered thumbnail is not a valid JPEG".into(),
+        ));
+    }
+    debug!(
+        bytes = bytes.len(),
+        out_w, out_h, start_pos, "extracted video thumbnail via sw render"
+    );
+    Ok(bytes)
 }
 
 #[cfg(not(target_os = "ios"))]

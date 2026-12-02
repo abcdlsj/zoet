@@ -21,6 +21,34 @@ pub const MPV_FORMAT_DOUBLE: mpv_format = 5;
 pub const MPV_FORMAT_NODE: mpv_format = 6;
 pub const MPV_FORMAT_NODE_ARRAY: mpv_format = 7;
 pub const MPV_FORMAT_NODE_MAP: mpv_format = 8;
+pub const MPV_FORMAT_BYTE_ARRAY: mpv_format = 9;
+
+#[repr(C)]
+pub struct mpv_byte_array {
+    pub data: *mut c_void,
+    pub size: usize,
+}
+
+#[repr(C)]
+pub struct mpv_render_context {
+    _private: [u8; 0],
+}
+
+pub type mpv_render_param_type = c_int;
+pub const MPV_RENDER_PARAM_INVALID: mpv_render_param_type = 0;
+pub const MPV_RENDER_PARAM_API_TYPE: mpv_render_param_type = 1;
+pub const MPV_RENDER_PARAM_SW_SIZE: mpv_render_param_type = 17;
+pub const MPV_RENDER_PARAM_SW_FORMAT: mpv_render_param_type = 18;
+pub const MPV_RENDER_PARAM_SW_STRIDE: mpv_render_param_type = 19;
+pub const MPV_RENDER_PARAM_SW_POINTER: mpv_render_param_type = 20;
+
+pub const MPV_RENDER_UPDATE_FRAME: u64 = 1 << 0;
+
+#[repr(C)]
+pub struct mpv_render_param {
+    pub type_: mpv_render_param_type,
+    pub data: *mut c_void,
+}
 
 pub type mpv_event_id = c_int;
 pub const MPV_EVENT_NONE: mpv_event_id = 0;
@@ -150,11 +178,28 @@ extern "C" {
     pub fn mpv_get_property_string(ctx: *mut mpv_handle, name: *const c_char) -> *mut c_char;
 
     pub fn mpv_command(ctx: *mut mpv_handle, args: *const *const c_char) -> c_int;
+    pub fn mpv_command_node(
+        ctx: *mut mpv_handle,
+        args: *mut mpv_node,
+        result: *mut mpv_node,
+    ) -> c_int;
     pub fn mpv_command_async(
         ctx: *mut mpv_handle,
         reply_userdata: u64,
         args: *const *const c_char,
     ) -> c_int;
+
+    pub fn mpv_render_context_create(
+        res: *mut *mut mpv_render_context,
+        mpv: *mut mpv_handle,
+        params: *mut mpv_render_param,
+    ) -> c_int;
+    pub fn mpv_render_context_update(ctx: *mut mpv_render_context) -> u64;
+    pub fn mpv_render_context_render(
+        ctx: *mut mpv_render_context,
+        params: *mut mpv_render_param,
+    ) -> c_int;
+    pub fn mpv_render_context_free(ctx: *mut mpv_render_context);
 
     pub fn mpv_observe_property(
         mpv: *mut mpv_handle,

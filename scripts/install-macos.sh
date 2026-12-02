@@ -20,12 +20,25 @@ fi
 cd "$ROOT_DIR"
 pnpm install --frozen-lockfile
 
+ARCH="$(uname -m)"
+MPV_DIR="${ROOT_DIR}/target/macos-libmpv"
+python3 "${ROOT_DIR}/scripts/build-libmpv-macos.py" \
+  --out-dir "$MPV_DIR" \
+  --arch "$ARCH" \
+  --min-os 13.0
+
 # Bundle with an ad-hoc signature; the final signature is applied explicitly below.
-(cd apps/desktop/src-tauri && APPLE_SIGNING_IDENTITY="-" cargo tauri build --bundles app)
+(cd apps/desktop/src-tauri && \
+  APPLE_SIGNING_IDENTITY="-" \
+  MACOSX_DEPLOYMENT_TARGET="13.0" \
+  MPV_LIB_DIR="$MPV_DIR" \
+  cargo tauri build --bundles app)
 
 BUILT="${ROOT_DIR}/target/release/bundle/macos/${APP_NAME}.app"
 [[ -d "$BUILT" ]] || BUILT="${ROOT_DIR}/apps/desktop/src-tauri/target/release/bundle/macos/${APP_NAME}.app"
 [[ -d "$BUILT" ]] || { echo "bundle not found after build" >&2; exit 1; }
+
+"${ROOT_DIR}/scripts/bundle-macos.sh" "$BUILT" --max-minos 13.0
 
 osascript -e "quit app \"${APP_NAME}\"" >/dev/null 2>&1 || true
 pkill -x zoet-desktop 2>/dev/null || true

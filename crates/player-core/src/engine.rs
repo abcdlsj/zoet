@@ -394,7 +394,127 @@ impl PlayerEngine {
 
     pub fn screenshot_to_file(&self, path: &str) -> Result<()> {
         self.ensure_alive()?;
-        self.command_sync(&["screenshot-to-file", path, "subtitles"])
+        match self.command_sync(&["screenshot-to-file", path, "subtitles"]) {
+            Ok(()) => Ok(()),
+            #[cfg(target_os = "macos")]
+            Err(primary_err) => self.screenshot_via_raw_node(path).map_err(|_| primary_err),
+            #[cfg(not(target_os = "macos"))]
+            Err(err) => Err(err),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn screenshot_via_raw_node(&self, path: &str) -> Result<()> {
+        let c_cmd = CString::new("screenshot-raw").unwrap();
+        let c_flags = CString::new("subtitles").unwrap();
+        let mut items = [
+            ffi::mpv_node {
+                u: ffi::mpv_node_union {
+                    string: c_cmd.as_ptr() as *mut c_char,
+                },
+                format: ffi::MPV_FORMAT_STRING,
+            },
+            ffi::mpv_node {
+                u: ffi::mpv_node_union {
+                    string: c_flags.as_ptr() as *mut c_char,
+                },
+                format: ffi::MPV_FORMAT_STRING,
+            },
+        ];
+        let mut arg_list = ffi::mpv_node_list {
+            num: items.len() as c_int,
+            values: items.as_mut_ptr(),
+            keys: ptr::null_mut(),
+        };
+        let mut args_node = ffi::mpv_node {
+            u: ffi::mpv_node_union {
+                list: &mut arg_list,
+            },
+            format: ffi::MPV_FORMAT_NODE_ARRAY,
+        };
+        let mut result_node = ffi::mpv_node {
+            u: ffi::mpv_node_union { int64: 0 },
+            format: ffi::MPV_FORMAT_NONE,
+        };
+
+        let rc = unsafe {
+            ffi::mpv_command_node(self.handle.as_ptr(), &mut args_node, &mut result_node)
+        };
+
+        struct NodeGuard(ffi::mpv_node);
+        impl Drop for NodeGuard {
+            fn drop(&mut self) {
+                unsafe { ffi::mpv_free_node_contents(&mut self.0) };
+            }
+        }
+        let guard = NodeGuard(result_node);
+
+        if rc < 0 {
+            return Err(PlayerError::Mpv {
+                code: rc,
+                message: format!("screenshot-raw failed ({rc})"),
+            });
+        }
+        if guard.0.format != ffi::MPV_FORMAT_NODE_MAP {
+            return Err(PlayerError::InvalidArgument(
+                "screenshot-raw did not return a node map".into(),
+            ));
+        }
+
+        let mut width: usize = 0;
+        let mut height: usize = 0;
+        let mut stride: usize = 0;
+        let mut pixels_slice: Option<&[u8]> = None;
+
+        unsafe {
+            let map = guard.0.u.list;
+            if map.is_null() || (*map).keys.is_null() || (*map).values.is_null() {
+                return Err(PlayerError::InvalidArgument(
+                    "screenshot-raw returned empty map".into(),
+                ));
+            }
+            for i in 0..((*map).num.max(0) as usize) {
+                let key_ptr = *(*map).keys.add(i);
+                if key_ptr.is_null() {
+                    continue;
+                }
+                let key = CStr::from_ptr(key_ptr).to_string_lossy();
+                let val = &*(*map).values.add(i);
+                match key.as_ref() {
+                    "w" if val.format == ffi::MPV_FORMAT_INT64 => {
+                        width = val.u.int64.max(0) as usize;
+                    }
+                    "h" if val.format == ffi::MPV_FORMAT_INT64 => {
+                        height = val.u.int64.max(0) as usize;
+                    }
+                    "stride" if val.format == ffi::MPV_FORMAT_INT64 => {
+                        stride = val.u.int64.max(0) as usize;
+                    }
+                    "data" if val.format == ffi::MPV_FORMAT_BYTE_ARRAY => {
+                        let ba = val.u.ba as *const ffi::mpv_byte_array;
+                        if !ba.is_null() && !(*ba).data.is_null() && (*ba).size > 0 {
+                            pixels_slice = Some(std::slice::from_raw_parts(
+                                (*ba).data as *const u8,
+                                (*ba).size,
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let pixels = pixels_slice.ok_or_else(|| {
+            PlayerError::InvalidArgument("screenshot-raw missing pixel data".into())
+        })?;
+        crate::macos_image::write_pixels_to_path(
+            pixels,
+            width,
+            height,
+            stride,
+            crate::macos_image::PixelLayout::Bgrx,
+            std::path::Path::new(path),
+        )
     }
 
     pub fn get_property_string(&self, name: &str) -> Option<String> {

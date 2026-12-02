@@ -9,6 +9,8 @@ pub mod events;
 #[cfg(not(target_os = "ios"))]
 pub mod ffi;
 pub mod geometry;
+#[cfg(target_os = "macos")]
+mod macos_image;
 pub mod stats;
 pub mod surface;
 pub mod throttle;

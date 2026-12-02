@@ -6,7 +6,7 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Usage: bundle-macos.sh <path/to/Zoet.app> [--dmg <output.dmg> | --dmg-dir <dir>]
+Usage: bundle-macos.sh <path/to/Zoet.app> [--dmg <output.dmg> | --dmg-dir <dir>] [--max-minos <ver>]
 EOF
   exit 2
 }
@@ -19,6 +19,7 @@ shift
 
 DMG_PATH=""
 DMG_DIR=""
+MAX_MINOS=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dmg)
@@ -31,6 +32,11 @@ while [[ $# -gt 0 ]]; do
       DMG_DIR="$2"
       shift 2
       ;;
+    --max-minos)
+      [[ $# -ge 2 ]] || usage
+      MAX_MINOS="$2"
+      shift 2
+      ;;
     *)
       usage
       ;;
@@ -39,6 +45,10 @@ done
 
 [[ -d "$APP_PATH" ]] || { echo "app bundle not found: $APP_PATH" >&2; exit 1; }
 APP_PATH="$(cd "$APP_PATH" && pwd)"
+
+if [[ -z "$MAX_MINOS" ]]; then
+  MAX_MINOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${APP_PATH}/Contents/Info.plist" 2>/dev/null || echo "13.0")"
+fi
 
 BREW_PREFIX=""
 if command -v brew >/dev/null 2>&1; then
@@ -49,7 +59,7 @@ elif [[ -d /usr/local ]]; then
   BREW_PREFIX="/usr/local"
 fi
 
-python3 - "$APP_PATH" "$BREW_PREFIX" <<'PY'
+python3 - "$APP_PATH" "$BREW_PREFIX" "$MAX_MINOS" <<'PY'
 import json
 import os
 import re
@@ -61,6 +71,7 @@ from collections import deque
 
 app_path = sys.argv[1]
 brew_prefix = sys.argv[2]
+max_minos = sys.argv[3]
 
 macos_dir = os.path.join(app_path, "Contents", "MacOS")
 frameworks_dir = os.path.join(app_path, "Contents", "Frameworks")
@@ -211,26 +222,34 @@ def ensure_bundled(real_src):
 for exe in executables:
     queue.append((os.path.realpath(exe), exe, True))
 
-# Bundle MoltenVK alongside libvulkan so vo=gpu-next (macvk) works without Homebrew.
-moltenvk_src = find_moltenvk()
-moltenvk_name = None
-if moltenvk_src:
-    moltenvk_name = ensure_bundled(moltenvk_src)
+def drain_queue():
+    while queue:
+        orig_real, target_path, is_exe = queue.popleft()
+        deps, rpaths = parse_macho(orig_real)
+        rpaths_to_clean[target_path] = (rpaths, is_exe)
+        changes = []
+        for dep in deps:
+            if is_system_lib(dep):
+                continue
+            dep_real = resolve_dep(dep, orig_real, rpaths)
+            dep_name = ensure_bundled(dep_real)
+            new_ref = f"@rpath/{dep_name}" if is_exe else f"@loader_path/{dep_name}"
+            if dep != new_ref:
+                changes.append((dep, new_ref))
+        rewrites[target_path] = changes
 
-while queue:
-    orig_real, target_path, is_exe = queue.popleft()
-    deps, rpaths = parse_macho(orig_real)
-    rpaths_to_clean[target_path] = (rpaths, is_exe)
-    changes = []
-    for dep in deps:
-        if is_system_lib(dep):
-            continue
-        dep_real = resolve_dep(dep, orig_real, rpaths)
-        dep_name = ensure_bundled(dep_real)
-        new_ref = f"@rpath/{dep_name}" if is_exe else f"@loader_path/{dep_name}"
-        if dep != new_ref:
-            changes.append((dep, new_ref))
-    rewrites[target_path] = changes
+
+drain_queue()
+
+# Only bundle external MoltenVK + Vulkan ICD when a bundled dylib links libvulkan
+# dynamically (e.g. Homebrew libmpv). Self-contained MPVKit builds link MoltenVK statically.
+needs_vulkan_icd = any(name.startswith("libvulkan") for name in real_by_name)
+moltenvk_name = None
+if needs_vulkan_icd:
+    moltenvk_src = find_moltenvk()
+    if moltenvk_src:
+        moltenvk_name = ensure_bundled(moltenvk_src)
+        drain_queue()
 
 # Apply install_name_tool rewrites to executables and bundled dylibs.
 for target_path, changes in rewrites.items():
@@ -275,7 +294,30 @@ if moltenvk_name:
         json.dump(icd_data, f, indent=4)
         f.write("\n")
 
-# Strict verification: no /opt/homebrew, /usr/local, or unresolved bundle refs remain.
+def parse_minos(path):
+    """Return all Mach-O minimum macOS versions declared in `otool -l`."""
+    out = run(["otool", "-l", path])
+    versions = []
+    current_cmd = None
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("cmd "):
+            current_cmd = s.split()[1]
+        elif current_cmd == "LC_BUILD_VERSION" and s.startswith("minos "):
+            versions.append(s.split()[1])
+        elif current_cmd == "LC_VERSION_MIN_MACOSX" and s.startswith("version "):
+            versions.append(s.split()[1])
+    return versions
+
+
+def ver_tuple(v):
+    return tuple(int(part) for part in v.strip().split("."))
+
+
+max_minos_tuple = ver_tuple(max_minos)
+highest_seen = (0, 0)
+
+# Strict verification: no /opt/homebrew, /usr/local, unresolved bundle refs, or minos > max_minos.
 all_targets = list(executables) + [
     os.path.join(frameworks_dir, name) for name in sorted(real_by_name)
 ]
@@ -302,6 +344,18 @@ for path in all_targets:
         if rp.startswith("/opt/homebrew") or rp.startswith("/usr/local"):
             errors.append(f"{path}: host LC_RPATH remains: {rp}")
 
+    minos_list = parse_minos(path)
+    if not minos_list:
+        errors.append(f"{path}: missing LC_BUILD_VERSION / LC_VERSION_MIN_MACOSX")
+    for m in minos_list:
+        mt = ver_tuple(m)
+        if mt > highest_seen:
+            highest_seen = mt
+        if mt > max_minos_tuple:
+            errors.append(
+                f"{path}: minos {m} exceeds target macOS {max_minos} (would fail to launch on macOS {max_minos})"
+            )
+
 if moltenvk_name:
     icd_dst = os.path.join(resources_dir, "vulkan", "icd.d", "MoltenVK_icd.json")
     with open(icd_dst, "r", encoding="utf-8") as f:
@@ -313,8 +367,10 @@ if moltenvk_name:
 if errors:
     raise SystemExit("Bundle verification failed:\n" + "\n".join(errors))
 
+highest_str = ".".join(str(x) for x in highest_seen)
 print(
-    f"Bundled {len(real_by_name)} dylibs into {frameworks_dir}"
+    f"Bundled {len(real_by_name)} dylib(s) into {frameworks_dir} "
+    f"(max minos={highest_str} <= {max_minos})"
     + (f" (including {moltenvk_name} + Vulkan ICD)" if moltenvk_name else "")
 )
 PY
