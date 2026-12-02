@@ -1,3 +1,5 @@
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import { suppressWebContextMenu } from "@zoet/plugin-sdk";
 import { render } from "solid-js/web";
 import { App } from "./App";

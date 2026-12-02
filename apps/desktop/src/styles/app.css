@@ -1943,28 +1943,20 @@ input:focus-visible {
 .recent-card {
   width: 100%;
   display: block;
-  border: 1px solid var(--browse-border);
-  background: var(--browse-surface);
-  border-radius: 13px;
+  border: none;
+  background: transparent;
+  border-radius: 12px;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   text-align: left;
   cursor: pointer;
   color: inherit;
   font-family: var(--font-sans);
-  box-shadow:
-    inset 0 0.5px 0 var(--browse-highlight),
-    var(--browse-card-shadow);
-  transition:
-    border-color 140ms ease-out,
-    transform 180ms var(--ease-spring),
-    box-shadow 180ms ease-out;
+  transition: transform 200ms var(--ease-spring);
 }
 
 .recent-card-wrap:hover .recent-card {
-  border-color: var(--browse-border-strong);
-  transform: translateY(-2px);
-  box-shadow: var(--browse-card-shadow-hover);
+  transform: translateY(-3px);
 }
 
 .recent-remove-btn {
@@ -2065,12 +2057,19 @@ input:focus-visible {
 .recent-thumb {
   position: relative;
   aspect-ratio: 16 / 9;
+  border-radius: 12px;
   background: var(--media-placeholder);
+  box-shadow: var(--browse-card-shadow);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--browse-text-secondary);
   overflow: hidden;
+  transition: box-shadow 180ms ease-out;
+}
+
+.recent-card-wrap:hover .recent-thumb {
+  box-shadow: var(--browse-card-shadow-hover);
 }
 
 .recent-thumb.is-loading::before {

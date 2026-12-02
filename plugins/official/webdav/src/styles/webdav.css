@@ -2,22 +2,26 @@
  * so Light, Dark, and Liquid Glass surfaces stay crisp on Desktop and iOS. */
 
 :root {
-  --zoet-bg: #111114;
-  --zoet-surface: #18181c;
-  --zoet-surface-hover: #212127;
-  --zoet-border: rgba(255, 255, 255, 0.08);
+  /* WebDAV File Browser Identity — Cool Slate-Graphite + Sky-Cyan Accent */
+  --zoet-bg: #0c0e12;
+  --zoet-surface: #13161c;
+  --zoet-surface-hover: #1b2029;
+  --zoet-border: rgba(255, 255, 255, 0.075);
   --zoet-text: #f5f5f7;
-  --zoet-text-secondary: #a1a1aa;
+  --zoet-text-secondary: rgba(226, 232, 240, 0.62);
   --zoet-accent: #f5f5f7;
-  --zoet-accent-fg: #111114;
-  --zoet-font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", -apple-system,
-    BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  --zoet-radius-card: 12px;
+  --zoet-accent-fg: #0c0e12;
+  --zoet-font-sans: "Geist Variable", "Geist", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
+    "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system, sans-serif;
+  --zoet-font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --zoet-radius-card: 11px;
   --zoet-radius-btn: 8px;
 
-  --dav-elevated-bg: rgba(24, 24, 28, 0.94);
-  --dav-input-bg: rgba(255, 255, 255, 0.06);
-  --dav-chip-bg: rgba(255, 255, 255, 0.08);
+  --dav-accent: #38bdf8;
+  --dav-accent-soft: rgba(56, 189, 248, 0.15);
+  --dav-elevated-bg: rgba(18, 21, 28, 0.94);
+  --dav-input-bg: rgba(255, 255, 255, 0.055);
+  --dav-chip-bg: rgba(56, 189, 248, 0.12);
   --dav-shimmer-a: rgba(255, 255, 255, 0.03);
   --dav-shimmer-b: rgba(255, 255, 255, 0.08);
   --dav-shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.42);

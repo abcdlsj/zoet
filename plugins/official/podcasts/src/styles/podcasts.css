@@ -1,21 +1,25 @@
 /* Zoet Official Podcasts Plugin Styles — aligned with docs/DESIGN.md Chapter 6 & docs/plugins/podcasts.md */
 
 :root {
-  --zoet-bg: #111114;
-  --zoet-surface: #18181c;
-  --zoet-surface-hover: #212127;
-  --zoet-border: rgba(255, 255, 255, 0.08);
+  /* Podcasts Editorial Audio Identity — Warm Charcoal + Coral-Rose Accent */
+  --zoet-bg: #111012;
+  --zoet-surface: #171519;
+  --zoet-surface-hover: #201d23;
+  --zoet-border: rgba(255, 255, 255, 0.075);
   --zoet-text: #f5f5f7;
-  --zoet-text-secondary: #a1a1aa;
+  --zoet-text-secondary: rgba(235, 230, 236, 0.62);
   --zoet-accent: #f5f5f7;
-  --zoet-accent-fg: #111114;
-  --zoet-font-sans: "Avenir Next", "SF Pro Text", "Segoe UI Variable", -apple-system,
-    BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --zoet-accent-fg: #111012;
+  --zoet-font-sans: "Geist Variable", "Geist", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
+    "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system, sans-serif;
+  --zoet-font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --zoet-radius-card: 12px;
-  --zoet-radius-btn: 8px;
+  --zoet-radius-btn: 9px;
 
-  --pod-nav-bg: rgba(17, 17, 20, 0.78);
-  --pod-elevated-bg: rgba(24, 24, 28, 0.94);
+  --pod-accent: #fb7185;
+  --pod-accent-soft: rgba(251, 113, 133, 0.16);
+  --pod-nav-bg: rgba(17, 16, 18, 0.82);
+  --pod-elevated-bg: rgba(23, 21, 25, 0.94);
   --pod-input-bg: rgba(255, 255, 255, 0.06);
   --pod-chip-bg: rgba(255, 255, 255, 0.08);
   --pod-art-bg: rgba(255, 255, 255, 0.05);
@@ -752,19 +756,27 @@ button svg {
   gap: 8px;
 }
 
+/* Editorial hairline episode list (Pocket Casts / Apple Podcasts) */
 .episode-card {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  border-radius: var(--zoet-radius-card);
-  background: var(--zoet-surface);
-  border: 1px solid var(--zoet-border);
-  padding: 12px 14px;
-  transition: border-color 140ms ease, background 140ms ease;
+  border-radius: 10px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--zoet-border);
+  padding: 13px 12px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.episode-card:hover {
+  background: var(--zoet-surface-hover);
 }
 
 .episode-card.is-current {
-  border-color: var(--zoet-text-secondary);
+  background: var(--pod-accent-soft);
+  box-shadow: inset 3px 0 0 var(--pod-accent);
+  border-bottom-color: transparent;
 }
 
 .episode-card.is-played .episode-title-btn {
@@ -1361,7 +1373,7 @@ button svg {
   left: 0;
   top: 0;
   bottom: 0;
-  background: var(--zoet-accent);
+  background: var(--pod-accent);
   border-radius: inherit;
 }
 
