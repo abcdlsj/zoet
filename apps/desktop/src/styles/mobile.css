@@ -336,8 +336,23 @@
   margin: 0 -16px;
   padding: 2px 16px 8px;
   scrollbar-width: none;
+}
+
+.mobile-hub-rail.is-scrollable {
   -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
   mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+}
+
+.mobile-hub-rail.is-single {
+  overflow-x: visible;
+  margin: 0;
+  padding: 2px 0 8px;
+}
+
+.mobile-hub-rail.is-single .mobile-hub-card:not(.is-poster) {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: 100%;
 }
 
 .mobile-hub-rail::-webkit-scrollbar {
@@ -438,10 +453,37 @@
 .mobile-hub-art-fallback {
   width: 100%;
   height: 100%;
+  padding: 18px 20px 56px;
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 10px;
+  background: linear-gradient(135deg, #131822 0%, #1d2738 55%, #11151d 100%);
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.mobile-hub-fallback-glyph {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--ios-label-secondary);
+}
+
+.mobile-hub-fallback-label {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: rgba(255, 255, 255, 0.92);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .mobile-hub-card-badge {

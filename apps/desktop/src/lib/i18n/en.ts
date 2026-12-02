@@ -39,6 +39,8 @@ export const enMessages = {
   "browse.hintPlayPause": "Play / Pause",
   "browse.hintFastForward": "Fast-Forward",
   "browse.hintStats": "Stats for Nerds",
+  "browse.continueWatching": "Continue Watching",
+  "browse.watched": "Watched",
   "browse.recentlyPlayed": "Recently Played",
   "browse.clearAll": "Clear All",
   "browse.clearAllConfirm": "Click again to clear",

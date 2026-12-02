@@ -416,111 +416,186 @@ export function BrowseView(props: BrowseViewProps) {
                 </section>
               }
             >
-              <section class="recent-section">
-                <div class="recent-section-header">
-                  <h2 class="section-heading">{t("browse.recentlyPlayed")}</h2>
-                  <button
-                    type="button"
-                    class="recent-clear-btn"
-                    classList={{ "is-danger": armedClearRecent() }}
-                    title={
-                      armedClearRecent()
-                        ? t("browse.clearAllConfirmTip")
-                        : t("browse.clearAllTip")
+              {(() => {
+                const sections = () => {
+                  const inProgress: RecentMediaItem[] = [];
+                  const watched: RecentMediaItem[] = [];
+                  const unstarted: RecentMediaItem[] = [];
+                  for (const item of props.recentItems) {
+                    if (isNearlyFinished(item.lastPosition, item.duration)) {
+                      watched.push(item);
+                    } else if (item.duration > 0 && item.lastPosition > 3) {
+                      inProgress.push(item);
+                    } else {
+                      unstarted.push(item);
                     }
-                    onClick={handleClearAllRecent}
-                  >
-                    {armedClearRecent() ? t("browse.clearAllConfirm") : t("browse.clearAll")}
-                  </button>
-                </div>
-                <div class="recent-grid">
-                  <For each={props.recentItems}>
-                    {(item) => {
-                      const pct =
-                        item.duration > 0
-                          ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
-                          : 0;
-                      const thumb = () => props.thumbnails[item.path];
-                      const finished = () => isNearlyFinished(item.lastPosition, item.duration);
-                      const remaining = () =>
-                        formatRemainingBrief(item.lastPosition, item.duration, currentLocale());
-                      const recency = () =>
-                        formatRelativeTime(item.updatedAt, Date.now(), currentLocale());
-                      return (
-                        <div
-                          class="recent-card-wrap"
-                          onContextMenu={(e) => openRecentContextMenu(e, item)}
-                        >
-                          <button
-                            type="button"
-                            class="recent-card"
-                            onClick={() => props.onOpenRecent(item, finished())}
-                            title={item.path}
-                          >
-                            <div
-                              class="recent-thumb"
-                              classList={{ "is-loading": !thumb() || thumb()?.status === "loading" }}
-                            >
-                              <Show when={thumb()?.status === "ready" && thumb()?.url}>
-                                {(src) => (
-                                  <img
-                                    class="recent-thumb-img"
-                                    src={src()}
-                                    alt={item.title}
-                                    decoding="async"
-                                  />
-                                )}
-                              </Show>
-                              <div
-                                class="recent-play-badge"
-                                classList={{ "has-preview": thumb()?.status === "ready" }}
-                              >
-                                <PlayIcon size={20} class="recent-play-glyph" />
-                              </div>
-                              <Show when={item.duration > 0}>
-                                <span
-                                  class="recent-duration-pill tabular-nums"
-                                  classList={{ "is-watched": finished() }}
-                                >
-                                  {remaining() || formatTimecode(item.duration)}
-                                </span>
-                              </Show>
-                              <div class="recent-progress-rail">
-                                <div class="recent-progress-fill" style={{ width: `${pct}%` }} />
-                              </div>
-                            </div>
-                            <div class="recent-meta">
-                              <span class="recent-title">{item.title}</span>
-                              <span class="recent-meta-row tabular-nums">
-                                <span class="recent-time">
-                                  {item.duration > 0
-                                    ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                                    : t("browse.localFile")}
-                                </span>
-                                <Show when={recency()}>
-                                  <span class="recent-recency">{recency()}</span>
-                                </Show>
+                  }
+                  const groups: { id: string; title: string; items: RecentMediaItem[] }[] = [];
+                  if (inProgress.length > 0) {
+                    groups.push({
+                      id: "continue",
+                      title: t("browse.continueWatching"),
+                      items: inProgress,
+                    });
+                  }
+                  if (unstarted.length > 0) {
+                    groups.push({
+                      id: "recent",
+                      title: t("browse.recentlyPlayed"),
+                      items: unstarted,
+                    });
+                  }
+                  if (watched.length > 0) {
+                    groups.push({
+                      id: "watched",
+                      title: t("browse.watched"),
+                      items: watched,
+                    });
+                  }
+                  return groups;
+                };
+
+                return (
+                  <div class="recent-sections-stack">
+                    <For each={sections()}>
+                      {(section, idx) => (
+                        <section class="recent-section">
+                          <div class="recent-section-header">
+                            <div class="recent-section-title-group">
+                              <h2 class="section-heading">{section.title}</h2>
+                              <span class="recent-section-count tabular-nums">
+                                {section.items.length}
                               </span>
                             </div>
-                          </button>
-                          <button
-                            type="button"
-                            class="recent-remove-btn"
-                            title={t("browse.removeRecentTip", { title: item.title })}
-                            aria-label={t("browse.removeRecentTip", { title: item.title })}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              props.onRemoveRecent(item.path);
-                            }}
-                          >
-                            <CloseIcon size={12} />
-                          </button>
-                        </div>
-                      );
-                    }}
-                  </For>
-                </div>
-              </section>
+                            <Show when={idx() === 0}>
+                              <button
+                                type="button"
+                                class="recent-clear-btn"
+                                classList={{ "is-danger": armedClearRecent() }}
+                                title={
+                                  armedClearRecent()
+                                    ? t("browse.clearAllConfirmTip")
+                                    : t("browse.clearAllTip")
+                                }
+                                onClick={handleClearAllRecent}
+                              >
+                                {armedClearRecent()
+                                  ? t("browse.clearAllConfirm")
+                                  : t("browse.clearAll")}
+                              </button>
+                            </Show>
+                          </div>
+                          <div class="recent-grid">
+                            <For each={section.items}>
+                              {(item) => {
+                                const pct =
+                                  item.duration > 0
+                                    ? Math.min(
+                                        100,
+                                        Math.max(0, (item.lastPosition / item.duration) * 100),
+                                      )
+                                    : 0;
+                                const thumb = () => props.thumbnails[item.path];
+                                const finished = () =>
+                                  isNearlyFinished(item.lastPosition, item.duration);
+                                const remaining = () =>
+                                  formatRemainingBrief(
+                                    item.lastPosition,
+                                    item.duration,
+                                    currentLocale(),
+                                  );
+                                const recency = () =>
+                                  formatRelativeTime(item.updatedAt, Date.now(), currentLocale());
+                                return (
+                                  <div
+                                    class="recent-card-wrap"
+                                    onContextMenu={(e) => openRecentContextMenu(e, item)}
+                                  >
+                                    <button
+                                      type="button"
+                                      class="recent-card"
+                                      onClick={() => props.onOpenRecent(item, finished())}
+                                      title={item.path}
+                                    >
+                                      <div
+                                        class="recent-thumb"
+                                        classList={{
+                                          "is-loading":
+                                            !thumb() || thumb()?.status === "loading",
+                                        }}
+                                      >
+                                        <Show when={thumb()?.status === "ready" && thumb()?.url}>
+                                          {(src) => (
+                                            <img
+                                              class="recent-thumb-img"
+                                              src={src()}
+                                              alt={item.title}
+                                              decoding="async"
+                                            />
+                                          )}
+                                        </Show>
+                                        <div
+                                          class="recent-play-badge"
+                                          classList={{
+                                            "has-preview": thumb()?.status === "ready",
+                                          }}
+                                        >
+                                          <PlayIcon size={20} class="recent-play-glyph" />
+                                        </div>
+                                        <Show when={item.duration > 0}>
+                                          <span
+                                            class="recent-duration-pill tabular-nums"
+                                            classList={{ "is-watched": finished() }}
+                                          >
+                                            {remaining() || formatTimecode(item.duration)}
+                                          </span>
+                                        </Show>
+                                        <div class="recent-progress-rail">
+                                          <div
+                                            class="recent-progress-fill"
+                                            style={{ width: `${pct}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                      <div class="recent-meta">
+                                        <span class="recent-title">{item.title}</span>
+                                        <span class="recent-meta-row tabular-nums">
+                                          <span class="recent-time">
+                                            {item.duration > 0
+                                              ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
+                                              : t("browse.localFile")}
+                                          </span>
+                                          <Show when={recency()}>
+                                            <span class="recent-recency">{recency()}</span>
+                                          </Show>
+                                        </span>
+                                      </div>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      class="recent-remove-btn"
+                                      title={t("browse.removeRecentTip", { title: item.title })}
+                                      aria-label={t("browse.removeRecentTip", {
+                                        title: item.title,
+                                      })}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        props.onRemoveRecent(item.path);
+                                      }}
+                                    >
+                                      <CloseIcon size={12} />
+                                    </button>
+                                  </div>
+                                );
+                              }}
+                            </For>
+                          </div>
+                        </section>
+                      )}
+                    </For>
+                  </div>
+                );
+              })()}
             </Show>
           </main>
 

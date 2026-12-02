@@ -2158,6 +2158,32 @@ input:focus-visible {
   background: #ffffff;
 }
 
+.recent-sections-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.recent-section-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.recent-section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--browse-surface-subtle);
+  color: var(--browse-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .recent-meta {
   width: 100%;
   padding: 10px 4px 4px;

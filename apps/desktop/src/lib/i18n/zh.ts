@@ -41,6 +41,8 @@ export const zhMessages: Messages = {
   "browse.hintPlayPause": "播放 / 暂停",
   "browse.hintFastForward": "长按倍速",
   "browse.hintStats": "播放统计",
+  "browse.continueWatching": "继续观看",
+  "browse.watched": "已看完",
   "browse.recentlyPlayed": "最近播放",
   "browse.clearAll": "清空",
   "browse.clearAllConfirm": "再次点击清空",

@@ -232,7 +232,14 @@ export function MobileShell(props: MobileShellProps) {
                           <Show
                             when={isSquareList()}
                             fallback={
-                              <div class="mobile-hub-rail" role="list">
+                              <div
+                                class="mobile-hub-rail"
+                                classList={{
+                                  "is-single": items().length === 1,
+                                  "is-scrollable": items().length > 1,
+                                }}
+                                role="list"
+                              >
                                 <For each={items().slice(0, 8)}>
                                   {(item) => {
                                     const pct = Math.min(
@@ -259,7 +266,12 @@ export function MobileShell(props: MobileShellProps) {
                                             when={item.artworkUrl}
                                             fallback={
                                               <div class="mobile-hub-art-fallback">
-                                                {renderPluginGlyph(plugin)}
+                                                <span class="mobile-hub-fallback-glyph" aria-hidden="true">
+                                                  {renderPluginGlyph(plugin)}
+                                                </span>
+                                                <span class="mobile-hub-fallback-label">
+                                                  {item.title.replace(/\.[^/.]+$/, "").replace(/[._]+/g, " ")}
+                                                </span>
                                               </div>
                                             }
                                           >
