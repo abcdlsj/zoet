@@ -2,6 +2,16 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [0.6.1] - 2026-12-03
+
+### Packaging
+- macOS build no longer bundles Homebrew mpv: libmpv is statically linked from pinned MPVKit 1.0.0 into a single `minos 13.0` `libmpv.2.dylib`, so Zoet runs on macOS 13, 14, 15 and 26 again (v0.6.0 crashed at launch below macOS 26).
+- `scripts/bundle-macos.sh --max-minos 13.0` is now a hard gate: the build fails if any bundled binary targets a newer macOS or leaks a Homebrew path.
+- `minimumSystemVersion` is now declared as 13.0 in the app bundle and in the update manifest.
+
+### Player
+- Screenshots and thumbnails fall back to ImageIO/CoreGraphics encoding on macOS, covering the MPVKit FFmpeg build which ships without image encoders.
+
 ## [0.6.0] - 2026-12-02
 
 ### Highlights
