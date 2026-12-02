@@ -1719,7 +1719,7 @@ button svg {
   position: relative;
   border-radius: 0;
   overflow: hidden;
-  min-height: 410px;
+  min-height: 330px;
   width: 100%;
   border: none;
   display: flex;
@@ -1728,7 +1728,7 @@ button svg {
 }
 
 .detail-hero.has-no-backdrop {
-  min-height: 310px;
+  min-height: 280px;
 }
 
 .detail-hero-bg {
@@ -1750,7 +1750,7 @@ button svg {
   max-width: 1320px;
   width: 100%;
   margin: 0 auto;
-  padding: 88px var(--space-6) 36px;
+  padding: 72px var(--space-6) 32px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
