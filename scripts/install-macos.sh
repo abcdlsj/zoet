@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build Zoet.app, install it into /Applications, and sign it with the shared local identity
-# ("abcdlsj Local Dev", see github.com/abcdlsj/macos-codesign) so macOS permissions survive rebuilds.
+# Build Zoet.app, install it into /Applications, and sign it with the local
+# codesigning identity when one is available (see github.com/abcdlsj/macos-codesign), so
+# macOS permissions survive rebuilds. Falls back to ad-hoc signing.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,11 +12,26 @@ KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
 [[ "$(uname -s)" == "Darwin" ]] || { echo "install-macos.sh only runs on macOS" >&2; exit 1; }
 command -v cargo-tauri >/dev/null || { echo "missing tauri CLI: cargo install tauri-cli --version '^2'" >&2; exit 1; }
 
-SIGN_ID="${APPLE_SIGNING_IDENTITY:-}"
-if [[ -z "$SIGN_ID" ]] &&
-  security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -Fq '"abcdlsj Local Dev"'; then
-  SIGN_ID="abcdlsj Local Dev"
-fi
+# Resolve a local code-signing identity without committing any identity name.
+# Order: <APP>_SIGN_IDENTITY -> MACOS_SIGN_IDENTITY -> APPLE_SIGNING_IDENTITY ->
+# ~/.config/macos-codesign/identity (written by abcdlsj/macos-codesign install.sh)
+# -> ad-hoc "-". CI and fresh clones therefore stay ad-hoc.
+resolve_sign_identity() {
+  local override="${1:-}" cand=""
+  [[ -n "$override" ]] && cand="$override"
+  [[ -z "$cand" ]] && cand="${MACOS_SIGN_IDENTITY:-}"
+  [[ -z "$cand" ]] && cand="${APPLE_SIGNING_IDENTITY:-}"
+  if [[ -z "$cand" && -f "${HOME}/.config/macos-codesign/identity" ]]; then
+    cand="$(sed -n '1p' "${HOME}/.config/macos-codesign/identity" | sed 's/\r$//')"
+  fi
+  if [[ -n "$cand" ]] && security find-identity -v -p codesigning "${KEYCHAIN}" 2>/dev/null | grep -Fq "\"${cand}\""; then
+    printf '%s\n' "$cand"
+    return 0
+  fi
+  printf '%s\n' "-"
+}
+
+SIGN_ID="$(resolve_sign_identity "${ZOET_SIGN_IDENTITY:-}")"
 
 cd "$ROOT_DIR"
 pnpm install --frozen-lockfile
@@ -49,8 +65,8 @@ if [[ -n "$SIGN_ID" ]]; then
   echo "Signing ${TARGET} with identity: ${SIGN_ID}"
   codesign --force --deep --keychain "$KEYCHAIN" --sign "$SIGN_ID" "$TARGET"
 else
-  echo "'abcdlsj Local Dev' not found; falling back to ad-hoc signing."
-  echo "Run install.sh from abcdlsj/macos-codesign to set up the shared identity."
+  echo "No local codesigning identity found; falling back to ad-hoc signing."
+  echo "Run install.sh from abcdlsj/macos-codesign to set up a stable identity."
   codesign --force --deep --sign - "$TARGET"
 fi
 codesign --verify --deep --strict "$TARGET"

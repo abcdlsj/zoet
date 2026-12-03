@@ -13,8 +13,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: Tag matches app version
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag' || inputs.tag != ''
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail unless the tag matches the declared version
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAURI_CONF: apps/desktop/src-tauri/tauri.conf.json
+        run: |
+          tag="${TAG#v}"
+          conf=$(node -p "require('./${TAURI_CONF}').version")
+          pkg=$(node -p "require('./package.json').version || ''")
+          echo "tag=$tag tauri.conf.json=$conf package.json=${pkg:-<none>}"
+          if [ "$tag" != "$conf" ]; then
+            echo "::error::tag v$tag does not match ${TAURI_CONF} ($conf)"; exit 1
+          fi
+          if [ -n "$pkg" ] && [ "$tag" != "$pkg" ]; then
+            echo "::error::tag v$tag does not match package.json ($pkg)"; exit 1
+          fi
+
   windows:
     name: Windows x64
+    needs: version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +80,7 @@ jobs:
 
   macos:
     name: macOS Apple Silicon
+    needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
