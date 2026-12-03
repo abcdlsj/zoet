@@ -170,9 +170,18 @@ jobs:
           if [ -s changelog-section.md ]; then
             cat changelog-section.md > release-notes.md
           else
-            gh api "repos/$GH_REPO/releases/generate-notes" \
-              -f tag_name="$TAG" \
-              --jq '.body' > release-notes.md || true
+            # `gh api` prints the JSON error body on 4xx even though the call fails, and
+            # `--jq '.body'` then emits that whole object, so `> file || true` would leave
+            # a NON-empty file holding `{"message":"Not Found",...}` and ship it as the
+            # release notes / updater prompt. Accept the output only on success + content.
+            if gh api "repos/${GH_REPO}/releases/generate-notes" \
+                 -f tag_name="${TAG}" \
+                 --jq '.body' > release-notes.tmp 2>/dev/null && [ -s release-notes.tmp ]; then
+              mv release-notes.tmp release-notes.md
+            else
+              rm -f release-notes.tmp
+              : > release-notes.md
+            fi
           fi
 
           cat <<'EOF' >> release-notes.md
