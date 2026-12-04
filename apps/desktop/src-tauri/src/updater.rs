@@ -160,30 +160,70 @@ pub struct UpdateManager {
     inner: Mutex<Inner>,
 }
 
-impl UpdateManager {
-    pub fn new(app_version: &str, data_dir: PathBuf, cache_dir: PathBuf) -> Self {
-        let raw_ver = std::env::var("ZOET_UPDATE_TEST_VERSION")
+/// Debug-only updater overrides used by the updater integration tests.
+///
+/// They exist so tests can point the client at a local manifest, a fake current
+/// version and a throwaway signing key. They are deliberately **not** honoured in
+/// release builds: a shipped binary must never take its update channel, current
+/// version or trust anchor from the process environment. The knob names live only
+/// inside the `debug_assertions` arm below, so release binaries carry neither the
+/// lookups nor the strings. The `guard` CI job runs
+/// `scripts/check-updater-env-gate.sh`, which fails when an env read in this file
+/// appears outside `env_override`.
+#[derive(Clone, Copy)]
+enum UpdaterKnob {
+    Version,
+    ManifestUrl,
+    TestPubkey,
+}
+
+fn env_override(knob: UpdaterKnob) -> Option<String> {
+    #[cfg(debug_assertions)]
+    {
+        let name = match knob {
+            UpdaterKnob::Version => "ZOET_UPDATE_TEST_VERSION",
+            UpdaterKnob::ManifestUrl => "ZOET_UPDATE_MANIFEST_URL",
+            UpdaterKnob::TestPubkey => "ZOET_UPDATE_TEST_PUBKEY",
+        };
+        std::env::var(name)
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| app_version.to_string());
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = knob;
+        None
+    }
+}
+
+impl UpdateManager {
+    pub fn new(app_version: &str, data_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        let raw_ver = env_override(UpdaterKnob::Version).unwrap_or_else(|| app_version.to_string());
         let current_ver = parse_semver(&raw_ver);
         let display_ver = current_ver
             .map(|v| v.to_string())
             .unwrap_or_else(|| raw_ver.clone());
 
-        let (manifest_url, allow_localhost) = match std::env::var("ZOET_UPDATE_MANIFEST_URL") {
-            Ok(custom) if !custom.trim().is_empty() => (custom.trim().to_string(), true),
-            _ => (
+        // A custom manifest URL is a test-only escape hatch, so `allow_localhost`
+        // is tied to it: the plain release path never accepts http://127.0.0.1 or
+        // http://localhost download URLs. In release builds `env_override` always
+        // returns `None`, so this branch is unreachable there and the official
+        // GitHub Releases URL is the only channel.
+        let (manifest_url, allow_localhost) = match env_override(UpdaterKnob::ManifestUrl) {
+            Some(custom) => (custom, true),
+            None => (
                 format!("https://github.com/{REPO_SLUG}/releases/latest/download/latest.json"),
                 false,
             ),
         };
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "[updater] manifest channel: {manifest_url} (localhost_allowed={allow_localhost})"
+        );
 
-        let pubkey_b64 = std::env::var("ZOET_UPDATE_TEST_PUBKEY")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| UPDATE_PUBKEY_B64.to_string());
+        let pubkey_b64 =
+            env_override(UpdaterKnob::TestPubkey).unwrap_or_else(|| UPDATE_PUBKEY_B64.to_string());
         let pubkey = decode_verifying_key(&pubkey_b64)
             .expect("embedded updater Ed25519 public key must be valid");
 
@@ -259,9 +299,12 @@ impl UpdateManager {
         if self.current_ver.is_none() {
             return;
         }
-        if cfg!(debug_assertions)
-            && std::env::var_os("ZOET_UPDATE_MANIFEST_URL").is_none()
-            && std::env::var_os("ZOET_UPDATE_TEST_VERSION").is_none()
+        // Debug builds only start the background checker when a test override is
+        // present, so a developer build never talks to the real update channel.
+        // Release builds compile this arm out and always check.
+        #[cfg(debug_assertions)]
+        if env_override(UpdaterKnob::ManifestUrl).is_none()
+            && env_override(UpdaterKnob::Version).is_none()
         {
             return;
         }

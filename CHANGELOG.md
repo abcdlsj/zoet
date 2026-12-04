@@ -2,6 +2,12 @@
 
 All notable changes to Zoet are documented in this file.
 
+## [Unreleased]
+
+### Security
+- Release builds of the desktop app now compile out the updater's test overrides (`ZOET_UPDATE_TEST_VERSION`, `ZOET_UPDATE_MANIFEST_URL`, `ZOET_UPDATE_TEST_PUBKEY`). A shipped binary can no longer be pointed at another update channel, told a fake current version, or handed a different trusted signing key through the process environment; the official GitHub Releases URL is the only channel, and localhost download URLs stay unreachable without a custom manifest.
+- The `Release` workflow gained a `guard` job (`scripts/check-updater-env-gate.sh`) that rejects any env read in `updater.rs` outside `env_override`, plus post-build assertions: the macOS binary and the Windows installer fail the release if those override strings survive into the artifact or if the official update channel URL goes missing.
+
 ## [0.6.1] - 2026-12-03
 
 ### Packaging
