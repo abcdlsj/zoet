@@ -1013,3 +1013,313 @@
     linear-gradient(90deg, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.42) 44%, rgba(0, 0, 0, 0.06) 100%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.36) 0%, rgba(0, 0, 0, 0) 26%, rgba(0, 0, 0, 0.62) 78%, rgba(245, 245, 248, 0.98) 100%);
 }
+
+/* ---------- Pure Glass Cinema: Plugins / Sources Management Page ---------- */
+
+.plugins-stage {
+  background: var(--browse-bg);
+  padding: 32px 32px 64px;
+}
+
+.plugins-header {
+  max-width: 820px;
+  margin: 0 auto 24px;
+}
+
+.plugins-title {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--browse-text);
+}
+
+.plugins-subtitle {
+  font-size: 13.5px;
+  color: var(--browse-text-secondary);
+}
+
+.plugin-list {
+  max-width: 820px;
+  margin: 0 auto;
+  gap: 12px;
+}
+
+.plugin-row {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+  transition:
+    background 150ms ease-out,
+    border-color 150ms ease-out,
+    transform 180ms var(--ease-spring);
+}
+
+.plugin-row:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.plugin-row-icon {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.plugin-badge,
+.plugin-perm {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.plugin-row-actions .ghost-btn {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.plugin-row-actions .ghost-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+.plugins-empty {
+  max-width: 460px;
+  margin: 56px auto;
+  padding: 36px 28px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- Pure Glass Cinema: Dedicated Settings Window ---------- */
+
+.settings-window-shell {
+  background: var(--browse-bg);
+}
+
+.settings-window-bar {
+  height: 54px;
+  background: rgba(0, 0, 0, 0.84);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+}
+
+.settings-window-title {
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.settings-window-shell .segmented {
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.settings-window-shell .segmented-item {
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.68);
+  transition:
+    background 130ms ease-out,
+    color 130ms ease-out;
+}
+
+.settings-window-shell .segmented-item:hover {
+  color: #ffffff;
+}
+
+.settings-window-shell .segmented-item.is-active {
+  background: #ffffff;
+  color: #000000;
+  font-weight: 620;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.settings-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.settings-card {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.13),
+    0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+.settings-item + .settings-item {
+  border-top-color: rgba(255, 255, 255, 0.06);
+}
+
+.settings-window-shell .ghost-btn,
+.settings-window-shell .settings-action-btn {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.settings-window-shell .ghost-btn:hover:not(:disabled),
+.settings-window-shell .settings-action-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.shortcut-keycap {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- Pure Glass Cinema: Command Palette, Modals, Menus & HUD Pills ---------- */
+
+.command-palette,
+.url-modal,
+.player-context-menu,
+.stats-panel {
+  border-radius: 20px;
+  background: rgba(16, 16, 18, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(32px) saturate(145%);
+  -webkit-backdrop-filter: blur(32px) saturate(145%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    0 28px 72px rgba(0, 0, 0, 0.74);
+}
+
+.player-context-menu {
+  border-radius: 16px;
+}
+
+.command-palette-item,
+.ctx-item {
+  border-radius: 10px;
+}
+
+.command-palette-item.is-selected,
+.ctx-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.url-modal-input {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.url-modal-input:focus {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.url-modal-btn {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.085);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.url-modal-btn.is-primary {
+  background: #ffffff;
+  color: #000000;
+  border-color: transparent;
+  font-weight: 620;
+}
+
+.url-modal-btn.is-primary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.90);
+}
+
+.osd-pill,
+.update-pill,
+.browse-toast {
+  border-radius: 999px;
+  background: rgba(16, 16, 18, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
+    0 16px 40px rgba(0, 0, 0, 0.56);
+}
+
+/* Light Mode Graceful Overrides for Unified Desktop Pages & Modals */
+:root[data-theme="light"] .plugin-row,
+:root[data-theme="light"] .plugins-empty,
+:root[data-theme="light"] .settings-card {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="light"] .plugin-row:hover {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="light"] .plugin-row-icon,
+:root[data-theme="light"] .plugin-badge,
+:root[data-theme="light"] .plugin-perm,
+:root[data-theme="light"] .plugin-row-actions .ghost-btn,
+:root[data-theme="light"] .settings-window-shell .ghost-btn,
+:root[data-theme="light"] .settings-window-shell .settings-action-btn,
+:root[data-theme="light"] .shortcut-keycap {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.085);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .settings-window-bar {
+  background: rgba(245, 245, 248, 0.88);
+  border-bottom-color: rgba(0, 0, 0, 0.075);
+}
+
+:root[data-theme="light"] .settings-window-shell .segmented {
+  background: rgba(0, 0, 0, 0.055);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme="light"] .settings-window-shell .segmented-item {
+  color: rgba(22, 22, 26, 0.62);
+}
+
+:root[data-theme="light"] .settings-window-shell .segmented-item.is-active {
+  background: #16161a;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .settings-group-title {
+  color: rgba(22, 22, 26, 0.48);
+}
+
+:root[data-theme="light"] .settings-item + .settings-item {
+  border-top-color: rgba(0, 0, 0, 0.065);
+}
+
+:root[data-theme="light"] .command-palette.is-browse-surface,
+:root[data-theme="light"] .url-modal:not(.is-play) {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(0, 0, 0, 0.10);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="light"] .url-modal:not(.is-play) .url-modal-input {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.10);
+}
+
+:root[data-theme="light"] .url-modal:not(.is-play) .url-modal-btn.is-primary {
+  background: #16161a;
+  color: #ffffff;
+}

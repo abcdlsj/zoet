@@ -42,7 +42,7 @@ function resolvePluginBackground(
   if (rgb) {
     return `rgb(${rgb})`;
   }
-  return style.getPropertyValue("--browse-bg").trim() || "#111114";
+  return style.getPropertyValue("--browse-bg").trim() || "#000000";
 }
 
 /**
@@ -85,17 +85,17 @@ export function collectHostThemeVars(): Record<string, string> {
 
   return {
     "--zoet-bg": resolvePluginBackground(root, style),
-    "--zoet-surface": pick("--browse-surface") || "#18181c",
-    "--zoet-surface-hover": pick("--browse-surface-hover") || "#212127",
-    "--zoet-border": pick("--browse-border") || "rgba(255, 255, 255, 0.08)",
-    "--zoet-text": pick("--browse-text") || "#f5f5f7",
-    "--zoet-text-secondary": pick("--browse-text-secondary") || "#a1a1aa",
-    "--zoet-accent": pick("--browse-accent") || "#f5f5f7",
-    "--zoet-accent-fg": pick("--browse-accent-fg") || "#111114",
+    "--zoet-surface": pick("--browse-surface") || "rgba(255, 255, 255, 0.045)",
+    "--zoet-surface-hover": pick("--browse-surface-hover") || "rgba(255, 255, 255, 0.09)",
+    "--zoet-border": pick("--browse-border") || "rgba(255, 255, 255, 0.085)",
+    "--zoet-text": pick("--browse-text") || "#ffffff",
+    "--zoet-text-secondary": pick("--browse-text-secondary") || "rgba(255, 255, 255, 0.64)",
+    "--zoet-accent": pick("--browse-accent") || "#ffffff",
+    "--zoet-accent-fg": pick("--browse-accent-fg") || "#000000",
     "--zoet-font-sans": pick("--font-sans"),
     "--zoet-font-mono": pick("--font-mono"),
     "--zoet-radius-card": "12px",
-    "--zoet-radius-btn": "8px",
+    "--zoet-radius-btn": "999px",
     "--zoet-platform": root.dataset.platform || "desktop",
     "--zoet-safe-top": pick("--safe-top") || "0px",
     "--zoet-safe-bottom": pick("--safe-bottom") || "0px",
