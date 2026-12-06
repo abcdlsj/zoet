@@ -1300,19 +1300,10 @@
   color: var(--ios-label-secondary);
 }
 
-.mobile-plugins-embed .plugin-badge {
-  border-color: var(--ios-separator);
-  color: var(--ios-label-secondary);
-}
-
-.mobile-plugins-embed .plugin-badge.is-official {
-  background: var(--ios-label);
-  border-color: transparent;
-  color: var(--ios-canvas);
-}
-
+.mobile-plugins-embed .plugin-badge,
+.mobile-plugins-embed .plugin-badge.is-official,
 .mobile-plugins-embed .plugin-perm {
-  background: var(--ios-fill-subtle);
+  background: transparent;
   border: none;
   color: var(--ios-label-secondary);
 }

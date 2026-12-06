@@ -1630,15 +1630,10 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  background: var(--browse-surface-subtle);
-  border: 1px solid var(--browse-border);
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1;
-  color: var(--browse-text);
+  color: var(--browse-text-secondary);
   white-space: nowrap;
 }
 
@@ -2612,24 +2607,23 @@ input:focus-visible {
 }
 
 .plugin-badge {
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: 0.015em;
-  height: 19px;
-  padding: 0 7px;
-  border-radius: 999px;
-  border: 1px solid var(--browse-border);
   color: var(--browse-text-secondary);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+}
+
+.plugin-badge::before {
+  content: "·";
+  margin-right: 6px;
+  opacity: 0.45;
 }
 
 .plugin-badge.is-official {
-  background: var(--browse-accent);
-  border-color: transparent;
-  color: var(--browse-accent-fg);
+  color: var(--browse-text-secondary);
 }
 
 .plugin-row-desc {
@@ -2641,22 +2635,23 @@ input:focus-visible {
 .plugin-row-perms {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 0;
   margin-top: 2px;
 }
 
 .plugin-perm {
   font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  height: 21px;
-  padding: 0 7px;
-  border-radius: 6px;
-  background: var(--browse-surface-subtle);
-  border: 1px solid var(--browse-border);
-  color: var(--browse-text-secondary);
+  font-weight: 480;
+  line-height: 1.4;
+  color: var(--browse-text-tertiary);
   display: inline-flex;
   align-items: center;
+}
+
+.plugin-perm:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px;
+  opacity: 0.45;
 }
 
 .plugin-row-actions {
@@ -3405,12 +3400,7 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--browse-border);
-  background: var(--browse-surface);
+  gap: 6px;
   font-size: 11.5px;
   line-height: 1;
   color: var(--browse-text-secondary);
@@ -3421,6 +3411,10 @@ input:focus-visible {
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--browse-border);
+  background: var(--browse-surface-subtle);
   color: var(--browse-text);
 }
 

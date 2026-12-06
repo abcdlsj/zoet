@@ -27,7 +27,6 @@ import {
   PlayIcon,
   RestoreIcon,
   SearchIcon,
-  ServerIcon,
   SettingsIcon,
   VolumeIcon,
 } from "./Icons";
@@ -234,18 +233,6 @@ export function BrowseView(props: BrowseViewProps) {
       : props.plugins.find((p) => p.id === props.activeTab && p.enabled),
   );
   const modKey = () => (props.os === "macos" ? "⌘" : "Ctrl+");
-
-  /** First enabled source that has reported a connected status label (e.g. Emby server name). */
-  const primarySourceStatus = createMemo(() => {
-    for (const plugin of enabledPlugins()) {
-      const summary = props.hubSummaries[plugin.id];
-      const statusText = summary?.statusText?.trim();
-      if (statusText) {
-        return { pluginId: plugin.id, pluginName: plugin.name, label: statusText };
-      }
-    }
-    return null;
-  });
 
   /** Build unified entries from Emby/WebDAV hub summaries + local recent files. */
   const hubEntries = createMemo<UnifiedContinueEntry[]>(() => {
@@ -476,20 +463,6 @@ export function BrowseView(props: BrowseViewProps) {
               status={props.updateStatus!}
               onActivate={() => props.onActivateUpdate?.()}
             />
-          </Show>
-
-          <Show when={primarySourceStatus()}>
-            {(status) => (
-              <button
-                type="button"
-                class="browse-source-pill"
-                title={t("browse.openSource", { name: status().pluginName })}
-                onClick={() => props.onSelectTab(status().pluginId)}
-              >
-                <ServerIcon size={12} class="browse-source-icon" />
-                <span class="browse-source-label">{status().label}</span>
-              </button>
-            )}
           </Show>
 
           <button
