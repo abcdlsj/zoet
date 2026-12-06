@@ -1,5 +1,6 @@
 import { formatSpeed } from "./format";
 import { formatMessage, type Locale } from "./i18n";
+import { formatTrackDisplayName } from "./trackLanguage";
 import type { PlayerMenuAction } from "./playerMenu";
 import { formatUpscaleBypassReason, isUpscaleUnavailable } from "./upscaleBadge";
 import type { MediaTrack, PlaybackSnapshot, UpscalePreset, UpscaleStatus } from "./types";
@@ -53,12 +54,10 @@ function formatDelayMs(seconds: number): string {
   return `${ms > 0 ? "+" : ""}${ms} ms`;
 }
 
-function formatTrackLabel(track: MediaTrack): string {
+function formatTrackLabel(track: MediaTrack, locale: Locale): string {
   const parts: string[] = [];
-  if (track.title) parts.push(track.title);
-  if (track.lang && !parts.some((p) => p.toLowerCase() === track.lang?.toLowerCase())) {
-    parts.push(track.lang.toUpperCase());
-  }
+  const name = formatTrackDisplayName(track, locale, "");
+  if (name) parts.push(name);
   if (track.codec) parts.push(track.codec);
   if (track.external) parts.push("external");
   return parts.length > 0 ? `#${track.id} ${parts.join(" · ")}` : `Track ${track.id}`;
@@ -205,7 +204,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         ...audioTracks.map<ContextMenuNode>((t) => ({
           kind: "action",
           id: `audio:${t.id}`,
-          label: formatTrackLabel(t),
+          label: formatTrackLabel(t, loc),
           checked: snap.activeAudioId === t.id,
           action: { type: "audioTrack", id: t.id },
         })),
@@ -282,7 +281,7 @@ export function buildPlayerContextMenu(input: PlayerContextMenuInput): ContextMe
         ...subTracks.map<ContextMenuNode>((t) => ({
           kind: "action",
           id: `sub:${t.id}`,
-          label: formatTrackLabel(t),
+          label: formatTrackLabel(t, loc),
           checked: snap.activeSubId === t.id,
           action: { type: "subTrack", id: t.id },
         })),

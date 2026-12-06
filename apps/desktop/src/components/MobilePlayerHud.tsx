@@ -6,6 +6,7 @@ import type {
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { formatRemainingTime, formatSignedSeconds, formatSpeed, formatTimecode } from "../lib/format";
 import { currentLocale, t, type MessageKey } from "../lib/i18n";
+import { formatTrackDisplayName } from "../lib/trackLanguage";
 import * as ipc from "../lib/ipc";
 import {
   formatUpscaleBypassReason,
@@ -1259,9 +1260,11 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                       }}
                     >
                       <span>
-                        {track.title ||
-                          track.lang?.toUpperCase() ||
-                          t("mobilePlayer.subtitleFallback", { id: track.id })}
+                        {formatTrackDisplayName(
+                          track,
+                          currentLocale(),
+                          t("mobilePlayer.subtitleFallback", { id: track.id }),
+                        )}
                       </span>
                       <Show
                         when={
@@ -1350,9 +1353,11 @@ export function MobilePlayerHud(props: MobilePlayerHudProps) {
                         onClick={() => props.onSelectAudioTrack(track.id)}
                       >
                         <span>
-                          {track.title ||
-                            track.lang?.toUpperCase() ||
-                            t("mobilePlayer.audioFallback", { id: track.id })}
+                          {formatTrackDisplayName(
+                            track,
+                            currentLocale(),
+                            t("mobilePlayer.audioFallback", { id: track.id }),
+                          )}
                         </span>
                         <Show when={props.snapshot.activeAudioId === track.id}>
                           <CheckIcon size={16} />

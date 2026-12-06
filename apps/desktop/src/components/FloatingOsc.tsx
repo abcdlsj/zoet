@@ -7,6 +7,7 @@ import {
   formatTimecode,
 } from "../lib/format";
 import { currentLocale, t, type MessageKey } from "../lib/i18n";
+import { formatTrackDisplayName } from "../lib/trackLanguage";
 import {
   formatUpscaleBypassReason,
   isUpscaleUnavailable,
@@ -306,13 +307,7 @@ export function FloatingOsc(props: FloatingOscProps) {
   }
 
   function trackLabel(track: MediaTrack, fallbackPrefix: string): string {
-    const parts: string[] = [];
-    if (track.title) parts.push(track.title);
-    if (track.lang && !parts.some((p) => p.toLowerCase() === track.lang?.toLowerCase())) {
-      parts.push(track.lang.toUpperCase());
-    }
-    if (parts.length === 0) parts.push(`${fallbackPrefix} ${track.id}`);
-    return parts.join(" · ");
+    return formatTrackDisplayName(track, currentLocale(), `${fallbackPrefix} ${track.id}`);
   }
 
   function trackMetaBadge(track: MediaTrack): string | null {

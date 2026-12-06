@@ -32,6 +32,7 @@ import { PlayerContextMenu } from "./components/PlayerContextMenu";
 import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
 import type { CommandItem } from "./lib/commandPalette";
+import { formatTrackDisplayName, formatTrackLanguage } from "./lib/trackLanguage";
 import { classifyDroppedPaths } from "./lib/dropClassifier";
 import {
   classifyPlayWheel,
@@ -164,10 +165,8 @@ function describeTrackChoice(
   const track = tracks.find((tr) => tr.trackType === kind && tr.id === id);
   if (!track) return `Track ${id}`;
   const parts: string[] = [];
-  if (track.title) parts.push(track.title);
-  if (track.lang && !parts.some((p) => p.toLowerCase() === track.lang?.toLowerCase())) {
-    parts.push(track.lang.toUpperCase());
-  }
+  const name = formatTrackDisplayName(track, currentLocale(), "");
+  if (name) parts.push(name);
   if (track.codec) parts.push(track.codec.toUpperCase());
   return parts.length > 0 ? parts.join(" · ") : `Track ${id}`;
 }
@@ -1743,7 +1742,16 @@ export function App() {
             label: t("palette.subTrackItem", { name: desc }),
             category: "Tracks",
             active: snap.activeSubId === tr.id,
-            keywords: ["subtitle", "sub", "字幕", tr.lang ?? "", tr.codec ?? "", tr.title ?? ""],
+            keywords: [
+              "subtitle",
+              "sub",
+              "字幕",
+              tr.lang ?? "",
+              formatTrackLanguage(tr.lang, "zh") ?? "",
+              formatTrackLanguage(tr.lang, "en") ?? "",
+              tr.codec ?? "",
+              tr.title ?? "",
+            ],
             run: () => runPlayerMenuAction({ type: "subTrack", id: tr.id }),
           });
         }
@@ -1756,7 +1764,18 @@ export function App() {
           label: t("palette.audioTrackItem", { name: desc }),
           category: "Tracks",
           active: snap.activeAudioId === tr.id,
-          keywords: ["audio", "sound", "track", "音轨", "音频", tr.lang ?? "", tr.codec ?? "", tr.title ?? ""],
+          keywords: [
+            "audio",
+            "sound",
+            "track",
+            "音轨",
+            "音频",
+            tr.lang ?? "",
+            formatTrackLanguage(tr.lang, "zh") ?? "",
+            formatTrackLanguage(tr.lang, "en") ?? "",
+            tr.codec ?? "",
+            tr.title ?? "",
+          ],
           run: () => runPlayerMenuAction({ type: "audioTrack", id: tr.id }),
         });
       }
