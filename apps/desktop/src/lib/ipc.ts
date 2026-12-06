@@ -523,6 +523,24 @@ export async function listenHubSummaryUpdated(
   );
 }
 
+export async function listenPluginsChanged(
+  onChange: (plugins: PluginDescriptor[]) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PluginDescriptor[]>("zoet://plugins-changed", (ev) => {
+    onChange(ev.payload);
+  });
+}
+
+export async function listenPluginDataCleared(
+  onCleared: (pluginId: string) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string>("zoet://plugin-data-cleared", (ev) => {
+    onCleared(ev.payload);
+  });
+}
+
 // ---------- iOS Native Controls & Events ----------
 
 export async function iosStartPip(): Promise<void> {

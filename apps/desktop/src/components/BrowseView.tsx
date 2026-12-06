@@ -30,7 +30,6 @@ import {
   SettingsIcon,
   VolumeIcon,
 } from "./Icons";
-import { PluginsView } from "./PluginsView";
 import { UpdatePill } from "./UpdatePill";
 
 /** Zoet's own home view (unified cinema stage: Emby/WebDAV + local files). */
@@ -79,7 +78,7 @@ interface BrowseViewProps {
   updateStatus?: UpdateStatus;
   onActivateUpdate?: () => void;
   onOpenSettings: () => void;
-  onOpenCommandPalette: () => void;
+  onOpenGlobalSearch: () => void;
   onOpenUrlDialog: () => void;
   onSelectTab: (tabId: string) => void;
   onOpenHubItem: (
@@ -87,7 +86,7 @@ interface BrowseViewProps {
     item: HubPreviewItem,
     actionOverride?: "open" | "play",
   ) => void;
-  onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
+  onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement, loaded?: boolean) => void;
   onTogglePluginEnabled: (pluginId: string, enabled: boolean) => void;
   onClearPluginData: (pluginId: string) => void;
   onOpenDialog: () => void;
@@ -225,10 +224,9 @@ export function BrowseView(props: BrowseViewProps) {
   }
 
   const isHome = () => props.activeTab === HOME_TAB;
-  const isPluginsList = () => props.activeTab === PLUGINS_TAB;
   const enabledPlugins = createMemo(() => props.plugins.filter((p) => p.enabled));
   const openedPlugin = createMemo(() =>
-    isHome() || isPluginsList()
+    isHome()
       ? undefined
       : props.plugins.find((p) => p.id === props.activeTab && p.enabled),
   );
@@ -447,14 +445,6 @@ export function BrowseView(props: BrowseViewProps) {
               </button>
             )}
           </For>
-          <button
-            type="button"
-            class="browse-nav-item"
-            classList={{ "is-active": isPluginsList() }}
-            onClick={() => props.onSelectTab(PLUGINS_TAB)}
-          >
-            {t("browse.sources")}
-          </button>
         </nav>
 
         <div class="browse-strip-actions">
@@ -468,9 +458,9 @@ export function BrowseView(props: BrowseViewProps) {
           <button
             type="button"
             class="icon-btn glass-circle-btn"
-            title={t("browse.commandPaletteTip", { mod: modKey() })}
-            aria-label={t("browse.hintCommandPalette")}
-            onClick={props.onOpenCommandPalette}
+            title={t("browse.globalSearchTip", { mod: modKey() })}
+            aria-label={t("browse.globalSearch")}
+            onClick={props.onOpenGlobalSearch}
           >
             <SearchIcon size={15} />
           </button>
@@ -929,16 +919,6 @@ export function BrowseView(props: BrowseViewProps) {
             </Show>
           </main>
 
-          <Show when={isPluginsList()}>
-            <PluginsView
-              plugins={props.plugins}
-              busyPluginId={props.busyPluginId}
-              onOpen={props.onSelectTab}
-              onToggleEnabled={props.onTogglePluginEnabled}
-              onClearData={props.onClearPluginData}
-            />
-          </Show>
-
           {/* Persistent Sandboxed Plugin Iframes (kept mounted across Play Mode transitions) */}
           <For each={enabledPlugins()}>
             {(plugin) => (
@@ -949,8 +929,8 @@ export function BrowseView(props: BrowseViewProps) {
                   src={plugin.entryUrl}
                   title={plugin.name}
                   sandbox="allow-scripts allow-forms"
-                  ref={(el) => props.onRegisterPluginIframe(plugin.id, el)}
-                  onLoad={(e) => props.onRegisterPluginIframe(plugin.id, e.currentTarget)}
+                  ref={(el) => props.onRegisterPluginIframe(plugin.id, el, false)}
+                  onLoad={(e) => props.onRegisterPluginIframe(plugin.id, e.currentTarget, true)}
                 />
               </Show>
             )}

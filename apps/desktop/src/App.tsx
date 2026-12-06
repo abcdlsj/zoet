@@ -3,6 +3,7 @@ import type {
   HubPreviewItem,
   PlaySessionPayload,
   PluginHubSummary,
+  PluginSearchItem,
   TimelineMarker,
 } from "@zoet/plugin-sdk";
 import {
@@ -17,6 +18,7 @@ import {
 import { BrowseView, type ThumbnailEntry, HOME_TAB, PLUGINS_TAB } from "./components/BrowseView";
 import { CommandPalette } from "./components/CommandPalette";
 import { FloatingOsc, type ActivePopover } from "./components/FloatingOsc";
+import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { MobilePlayerHud } from "./components/MobilePlayerHud";
 import {
   MOBILE_HUB_TAB,
@@ -203,7 +205,10 @@ export function App() {
   const [activePopover, setActivePopover] = createSignal<ActivePopover>("none");
   const [contextMenu, setContextMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = createSignal(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = createSignal(false);
   const [urlModalOpen, setUrlModalOpen] = createSignal(false);
+  const loadedPluginIds = new Set<string>();
+  const pluginReadyWaiters = new Map<string, Array<() => void>>();
   const [browseToast, setBrowseToast] = createSignal<string | null>(null);
   const [miniCorner, setMiniCorner] = createSignal<MiniPlayerCorner>(loadMiniPlayerCorner());
   const [miniDragRect, setMiniDragRect] = createSignal<ViewportRect | null>(null);
@@ -568,6 +573,7 @@ export function App() {
         activePopover() !== "none" ||
         contextMenu() !== null ||
         commandPaletteOpen() ||
+        globalSearchOpen() ||
         urlModalOpen(),
     });
   }
@@ -576,6 +582,7 @@ export function App() {
     if (isIos()) return;
     setActivePopover("none");
     setContextMenu(null);
+    setGlobalSearchOpen(false);
     setUrlModalOpen(false);
     setCommandPaletteOpen(true);
     applyHudLockPatch({ popoverOpen: true });
@@ -587,11 +594,35 @@ export function App() {
     syncOverlayLock();
   }
 
+  function openGlobalSearch() {
+    if (isIos() || mode() === "play") return;
+    setActivePopover("none");
+    setContextMenu(null);
+    setCommandPaletteOpen(false);
+    setUrlModalOpen(false);
+    // Ensure enabled plugins are mounted so they can respond to `hub:search` queries immediately.
+    const toMount = plugins()
+      .filter((p) => p.enabled && !mountedPluginIds().includes(p.id))
+      .map((p) => p.id);
+    if (toMount.length > 0) {
+      setMountedPluginIds((prev) => [...prev, ...toMount]);
+    }
+    setGlobalSearchOpen(true);
+    applyHudLockPatch({ popoverOpen: true });
+  }
+
+  function closeGlobalSearch() {
+    if (!globalSearchOpen()) return;
+    setGlobalSearchOpen(false);
+    syncOverlayLock();
+  }
+
   function openUrlModal() {
     if (isIos()) return;
     setActivePopover("none");
     setContextMenu(null);
     setCommandPaletteOpen(false);
+    setGlobalSearchOpen(false);
     setUrlModalOpen(true);
     applyHudLockPatch({ popoverOpen: true });
   }
@@ -809,12 +840,71 @@ export function App() {
   function handleRegisterPluginIframe(pluginId: string, iframe: HTMLIFrameElement, loaded = false) {
     pluginBridge.registerIframe(pluginId, iframe);
     if (loaded) {
+      loadedPluginIds.add(pluginId);
+      const waiters = pluginReadyWaiters.get(pluginId);
+      if (waiters) {
+        pluginReadyWaiters.delete(pluginId);
+        for (const resolve of waiters) resolve();
+      }
       const pending = pendingHubOpens.get(pluginId);
       if (pending) {
         pendingHubOpens.delete(pluginId);
         pluginBridge.emitHubOpen(pluginId, pending);
       }
     }
+  }
+
+  async function waitForPluginIframe(pluginId: string, timeoutMs = 2500): Promise<boolean> {
+    if (loadedPluginIds.has(pluginId) && pluginBridge.hasIframe(pluginId)) return true;
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        const list = pluginReadyWaiters.get(pluginId);
+        if (list) {
+          const next = list.filter((fn) => fn !== onReady);
+          if (next.length > 0) pluginReadyWaiters.set(pluginId, next);
+          else pluginReadyWaiters.delete(pluginId);
+        }
+        resolve(loadedPluginIds.has(pluginId) && pluginBridge.hasIframe(pluginId));
+      }, timeoutMs);
+      const onReady = () => {
+        clearTimeout(timer);
+        // Give the plugin's onMount a tick to register its `hub.onSearch` listener.
+        setTimeout(() => resolve(true), 140);
+      };
+      const existing = pluginReadyWaiters.get(pluginId) ?? [];
+      existing.push(onReady);
+      pluginReadyWaiters.set(pluginId, existing);
+    });
+  }
+
+  async function handleSearchPlugin(
+    pluginId: string,
+    query: string,
+    limit = 12,
+  ): Promise<PluginSearchItem[]> {
+    const plugin = plugins().find((p) => p.id === pluginId && p.enabled);
+    if (!plugin) return [];
+    if (!mountedPluginIds().includes(pluginId)) {
+      setMountedPluginIds((prev) => [...prev, pluginId]);
+    }
+    const ready = await waitForPluginIframe(pluginId);
+    if (!ready) return [];
+    return pluginBridge.searchPlugin(pluginId, query, limit);
+  }
+
+  function handleOpenPluginSearchItem(pluginId: string, item: PluginSearchItem) {
+    handleOpenHubItem(
+      pluginId,
+      {
+        id: item.id,
+        title: item.title,
+        subtitle: item.subtitle,
+        artworkUrl: item.artworkUrl,
+        aspect: item.aspect,
+        actionKind: item.actionKind ?? "open",
+      },
+      item.actionKind ?? "open",
+    );
   }
 
   function handleOpenHubItem(
@@ -862,10 +952,11 @@ export function App() {
 
   /** Tears down a plugin's iframe so its next open starts from a clean load. */
   function unmountPlugin(pluginId: string) {
+    loadedPluginIds.delete(pluginId);
     pluginBridge.unregisterIframe(pluginId);
     setMountedPluginIds((prev) => prev.filter((id) => id !== pluginId));
     if (activeTab() === pluginId) {
-      setActiveTab(isIos() ? MOBILE_HUB_TAB : PLUGINS_TAB);
+      setActiveTab(isIos() ? MOBILE_HUB_TAB : HOME_TAB);
     }
   }
 
@@ -1843,9 +1934,8 @@ export function App() {
         id: "cmd:nav-plugins",
         label: t("palette.managePlugins"),
         category: "Navigation",
-        active: activeTab() === PLUGINS_TAB,
-        keywords: ["plugins", "extensions", "sources", "插件"],
-        run: () => handleSelectTab(PLUGINS_TAB),
+        keywords: ["plugins", "extensions", "sources", "插件", "媒体源"],
+        run: () => void ipc.openSettingsWindow(),
       });
 
       for (const p of plugins()) {
@@ -2119,11 +2209,19 @@ export function App() {
       return;
     }
 
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && !isIos() && mode() !== "play") {
+      e.preventDefault();
+      if (globalSearchOpen()) closeGlobalSearch();
+      else openGlobalSearch();
+      return;
+    }
+
     // Yield keyboard shortcuts while a modal dialog or context menu owns focus.
-    if (commandPaletteOpen() || urlModalOpen() || contextMenu() !== null) {
+    if (commandPaletteOpen() || globalSearchOpen() || urlModalOpen() || contextMenu() !== null) {
       if (e.key === "Escape") {
         e.preventDefault();
         if (commandPaletteOpen()) closeCommandPalette();
+        else if (globalSearchOpen()) closeGlobalSearch();
         else if (urlModalOpen()) closeUrlModal();
         else closeContextMenu();
       }
@@ -2355,6 +2453,8 @@ export function App() {
     let unlistenMenu: (() => void) | undefined;
     let unlistenSettings: (() => void) | undefined;
     let unlistenHubSummary: (() => void) | undefined;
+    let unlistenPluginsChanged: (() => void) | undefined;
+    let unlistenPluginDataCleared: (() => void) | undefined;
     let unlistenIosRemote: (() => void) | undefined;
     let unlistenWindowHidden: (() => void) | undefined;
     let disposed = false;
@@ -2368,6 +2468,8 @@ export function App() {
         menuCleanup,
         settingsCleanup,
         hubSummaryCleanup,
+        pluginsChangedCleanup,
+        pluginDataClearedCleanup,
         iosRemoteCleanup,
         windowHiddenCleanup,
       ] = await Promise.all([
@@ -2403,6 +2505,25 @@ export function App() {
         ipc.listenHubSummaryUpdated((pluginId, summary) => {
           setHubSummaries((prev) => ({ ...prev, [pluginId]: summary }));
         }),
+        ipc.listenPluginsChanged((nextPlugins) => {
+          setPlugins(nextPlugins);
+          for (const p of nextPlugins) {
+            if (!p.enabled && (mountedPluginIds().includes(p.id) || activeTab() === p.id)) {
+              unmountPlugin(p.id);
+            }
+          }
+        }),
+        ipc.listenPluginDataCleared((pluginId) => {
+          setHubSummaries((prev) => {
+            if (!(pluginId in prev)) return prev;
+            const next = { ...prev };
+            delete next[pluginId];
+            return next;
+          });
+          if (mountedPluginIds().includes(pluginId) || activeTab() === pluginId) {
+            unmountPlugin(pluginId);
+          }
+        }),
         ipc.listenIosRemoteCommand((command) => {
           if (command === "next") triggerPluginEpisode("next");
           else if (command === "prev") triggerPluginEpisode("prev");
@@ -2425,6 +2546,8 @@ export function App() {
         menuCleanup();
         settingsCleanup();
         hubSummaryCleanup();
+        pluginsChangedCleanup();
+        pluginDataClearedCleanup();
         iosRemoteCleanup();
         windowHiddenCleanup();
         return;
@@ -2436,6 +2559,8 @@ export function App() {
       unlistenUpscale = upscaleCleanup;
       unlistenSettings = settingsCleanup;
       unlistenHubSummary = hubSummaryCleanup;
+      unlistenPluginsChanged = pluginsChangedCleanup;
+      unlistenPluginDataCleared = pluginDataClearedCleanup;
       unlistenIosRemote = iosRemoteCleanup;
       unlistenWindowHidden = windowHiddenCleanup;
 
@@ -2572,6 +2697,8 @@ export function App() {
       unlistenMenu?.();
       unlistenSettings?.();
       unlistenHubSummary?.();
+      unlistenPluginsChanged?.();
+      unlistenPluginDataCleared?.();
       unlistenIosRemote?.();
       unlistenWindowHidden?.();
       pluginBridge.dispose();
@@ -2626,11 +2753,13 @@ export function App() {
             updateStatus={autoUpdate.status()}
             onActivateUpdate={() => void autoUpdate.triggerUpdate()}
             onOpenSettings={() => void ipc.openSettingsWindow()}
-            onOpenCommandPalette={openCommandPalette}
+            onOpenGlobalSearch={openGlobalSearch}
             onOpenUrlDialog={openUrlModal}
             onSelectTab={handleSelectTab}
             onOpenHubItem={handleOpenHubItem}
-            onRegisterPluginIframe={(id, iframe) => handleRegisterPluginIframe(id, iframe, true)}
+            onRegisterPluginIframe={(id, iframe, loaded) =>
+              handleRegisterPluginIframe(id, iframe, Boolean(loaded))
+            }
             onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
             onClearPluginData={(id) => void handleClearPluginData(id)}
             onOpenDialog={handleOpenDialog}
@@ -2976,7 +3105,21 @@ export function App() {
         </Show>
       </Show>
 
-      {/* Browse / Mini-Player Command Palette & Open Stream URL modals */}
+      {/* Browse / Mini-Player Global Search, Command Palette & Open Stream URL modals */}
+      <Show when={!isIos() && mode() !== "play" && globalSearchOpen()}>
+        <GlobalSearchModal
+          os={os()}
+          recentItems={recentItems()}
+          thumbnails={thumbnails()}
+          enabledPlugins={plugins().filter((p) => p.enabled)}
+          searchPlugin={handleSearchPlugin}
+          onOpenRecent={(item) => void openPath(item.path, item.lastPosition)}
+          onOpenPluginItem={handleOpenPluginSearchItem}
+          onOpenCommandPalette={openCommandPalette}
+          onClose={closeGlobalSearch}
+        />
+      </Show>
+
       <Show when={!isIos() && mode() !== "play" && commandPaletteOpen()}>
         <CommandPalette
           commands={paletteCommands()}

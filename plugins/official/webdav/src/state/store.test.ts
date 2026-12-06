@@ -69,6 +69,7 @@ function createMockHost(fetchHandler: (req: HostHttpRequest) => Promise<HostHttp
     hub: {
       publishSummary: async () => {},
       onOpen: () => () => {},
+      onSearch: () => () => {},
     },
     onThemeChange: () => () => {},
     onLocaleChange: () => () => {},

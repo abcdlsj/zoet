@@ -49,6 +49,7 @@ function createFakeHost(
     hub: {
       publishSummary: async () => {},
       onOpen: () => () => {},
+      onSearch: () => () => {},
     },
     onThemeChange: () => () => {},
     onLocaleChange: () => () => {},

@@ -1280,6 +1280,7 @@ pub async fn list_plugins(state: State<'_, AppState>) -> Result<Vec<PluginDescri
 
 #[tauri::command]
 pub async fn set_plugin_enabled(
+    app: AppHandle,
     state: State<'_, AppState>,
     plugin_id: String,
     enabled: bool,
@@ -1295,11 +1296,14 @@ pub async fn set_plugin_enabled(
         .plugin_storage
         .list_disabled_plugins()
         .map_err(|e| e.to_string())?;
-    Ok(state.plugins.list_with_state(&disabled))
+    let list = state.plugins.list_with_state(&disabled);
+    let _ = app.emit("zoet://plugins-changed", &list);
+    Ok(list)
 }
 
 #[tauri::command]
 pub async fn clear_plugin_data(
+    app: AppHandle,
     state: State<'_, AppState>,
     plugin_id: String,
 ) -> Result<(), String> {
@@ -1309,7 +1313,9 @@ pub async fn clear_plugin_data(
     state
         .plugin_storage
         .clear_plugin(&plugin_id)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("zoet://plugin-data-cleared", &plugin_id);
+    Ok(())
 }
 
 #[tauri::command]

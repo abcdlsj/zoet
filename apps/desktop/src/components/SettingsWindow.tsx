@@ -1,6 +1,7 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import {
   applyLanguagePreference,
+  currentLocale,
   LANGUAGE_PREFERENCES,
   LOCALE_NATIVE_LABELS,
   t,
@@ -8,6 +9,7 @@ import {
 } from "../lib/i18n";
 import * as ipc from "../lib/ipc";
 import type { DefaultMediaHandlerStatus } from "../lib/ipc";
+import { describePermissions } from "../lib/pluginPermissions";
 import { clearRecentMedia } from "../lib/recentStore";
 import {
   applyWindowOpacity,
@@ -26,10 +28,15 @@ import {
   type AppSettings,
   type HudAutoHideMs,
 } from "../lib/settingsStore";
-import { INITIAL_UPDATE_STATUS, type UpdateStatus, type UpscalePreset } from "../lib/types";
-import { CheckIcon, CloseIcon } from "./Icons";
+import {
+  INITIAL_UPDATE_STATUS,
+  type PluginDescriptor,
+  type UpdateStatus,
+  type UpscalePreset,
+} from "../lib/types";
+import { CheckIcon, CloseIcon, PluginsIcon } from "./Icons";
 
-type SettingsTab = "general" | "shortcuts";
+type SettingsTab = "general" | "sources" | "shortcuts";
 
 function languageLabel(pref: LanguagePreference): string {
   if (pref === "system") return t("settings.languageSystem");
@@ -67,6 +74,7 @@ function buildShortcutGroups(isMac: boolean): ShortcutDocGroup[] {
     {
       title: t("shortcuts.groupGlobal"),
       items: [
+        { action: t("shortcuts.globalSearch"), keys: `${mod}F` },
         { action: t("shortcuts.commandPalette"), keys: `${mod}K` },
         { action: t("shortcuts.openLocal"), keys: `${mod}O` },
         { action: t("shortcuts.openUrl"), keys: `${mod}U` },
@@ -125,8 +133,12 @@ export function SettingsWindow() {
   const [entering, setEntering] = createSignal(false);
   const [updateStatus, setUpdateStatus] = createSignal<UpdateStatus>(INITIAL_UPDATE_STATUS);
   const [checkingUpdate, setCheckingUpdate] = createSignal(false);
+  const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
+  const [busyPluginId, setBusyPluginId] = createSignal<string | null>(null);
+  const [armedClearPluginId, setArmedClearPluginId] = createSignal<string | null>(null);
   let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
+  let clearPluginArmTimer: ReturnType<typeof setTimeout> | undefined;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
   let resetNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   let enterRafId: number | undefined;
@@ -266,16 +278,49 @@ export function SettingsWindow() {
     }
   }
 
+  async function handleTogglePluginEnabled(pluginId: string, enabled: boolean) {
+    if (busyPluginId()) return;
+    setBusyPluginId(pluginId);
+    try {
+      const next = await ipc.setPluginEnabled(pluginId, enabled);
+      setPlugins(next);
+    } catch (err) {
+      console.error("Failed to toggle media source", err);
+    } finally {
+      setBusyPluginId(null);
+    }
+  }
+
+  async function handleClearPluginData(pluginId: string) {
+    if (clearPluginArmTimer) clearTimeout(clearPluginArmTimer);
+    if (armedClearPluginId() === pluginId) {
+      setArmedClearPluginId(null);
+      setBusyPluginId(pluginId);
+      try {
+        await ipc.clearPluginData(pluginId);
+      } catch (err) {
+        console.error("Failed to clear media source data", err);
+      } finally {
+        setBusyPluginId(null);
+      }
+      return;
+    }
+    setArmedClearPluginId(pluginId);
+    clearPluginArmTimer = setTimeout(() => setArmedClearPluginId(null), 3000);
+  }
+
   onMount(() => {
     void (async () => {
-      const [info, handlerStatus, updStatus] = await Promise.all([
+      const [info, handlerStatus, updStatus, pluginList] = await Promise.all([
         ipc.getPlatformInfo(),
         ipc.getDefaultMediaHandlerStatus().catch(() => null),
         ipc.updaterGetStatus().catch(() => INITIAL_UPDATE_STATUS),
+        ipc.listPlugins().catch(() => [] as PluginDescriptor[]),
       ]);
       setOs(info.os);
       setDefaultHandler(handlerStatus);
       setUpdateStatus(updStatus);
+      setPlugins(pluginList);
       document.documentElement.dataset.glass = info.glassMaterial;
       requestAnimationFrame(() => {
         void ipc.revealSettingsWindow();
@@ -300,6 +345,11 @@ export function SettingsWindow() {
       }
       if (mod && e.key === "2") {
         e.preventDefault();
+        setTab("sources");
+        return;
+      }
+      if (mod && e.key === "3") {
+        e.preventDefault();
         setTab("shortcuts");
         return;
       }
@@ -314,12 +364,19 @@ export function SettingsWindow() {
     let unlisten: (() => void) | undefined;
     let unlistenShown: (() => void) | undefined;
     let unlistenUpdater: (() => void) | undefined;
+    let unlistenPlugins: (() => void) | undefined;
     let disposed = false;
     void ipc.listenSettingsChanged((incoming) => {
       setSettings(normalizeAppSettings(incoming));
     }).then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
+    });
+    void ipc.listenPluginsChanged((next) => {
+      setPlugins(next);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenPlugins = fn;
     });
     void ipc.listenUpdaterStatus((st) => {
       setUpdateStatus(st);
@@ -331,6 +388,7 @@ export function SettingsWindow() {
       const fresh = loadAppSettings();
       setSettings(fresh);
       setArmedClearHistory(false);
+      setArmedClearPluginId(null);
       setArmedReset(false);
       setDefaultHandlerError(null);
       triggerEntrance();
@@ -340,6 +398,10 @@ export function SettingsWindow() {
       );
       void ipc.updaterGetStatus().then(
         (status) => setUpdateStatus(status),
+        () => {},
+      );
+      void ipc.listPlugins().then(
+        (list) => setPlugins(list),
         () => {},
       );
     }).then((fn) => {
@@ -352,10 +414,12 @@ export function SettingsWindow() {
       unlisten?.();
       unlistenShown?.();
       unlistenUpdater?.();
+      unlistenPlugins?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
       if (clearedTimer) clearTimeout(clearedTimer);
+      if (clearPluginArmTimer) clearTimeout(clearPluginArmTimer);
       if (resetTimer) clearTimeout(resetTimer);
       if (resetNoticeTimer) clearTimeout(resetNoticeTimer);
       if (enterRafId !== undefined) cancelAnimationFrame(enterRafId);
@@ -403,10 +467,21 @@ export function SettingsWindow() {
           <button
             type="button"
             role="tab"
+            aria-selected={tab() === "sources"}
+            class="segmented-item"
+            classList={{ "is-active": tab() === "sources" }}
+            title={`${t("settings.tabSources")} (${modKey()}2)`}
+            onClick={() => setTab("sources")}
+          >
+            {t("settings.tabSources")}
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab() === "shortcuts"}
             class="segmented-item"
             classList={{ "is-active": tab() === "shortcuts" }}
-            title={`${t("settings.tabShortcuts")} (${modKey()}2)`}
+            title={`${t("settings.tabShortcuts")} (${modKey()}3)`}
             onClick={() => setTab("shortcuts")}
           >
             {t("settings.tabShortcuts")}
@@ -428,9 +503,117 @@ export function SettingsWindow() {
       </header>
 
       <main class="settings-window-body" classList={{ "is-entering": entering() }}>
-        <Show
-          when={tab() === "general"}
-          fallback={
+        <Switch>
+          <Match when={tab() === "sources"}>
+            <div class="settings-tab-panel settings-sources-panel">
+              <section class="settings-group">
+                <h2 class="settings-group-title">{t("settings.sourcesGroupTitle")}</h2>
+                <p class="settings-group-desc">{t("settings.sourcesGroupDesc")}</p>
+                <Show
+                  when={plugins().length > 0}
+                  fallback={
+                    <div class="settings-card settings-sources-empty">
+                      <PluginsIcon size={20} />
+                      <span class="settings-item-label">{t("plugins.emptyTitle")}</span>
+                      <span class="settings-item-desc">{t("plugins.emptyDesc")}</span>
+                    </div>
+                  }
+                >
+                  <div class="settings-card">
+                    <For each={plugins()}>
+                      {(plugin) => {
+                        const busy = () => busyPluginId() === plugin.id;
+                        const perms = () =>
+                          describePermissions(plugin.permissions, currentLocale()).join(" · ");
+                        return (
+                          <div
+                            class="settings-item settings-source-row"
+                            classList={{ "is-disabled": !plugin.enabled }}
+                          >
+                            <div class="settings-source-lead">
+                              <span class="settings-source-icon" aria-hidden="true">
+                                <Show
+                                  when={plugin.sidebarIconSvg}
+                                  fallback={
+                                    <span class="settings-source-monogram">{plugin.name[0]}</span>
+                                  }
+                                >
+                                  {(svg) => <span class="plugin-row-svg" innerHTML={svg()} />}
+                                </Show>
+                              </span>
+                              <div class="settings-item-copy">
+                                <div class="settings-source-heading">
+                                  <span class="settings-item-label">{plugin.name}</span>
+                                  <span class="settings-source-meta tabular-nums">
+                                    v{plugin.version} ·{" "}
+                                    {plugin.source === "official"
+                                      ? t("plugins.official")
+                                      : t("plugins.local")}
+                                  </span>
+                                </div>
+                                <Show when={plugin.description}>
+                                  {(desc) => <span class="settings-item-desc">{desc()}</span>}
+                                </Show>
+                                <Show when={perms()}>
+                                  {(permText) => (
+                                    <span class="settings-source-perms">{permText()}</span>
+                                  )}
+                                </Show>
+                              </div>
+                            </div>
+
+                            <div class="settings-source-actions">
+                              <button
+                                type="button"
+                                class="ghost-btn"
+                                classList={{ "is-danger": armedClearPluginId() === plugin.id }}
+                                title={
+                                  armedClearPluginId() === plugin.id
+                                    ? t("plugins.clearDataConfirmTip", { name: plugin.name })
+                                    : t("plugins.clearDataTip", { name: plugin.name })
+                                }
+                                disabled={busy()}
+                                onClick={() => void handleClearPluginData(plugin.id)}
+                              >
+                                {armedClearPluginId() === plugin.id
+                                  ? t("plugins.clearDataConfirm")
+                                  : t("plugins.clearData")}
+                              </button>
+                              <button
+                                type="button"
+                                class="switch"
+                                classList={{ "is-on": plugin.enabled }}
+                                role="switch"
+                                aria-checked={plugin.enabled}
+                                aria-label={
+                                  plugin.enabled
+                                    ? t("plugins.disableTip", { name: plugin.name })
+                                    : t("plugins.enableTip", { name: plugin.name })
+                                }
+                                title={
+                                  plugin.enabled
+                                    ? t("plugins.disableTip", { name: plugin.name })
+                                    : t("plugins.enableTip", { name: plugin.name })
+                                }
+                                disabled={busy()}
+                                onClick={() =>
+                                  void handleTogglePluginEnabled(plugin.id, !plugin.enabled)
+                                }
+                              >
+                                <span class="switch-thumb" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    </For>
+                  </div>
+                </Show>
+              </section>
+            </div>
+          </Match>
+
+          <Match when={tab() === "shortcuts"}>
             <div class="shortcuts-reference settings-tab-panel">
               <For each={buildShortcutGroups(isMac())}>
                 {(group) => (
@@ -455,8 +638,9 @@ export function SettingsWindow() {
                 </span>
               </footer>
             </div>
-          }
-        >
+          </Match>
+
+          <Match when={tab() === "general"}>
           <div class="settings-tab-panel settings-general-panel">
             <section class="settings-group">
             <h2 class="settings-group-title">{t("settings.groupAppearance")}</h2>
@@ -795,7 +979,8 @@ export function SettingsWindow() {
             </button>
             </footer>
           </div>
-        </Show>
+          </Match>
+        </Switch>
       </main>
     </div>
   );

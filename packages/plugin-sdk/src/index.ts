@@ -132,6 +132,36 @@ export interface HubOpenEvent {
   actionKind?: "open" | "play";
 }
 
+export interface PluginSearchItem {
+  /** Plugin-scoped opaque id passed back to `hub:open` when the user selects the result. */
+  id: string;
+  title: string;
+  subtitle?: string;
+  artworkUrl?: string;
+  aspect?: "landscape" | "poster" | "square";
+  mediaType?: string;
+  year?: string;
+  rating?: string;
+  actionKind?: "open" | "play";
+}
+
+export interface HubSearchEvent {
+  requestId: string;
+  query: string;
+  limit?: number;
+}
+
+export interface HubSearchResultPayload {
+  requestId: string;
+  items: PluginSearchItem[];
+  totalCount?: number;
+}
+
+export type HubSearchHandler = (
+  query: string,
+  limit: number,
+) => Promise<PluginSearchItem[] | { items: PluginSearchItem[]; totalCount?: number }>;
+
 export interface HostRpcRequestMessage {
   ns: typeof ZOET_RPC_NAMESPACE;
   kind: "request";
@@ -153,7 +183,8 @@ export interface HostRpcRequestMessage {
     | "secrets.get"
     | "secrets.set"
     | "secrets.delete"
-    | "hub.publishSummary";
+    | "hub.publishSummary"
+    | "hub.searchResults";
   params?: unknown;
 }
 
@@ -175,7 +206,7 @@ export interface LocaleUpdatePayload {
 export interface HostRpcEventMessage {
   ns: typeof ZOET_RPC_NAMESPACE;
   kind: "event";
-  event: keyof PlaybackEventMap | "theme:update" | "hub:open" | "locale:update";
+  event: keyof PlaybackEventMap | "theme:update" | "hub:open" | "hub:search" | "locale:update";
   payload: unknown;
 }
 
@@ -218,6 +249,7 @@ export interface HostBridge {
   hub: {
     publishSummary(summary: PluginHubSummary): Promise<void>;
     onOpen(handler: (event: HubOpenEvent) => void): () => void;
+    onSearch(handler: HubSearchHandler): () => void;
   };
   onThemeChange(handler: (vars: Record<string, string>) => void): () => void;
   onLocaleChange(handler: (locale: PluginLocale) => void): () => void;
@@ -323,6 +355,7 @@ export function createZoetHost(options?: {
     }
   >();
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  let searchHandler: HubSearchHandler | null = null;
 
   const handleMessage = (event: { data: unknown }) => {
     const msg = event.data as Partial<ZoetRpcMessage> | null;
@@ -357,6 +390,37 @@ export function createZoetHost(options?: {
             fn(normalized);
           }
         }
+        return;
+      }
+      if (msg.event === "hub:search" && msg.payload && typeof msg.payload === "object") {
+        const req = msg.payload as Partial<HubSearchEvent>;
+        const requestId = typeof req.requestId === "string" ? req.requestId : "";
+        const query = typeof req.query === "string" ? req.query : "";
+        const limit = typeof req.limit === "number" && req.limit > 0 ? req.limit : 16;
+        if (!requestId) return;
+        const handler = searchHandler;
+        if (!handler) {
+          void call<void>("hub.searchResults", { requestId, items: [], totalCount: 0 }).catch(
+            () => {},
+          );
+          return;
+        }
+        void Promise.resolve(handler(query, limit))
+          .then((res) => {
+            const payload: HubSearchResultPayload = Array.isArray(res)
+              ? { requestId, items: res, totalCount: res.length }
+              : {
+                  requestId,
+                  items: res?.items ?? [],
+                  totalCount: res?.totalCount ?? res?.items?.length ?? 0,
+                };
+            return call<void>("hub.searchResults", payload);
+          })
+          .catch(() => {
+            void call<void>("hub.searchResults", { requestId, items: [], totalCount: 0 }).catch(
+              () => {},
+            );
+          });
         return;
       }
       const handlers = listeners.get(msg.event);
@@ -448,6 +512,14 @@ export function createZoetHost(options?: {
     hub: {
       publishSummary: (summary) => call<void>("hub.publishSummary", summary),
       onOpen: (handler) => subscribe("hub:open", handler as (payload: unknown) => void),
+      onSearch: (handler) => {
+        searchHandler = handler;
+        return () => {
+          if (searchHandler === handler) {
+            searchHandler = null;
+          }
+        };
+      },
     },
     onThemeChange: (handler) =>
       subscribe("theme:update", handler as (payload: unknown) => void),
@@ -461,6 +533,7 @@ export function createZoetHost(options?: {
       }
       pending.clear();
       listeners.clear();
+      searchHandler = null;
     },
   };
 }

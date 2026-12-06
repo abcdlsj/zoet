@@ -77,6 +77,7 @@ function createTestHost(
     hub: {
       publishSummary: async () => {},
       onOpen: () => () => {},
+      onSearch: () => () => {},
     },
     dispose: () => {},
   };

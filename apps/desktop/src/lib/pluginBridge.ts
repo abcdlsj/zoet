@@ -5,9 +5,11 @@ import {
   type HostRpcRequestMessage,
   type HostRpcResponseMessage,
   type HubOpenEvent,
+  type HubSearchResultPayload,
   type PlaybackEventMap,
   type PluginHubSummary,
   type PluginLocale,
+  type PluginSearchItem,
   type PlaySessionPayload,
 } from "@zoet/plugin-sdk";
 import { currentLocale } from "./i18n";
@@ -107,6 +109,14 @@ export function collectHostThemeVars(): Record<string, string> {
  */
 export class PluginHostBridge {
   private readonly iframes = new Map<string, HTMLIFrameElement>();
+  private readonly pendingSearches = new Map<
+    string,
+    {
+      resolve: (items: PluginSearchItem[]) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private searchSeq = 1;
   private readonly onMessageBound: (event: MessageEvent) => void;
   private locale: PluginLocale = currentLocale();
 
@@ -162,8 +172,42 @@ export class PluginHostBridge {
     this.sendEvent(pluginId, "hub:open", payload);
   }
 
+  hasIframe(pluginId: string): boolean {
+    return Boolean(this.iframes.get(pluginId)?.contentWindow);
+  }
+
+  searchPlugin(
+    pluginId: string,
+    query: string,
+    limit = 16,
+    timeoutMs = 4500,
+  ): Promise<PluginSearchItem[]> {
+    const trimmed = query.trim();
+    if (!trimmed || !this.hasIframe(pluginId)) {
+      return Promise.resolve([]);
+    }
+    const requestId = `s:${pluginId}:${this.searchSeq++}:${Date.now()}`;
+    return new Promise<PluginSearchItem[]>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingSearches.delete(requestId);
+        resolve([]);
+      }, timeoutMs);
+      this.pendingSearches.set(requestId, { resolve, timer });
+      this.sendEvent(pluginId, "hub:search", {
+        requestId,
+        query: trimmed,
+        limit,
+      });
+    });
+  }
+
   dispose(): void {
     window.removeEventListener("message", this.onMessageBound);
+    for (const [, pending] of this.pendingSearches) {
+      clearTimeout(pending.timer);
+      pending.resolve([]);
+    }
+    this.pendingSearches.clear();
     this.iframes.clear();
   }
 
@@ -284,6 +328,17 @@ export class PluginHostBridge {
         const summary = params as PluginHubSummary;
         this.callbacks.onPluginHubSummary?.(pluginId, summary);
         await ipc.pluginHubSetSummary(pluginId, summary);
+        return null;
+      }
+      case "hub.searchResults": {
+        const payload = params as Partial<HubSearchResultPayload> | undefined;
+        const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
+        const entry = requestId ? this.pendingSearches.get(requestId) : undefined;
+        if (entry) {
+          this.pendingSearches.delete(requestId);
+          clearTimeout(entry.timer);
+          entry.resolve(Array.isArray(payload?.items) ? payload.items : []);
+        }
         return null;
       }
       default:

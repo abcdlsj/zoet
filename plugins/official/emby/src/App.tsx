@@ -1,4 +1,4 @@
-import { createZoetHost, type HubPreviewItem } from "@zoet/plugin-sdk";
+import { createZoetHost, type HubPreviewItem, type PluginSearchItem } from "@zoet/plugin-sdk";
 import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
 import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
@@ -60,6 +60,8 @@ export function App() {
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshSpinTimer: ReturnType<typeof setTimeout> | undefined;
   let homeLoadSeq = 0;
+  let bootPromise: Promise<void> | null = null;
+  const lastSearchItems = new Map<string, MediaItem>();
 
   const isRefreshing = () => homeLoading() || refreshSpinning();
 
@@ -485,7 +487,7 @@ export function App() {
             ...data.latestRows.flatMap((row) => row.items),
           ]
         : [];
-      const found = allKnown.find((i) => i.id === itemId);
+      const found = allKnown.find((i) => i.id === itemId) ?? lastSearchItems.get(itemId);
       if (actionKind === "play" && found && (found.type === "Movie" || found.type === "Episode")) {
         void handlePlayItem(found);
         return;
@@ -495,6 +497,58 @@ export function App() {
       } else if (itemId) {
         pushRoute({ kind: "detail", itemId });
       }
+    });
+
+    const formatMediaTypeLabel = (type: MediaItem["type"]): string => {
+      const isZh = currentLocale() === "zh";
+      switch (type) {
+        case "Movie":
+          return isZh ? "电影" : "Movie";
+        case "Series":
+          return isZh ? "剧集" : "Series";
+        case "Episode":
+          return isZh ? "单集" : "Episode";
+        case "BoxSet":
+          return isZh ? "合集" : "Collection";
+        default:
+          return type;
+      }
+    };
+
+    const unsubHubSearch = host.hub.onSearch(async (query, limit) => {
+      if (bootPromise) {
+        await bootPromise.catch(() => {});
+      }
+      const api = apiClient();
+      if (!api) return [];
+      const res = await api.search({ term: query, limit });
+      lastSearchItems.clear();
+      const items: PluginSearchItem[] = res.items.map((item) => {
+        lastSearchItems.set(item.id, item);
+        const epCode = item.seriesName ? formatEpisodeCode(item, false) : undefined;
+        const subtitleParts: string[] = [];
+        if (item.seriesName) {
+          subtitleParts.push(epCode ? `${item.seriesName} · ${epCode}` : item.seriesName);
+        } else {
+          if (item.productionYear) subtitleParts.push(String(item.productionYear));
+          if (item.genres.length > 0) subtitleParts.push(item.genres.slice(0, 2).join(" / "));
+        }
+        return {
+          id: item.id,
+          title: item.name,
+          subtitle: subtitleParts.join(" · ") || undefined,
+          artworkUrl: item.poster?.url ?? item.landscape?.url,
+          aspect: item.poster?.url ? "poster" : "landscape",
+          mediaType: formatMediaTypeLabel(item.type),
+          year: item.productionYear ? String(item.productionYear) : undefined,
+          rating:
+            typeof item.communityRating === "number" && item.communityRating > 0
+              ? item.communityRating.toFixed(1)
+              : undefined,
+          actionKind: "open",
+        };
+      });
+      return { items, totalCount: res.totalCount };
     });
 
     playback.attach({
@@ -531,7 +585,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
 
-    void (async () => {
+    bootPromise = (async () => {
       try {
         const restored = await sessionStore.restore();
         setServers(sessionStore.getServers());
@@ -550,6 +604,7 @@ export function App() {
       unsubTheme();
       unsubLocale();
       unsubHubOpen();
+      unsubHubSearch();
       playback.detach();
       imageCache.clear();
       if (toastTimer) clearTimeout(toastTimer);

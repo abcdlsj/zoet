@@ -1210,3 +1210,230 @@
     inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
     0 16px 40px rgba(0, 0, 0, 0.56);
 }
+
+/* ---------- Settings: Media Sources Tab ---------- */
+
+.settings-group-desc {
+  margin: -4px 0 10px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.54);
+}
+
+.settings-sources-empty {
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.settings-source-row {
+  align-items: center;
+  gap: 16px;
+}
+
+.settings-source-row.is-disabled .settings-source-lead {
+  opacity: 0.58;
+}
+
+.settings-source-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-source-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.90);
+  margin-top: 2px;
+}
+
+.settings-source-monogram {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-source-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-source-meta {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.settings-source-perms {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.42);
+  margin-top: 2px;
+}
+
+.settings-source-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* ---------- Pure Glass Cinema: Global Search Modal ---------- */
+
+.global-search-modal {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.global-search-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.50);
+}
+
+.global-search-scope-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-search-loading {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.global-search-list {
+  max-height: min(440px, calc(100vh - 220px));
+}
+
+.global-search-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 110ms ease-out;
+}
+
+.global-search-item.is-selected {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.global-search-thumb {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.07);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.global-search-thumb.is-poster {
+  width: 32px;
+  height: 46px;
+}
+
+.global-search-thumb.is-landscape {
+  width: 56px;
+  height: 34px;
+}
+
+.global-search-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.global-search-thumb-fallback {
+  color: rgba(255, 255, 255, 0.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.global-search-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.global-search-title {
+  font-size: 13.5px;
+  font-weight: 540;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-search-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.54);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.global-search-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.46);
+  white-space: nowrap;
+}
+
+.global-search-footer {
+  justify-content: space-between;
+}
+
+.global-search-footer-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.global-search-cmd-link {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.56);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 120ms ease-out, background 120ms ease-out;
+}
+
+.global-search-cmd-link:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.09);
+}

@@ -251,6 +251,44 @@ describe("@zoet/plugin-sdk RPC bridge", () => {
     host.dispose();
   });
 
+  it("handles hub:search events and returns hub.searchResults to host", async () => {
+    const ch = new FakeBridgeChannel();
+    const host = createZoetHost({
+      parentWindow: ch.parentWindow,
+      selfWindow: ch.selfWindow,
+      timeoutMs: 1000,
+    });
+
+    const unsub = host.hub.onSearch(async (query, limit) => [
+      { id: "m-1", title: `${query} (${limit})`, mediaType: "Movie", year: "2024" },
+    ]);
+
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "event",
+      event: "hub:search",
+      payload: { requestId: "req-42", query: "Dune", limit: 8 },
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ch.sentToParent.length, 1);
+    assert.equal(ch.sentToParent[0].method, "hub.searchResults");
+    assert.deepEqual(ch.sentToParent[0].params, {
+      requestId: "req-42",
+      items: [{ id: "m-1", title: "Dune (8)", mediaType: "Movie", year: "2024" }],
+      totalCount: 1,
+    });
+    ch.reply({
+      ns: ZOET_RPC_NAMESPACE,
+      kind: "response",
+      id: ch.sentToParent[0].id,
+      ok: true,
+      result: null,
+    });
+    unsub();
+    host.dispose();
+  });
+
   it("routes locale:update events to host.onLocaleChange listeners", () => {
     const ch = new FakeBridgeChannel();
     const host = createZoetHost({
