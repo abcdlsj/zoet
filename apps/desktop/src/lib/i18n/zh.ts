@@ -26,6 +26,13 @@ export const zhMessages: Messages = {
   "common.untitledVideo": "未命名视频",
 
   // Browse / Home
+  "browse.home": "首页",
+  "browse.sources": "媒体源",
+  "browse.nowWatching": "正在追",
+  "browse.resumePlay": "继续播放",
+  "browse.playNow": "立即播放",
+  "browse.openSource": "打开 {name}",
+  "browse.localSource": "本地",
   "browse.backToPlugins": "返回插件",
   "browse.backToHome": "返回首页",
   "browse.commandPaletteTip": "命令面板 ({mod}K)",
@@ -119,8 +126,12 @@ export const zhMessages: Messages = {
   "play.prevEpisode": "上一集",
   "play.dropMediaOrSub": "松开播放视频，或加载外挂字幕",
   "play.splitOriginal": "原画",
+  "play.toggleStats": "切换播放统计 (I)",
 
   // Floating OSC & Popovers
+  "osc.tabSpeed": "倍速",
+  "osc.tabTracks": "字幕音轨",
+  "osc.tabUpscale": "画质超分",
   "osc.markerIntro": "片头",
   "osc.markerCredits": "片尾",
   "osc.markerChapter": "章节",

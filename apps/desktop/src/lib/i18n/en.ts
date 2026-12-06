@@ -24,6 +24,13 @@ export const enMessages = {
   "common.untitledVideo": "Untitled Video",
 
   // Browse / Home
+  "browse.home": "Home",
+  "browse.sources": "Sources",
+  "browse.nowWatching": "Up Next",
+  "browse.resumePlay": "Resume",
+  "browse.playNow": "Play",
+  "browse.openSource": "Open {name}",
+  "browse.localSource": "Local",
   "browse.backToPlugins": "Back to Plugins",
   "browse.backToHome": "Back to Home",
   "browse.commandPaletteTip": "Command Palette ({mod}K)",
@@ -118,8 +125,12 @@ export const enMessages = {
   "play.prevEpisode": "Previous Episode",
   "play.dropMediaOrSub": "Drop video to play, or subtitle to load",
   "play.splitOriginal": "Original",
+  "play.toggleStats": "Toggle Playback Stats (I)",
 
   // Floating OSC & Popovers
+  "osc.tabSpeed": "Speed",
+  "osc.tabTracks": "Tracks",
+  "osc.tabUpscale": "Quality",
   "osc.markerIntro": "Intro",
   "osc.markerCredits": "Credits",
   "osc.markerChapter": "Chapter",

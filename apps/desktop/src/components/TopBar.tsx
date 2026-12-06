@@ -1,6 +1,7 @@
-import { Show } from "solid-js";
-import { t } from "../lib/i18n";
-import type { UpdateStatus } from "../lib/types";
+import { createMemo, Show } from "solid-js";
+import { currentLocale, t } from "../lib/i18n";
+import { upscaleBadge } from "../lib/upscaleBadge";
+import type { PlaybackSnapshot, UpdateStatus, UpscaleStatus } from "../lib/types";
 import {
   BackIcon,
   CloseIcon,
@@ -22,8 +23,12 @@ interface TopBarProps {
   loading?: boolean;
   visible: boolean;
   pinned: boolean;
+  snapshot?: PlaybackSnapshot;
+  upscaleStatus?: UpscaleStatus;
+  statsOpen?: boolean;
   updateStatus?: UpdateStatus;
   onActivateUpdate?: () => void;
+  onToggleStats?: () => void;
   onBack: () => void;
   onTogglePin: () => void;
   onEnterMiniPlayer: () => void;
@@ -35,9 +40,10 @@ interface TopBarProps {
 }
 
 /**
- * 44px translucent top bar with soft top vignette (docs/DESIGN.md section 6.3).
- * Leaves native macOS traffic-light space on the left and renders clean Win32 controls
- * on the right when running on Windows.
+ * Pure Glass Cinema top playback bar:
+ * - Left: macOS traffic lights spacer + circular liquid-glass back button + title & subtitle.
+ * - Right: liquid-glass technical telemetry pill (resolution · fps · shader, click to toggle stats)
+ *   + pin + mini-player + Win32 controls.
  */
 export function TopBar(props: TopBarProps) {
   const isMac = () => props.os === "macos";
@@ -50,6 +56,28 @@ export function TopBar(props: TopBarProps) {
     props.backLabel
       ? t("play.stopReturnPlugin", { name: props.backLabel })
       : t("play.stopReturnLibrary");
+
+  const telemetryText = createMemo(() => {
+    const parts: string[] = [];
+    const dims = props.snapshot?.dimensions;
+    if (dims && dims.height > 0) {
+      if (dims.height >= 2100) parts.push("4K");
+      else if (dims.height >= 1400) parts.push("1440p");
+      else if (dims.height >= 1000) parts.push("1080p");
+      else if (dims.height >= 700) parts.push("720p");
+      else parts.push(`${dims.height}p`);
+    }
+    const fps = props.snapshot?.fps;
+    if (typeof fps === "number" && Number.isFinite(fps) && fps > 1) {
+      const rounded = Math.abs(fps - Math.round(fps)) < 0.08 ? Math.round(fps).toString() : fps.toFixed(1);
+      parts.push(`${rounded}fps`);
+    }
+    if (props.upscaleStatus) {
+      const badge = upscaleBadge(props.upscaleStatus, currentLocale());
+      if (badge) parts.push(badge.text);
+    }
+    return parts.join(" · ");
+  });
 
   return (
     <header
@@ -84,12 +112,12 @@ export function TopBar(props: TopBarProps) {
         </Show>
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn top-bar-back-pill"
           title={backTooltip()}
           aria-label={backTooltip()}
           onClick={props.onBack}
         >
-          <BackIcon size={17} />
+          <BackIcon size={16} />
         </button>
         <div class="top-bar-title" title={fullTitle()}>
           <span class="top-bar-title-main">{primaryTitle()}</span>
@@ -107,6 +135,19 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div class="top-bar-right">
+        <Show when={telemetryText() && props.onToggleStats}>
+          <button
+            type="button"
+            class="top-bar-telemetry-pill glass-surface tabular-nums"
+            classList={{ "is-active": Boolean(props.statsOpen) }}
+            data-glass-id="telemetry"
+            title={t("play.toggleStats")}
+            aria-pressed={Boolean(props.statsOpen)}
+            onClick={() => props.onToggleStats?.()}
+          >
+            {telemetryText()}
+          </button>
+        </Show>
         <Show when={!props.fullscreen && props.updateStatus && props.onActivateUpdate}>
           <UpdatePill
             status={props.updateStatus!}
@@ -116,7 +157,7 @@ export function TopBar(props: TopBarProps) {
         </Show>
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn top-bar-glass-btn"
           classList={{ "is-active": props.pinned }}
           title={
             props.pinned
@@ -127,16 +168,16 @@ export function TopBar(props: TopBarProps) {
           aria-pressed={props.pinned}
           onClick={props.onTogglePin}
         >
-          <PinIcon size={16} active={props.pinned} />
+          <PinIcon size={15} active={props.pinned} />
         </button>
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn top-bar-glass-btn"
           title={t("play.miniPlayerTip")}
           aria-label={t("play.miniPlayerTip")}
           onClick={props.onEnterMiniPlayer}
         >
-          <MiniPlayerIcon size={16} />
+          <MiniPlayerIcon size={15} />
         </button>
 
         <Show when={!isMac()}>

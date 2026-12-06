@@ -6,6 +6,7 @@ import { App } from "./App";
 import { SettingsWindow } from "./components/SettingsWindow";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/pure-glass-cinema.css";
 import "./styles/mobile.css";
 
 suppressWebContextMenu();

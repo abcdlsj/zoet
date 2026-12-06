@@ -3,26 +3,26 @@
 
 :root {
   color-scheme: dark;
-  /* WebDAV File Browser Identity — Cool Slate-Graphite + Sky-Cyan Accent */
-  --zoet-bg: #0c0e12;
-  --zoet-surface: #13161c;
-  --zoet-surface-hover: #1b2029;
-  --zoet-border: rgba(255, 255, 255, 0.075);
-  --zoet-text: #f5f5f7;
-  --zoet-text-secondary: rgba(226, 232, 240, 0.62);
-  --zoet-accent: #f5f5f7;
-  --zoet-accent-fg: #0c0e12;
+  /* Pure Glass Cinema — Monochrome WebDAV File Browser Identity */
+  --zoet-bg: #000000;
+  --zoet-surface: rgba(255, 255, 255, 0.045);
+  --zoet-surface-hover: rgba(255, 255, 255, 0.09);
+  --zoet-border: rgba(255, 255, 255, 0.09);
+  --zoet-text: #ffffff;
+  --zoet-text-secondary: rgba(255, 255, 255, 0.64);
+  --zoet-accent: #ffffff;
+  --zoet-accent-fg: #000000;
   --zoet-font-sans: "Geist Variable", "Geist", "PingFang SC", "HarmonyOS Sans SC", "MiSans",
     "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system, sans-serif;
   --zoet-font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --zoet-radius-card: 11px;
-  --zoet-radius-btn: 8px;
+  --zoet-radius-card: 12px;
+  --zoet-radius-btn: 999px;
 
-  --dav-accent: #38bdf8;
-  --dav-accent-soft: rgba(56, 189, 248, 0.15);
-  --dav-elevated-bg: rgba(18, 21, 28, 0.94);
-  --dav-input-bg: rgba(255, 255, 255, 0.055);
-  --dav-chip-bg: rgba(56, 189, 248, 0.12);
+  --dav-accent: #ffffff;
+  --dav-accent-soft: rgba(255, 255, 255, 0.14);
+  --dav-elevated-bg: rgba(18, 18, 20, 0.86);
+  --dav-input-bg: rgba(255, 255, 255, 0.07);
+  --dav-chip-bg: rgba(255, 255, 255, 0.09);
   --dav-shimmer-a: rgba(255, 255, 255, 0.03);
   --dav-shimmer-b: rgba(255, 255, 255, 0.08);
   --dav-shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.42);

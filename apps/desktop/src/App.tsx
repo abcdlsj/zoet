@@ -29,7 +29,6 @@ import { OsdPill, type OsdMeter, type OsdState } from "./components/OsdPill";
 import { PlayerContextMenu } from "./components/PlayerContextMenu";
 import { StatsPanel } from "./components/StatsPanel";
 import { TopBar } from "./components/TopBar";
-import { UpscaleBadge } from "./components/UpscaleBadge";
 import type { CommandItem } from "./lib/commandPalette";
 import { classifyDroppedPaths } from "./lib/dropClassifier";
 import {
@@ -2626,6 +2625,7 @@ export function App() {
             maximized={maximized()}
             hidden={mode() === "play"}
             plugins={plugins()}
+            hubSummaries={hubSummaries()}
             activeTab={activeTab()}
             mountedPluginIds={mountedPluginIds()}
             busyPluginId={busyPluginId()}
@@ -2643,6 +2643,7 @@ export function App() {
             onOpenCommandPalette={openCommandPalette}
             onOpenUrlDialog={openUrlModal}
             onSelectTab={handleSelectTab}
+            onOpenHubItem={handleOpenHubItem}
             onRegisterPluginIframe={(id, iframe) => handleRegisterPluginIframe(id, iframe, true)}
             onTogglePluginEnabled={(id, enabled) => void handleTogglePluginEnabled(id, enabled)}
             onClearPluginData={(id) => void handleClearPluginData(id)}
@@ -2806,8 +2807,12 @@ export function App() {
             loading={!streamReady()}
             visible={hudVisible()}
             pinned={pinned()}
+            snapshot={snapshot()}
+            upscaleStatus={upscaleStatus()}
+            statsOpen={statsOpen()}
             updateStatus={autoUpdate.status()}
             onActivateUpdate={() => void autoUpdate.triggerUpdate()}
+            onToggleStats={() => setStatsOpen((v) => !v)}
             onBack={() => void stopAndReturnToBrowse()}
             onTogglePin={() => void togglePin()}
             onEnterMiniPlayer={() => void enterMiniPlayer()}
@@ -2819,8 +2824,6 @@ export function App() {
           />
 
           <OsdPill osd={osd()} />
-
-          <UpscaleBadge status={upscaleStatus()} visible={hudVisible()} />
 
           {/* Whisper-quiet A/B Split Compare labels flanking the center split divider */}
           <Show
@@ -2934,6 +2937,7 @@ export function App() {
             onLoadExternalSubtitle={() => void loadExternalSubtitle()}
             onSelectUpscalePreset={(preset) => void selectUpscalePreset(preset)}
             onToggleSplitCompare={(enabled) => void toggleSplitCompare(enabled)}
+            onEnterMiniPlayer={() => void enterMiniPlayer()}
             onToggleFullscreen={() => void toggleFullscreen()}
             onHoverChange={(hovering) => applyHudLockPatch({ hoveringChrome: hovering })}
             onScrubbingChange={(scrubbing) => applyHudLockPatch({ scrubbing })}

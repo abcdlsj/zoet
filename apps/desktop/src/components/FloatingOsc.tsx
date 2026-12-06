@@ -17,6 +17,7 @@ import {
   CheckIcon,
   FolderOpenIcon,
   FullscreenIcon,
+  MiniPlayerIcon,
   NextTrackIcon,
   PauseIcon,
   PlayIcon,
@@ -57,6 +58,7 @@ interface FloatingOscProps {
   onLoadExternalSubtitle?: () => void;
   onSelectUpscalePreset: (preset: UpscalePreset) => void;
   onToggleSplitCompare: (enabled: boolean) => void;
+  onEnterMiniPlayer?: () => void;
   onToggleFullscreen: () => void;
   onHoverChange: (hovering: boolean) => void;
   onScrubbingChange: (scrubbing: boolean) => void;
@@ -93,10 +95,10 @@ function formatDelayReadout(seconds: number): string {
 }
 
 /**
- * Centered Dark Vibrancy Glass floating OSC capsule (`docs/DESIGN.md` §6.3).
+ * Pure Glass Cinema — Centered floating liquid-glass playback dock + unified 3-tab inspector sheet.
  */
 export function FloatingOsc(props: FloatingOscProps) {
-  const [showRemaining, setShowRemaining] = createSignal(false);
+  const [showRemaining, setShowRemaining] = createSignal(true);
   const [hoverTime, setHoverTime] = createSignal<number | null>(null);
   const [hoverPercent, setHoverPercent] = createSignal(0);
   const [scrubTime, setScrubTime] = createSignal<number | null>(null);
@@ -142,10 +144,10 @@ export function FloatingOsc(props: FloatingOscProps) {
       pendingSeekTimer = setTimeout(() => {
         pendingSeekTimer = undefined;
         if (pendingSeekTarget !== null) {
-          const t = pendingSeekTarget;
+          const targetSec = pendingSeekTarget;
           pendingSeekTarget = null;
           lastSeekSentAt = performance.now();
-          props.onSeekAbsolute(t);
+          props.onSeekAbsolute(targetSec);
         }
       }, 60 - elapsed);
     }
@@ -267,8 +269,8 @@ export function FloatingOsc(props: FloatingOscProps) {
     const startY = e.clientY;
     const origin = offset();
     const capsuleRect = capsuleEl?.getBoundingClientRect();
-    const capsuleW = capsuleRect?.width ?? 620;
-    const capsuleH = capsuleRect?.height ?? 56;
+    const capsuleW = capsuleRect?.width ?? 680;
+    const capsuleH = capsuleRect?.height ?? 82;
     const maxOffsetX = Math.max(0, Math.floor((window.innerWidth - capsuleW) / 2 - 12));
     const minOffsetY = -Math.max(0, Math.floor(window.innerHeight - capsuleH - 72));
     const maxOffsetY = 6;
@@ -388,312 +390,429 @@ export function FloatingOsc(props: FloatingOscProps) {
         }
       }}
     >
-      {/* Quick Popover: Playback Speed */}
-      <Show when={props.activePopover === "speed"}>
-        <div class="osc-popover glass-surface" data-glass-id="popover" role="menu">
-          <div class="popover-header-row">
-            <span class="popover-header">{t("osc.speedHeader")}</span>
-            <Show when={isNonDefaultSpeed()}>
-              <button
-                type="button"
-                class="popover-inline-reset"
-                title={t("osc.speedResetTip", { resetKey: resetSpeedHint() })}
-                onClick={() => {
-                  props.onSetSpeed(1.0);
-                  props.onPopoverChange("none");
-                }}
-              >
-                {t("common.reset")}
-              </button>
-            </Show>
-          </div>
-          <div class="popover-speed-grid">
-            <For each={SPEED_PRESETS}>
-              {(preset) => (
-                <button
-                  type="button"
-                  class="popover-chip tabular-nums"
-                  classList={{ "is-selected": Math.abs(props.snapshot.speed - preset) < 0.01 }}
-                  onClick={() => {
-                    props.onSetSpeed(preset);
-                    props.onPopoverChange("none");
-                  }}
-                >
-                  {formatSpeed(preset)}
-                </button>
-              )}
-            </For>
-          </div>
-        </div>
-      </Show>
-
-      {/* Quick Popover: GPU Super-Resolution (DESIGN.md §4.1 & §6.3) */}
-      <Show when={props.activePopover === "upscale"}>
+      {/* Unified Liquid-Glass 3-in-1 Floating Sheet (Speed · Tracks · Quality) */}
+      <Show when={props.activePopover !== "none"}>
         <div
-          class="osc-popover osc-popover-upscale glass-surface"
+          class="osc-popover osc-sheet glass-surface"
           data-glass-id="popover"
-          role="menu"
+          role="dialog"
+          aria-label={t("osc.upscaleHeader")}
         >
-          <div class="popover-header-row">
-            <span class="popover-header">{t("osc.upscaleHeader")}</span>
-            <Show when={upscaleUnavailable()}>
-              <span class="popover-badge" title={upscaleBypassNote() ?? undefined}>
-                {props.upscaleStatus.autoBypassed
-                  ? t("osc.upscaleBypassed")
-                  : t("osc.upscaleUnavailable")}
-              </span>
-            </Show>
+          <div class="osc-sheet-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={props.activePopover === "speed"}
+              class="osc-sheet-tab"
+              classList={{ "is-active": props.activePopover === "speed" }}
+              onClick={() => props.onPopoverChange("speed")}
+            >
+              {t("osc.tabSpeed")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={props.activePopover === "tracks"}
+              class="osc-sheet-tab"
+              classList={{ "is-active": props.activePopover === "tracks" }}
+              onClick={() => props.onPopoverChange("tracks")}
+            >
+              {t("osc.tabTracks")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={props.activePopover === "upscale"}
+              class="osc-sheet-tab"
+              classList={{ "is-active": props.activePopover === "upscale" }}
+              onClick={() => props.onPopoverChange("upscale")}
+            >
+              {t("osc.tabUpscale")}
+            </button>
           </div>
-          <Show when={upscaleBypassNote()}>
-            {(note) => <div class="popover-note">{note()}</div>}
-          </Show>
-          <div class="popover-list">
-            <For each={UPSCALE_PRESETS}>
-              {(item) => {
-                const disabled = () => item.id !== "off" && upscaleUnavailable();
-                return (
+
+          {/* Tab 1: Speed */}
+          <Show when={props.activePopover === "speed"}>
+            <div class="osc-sheet-body">
+              <div class="popover-header-row">
+                <span class="popover-header">{t("osc.speedHeader")}</span>
+                <Show when={isNonDefaultSpeed()}>
                   <button
                     type="button"
-                    class="popover-item popover-item-stack"
-                    classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.id }}
-                    disabled={disabled()}
-                    title={disabled() ? (upscaleBypassNote() ?? undefined) : undefined}
-                    onClick={() => props.onSelectUpscalePreset(item.id)}
+                    class="popover-inline-reset"
+                    title={t("osc.speedResetTip", { resetKey: resetSpeedHint() })}
+                    onClick={() => {
+                      props.onSetSpeed(1.0);
+                    }}
                   >
-                    <div class="popover-item-copy">
-                      <span class="popover-item-label">{t(item.labelKey)}</span>
-                      <span class="popover-item-caption">{t(item.captionKey)}</span>
-                    </div>
-                    <Show when={props.upscaleStatus.selectedPreset === item.id}>
+                    {t("common.reset")}
+                  </button>
+                </Show>
+              </div>
+              <div class="popover-speed-grid">
+                <For each={SPEED_PRESETS}>
+                  {(preset) => (
+                    <button
+                      type="button"
+                      class="popover-chip tabular-nums"
+                      classList={{ "is-selected": Math.abs(props.snapshot.speed - preset) < 0.01 }}
+                      onClick={() => {
+                        props.onSetSpeed(preset);
+                        props.onPopoverChange("none");
+                      }}
+                    >
+                      {formatSpeed(preset)}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+
+          {/* Tab 2: Subtitles & Audio Tracks */}
+          <Show when={props.activePopover === "tracks"}>
+            <div class="osc-sheet-body">
+              <div class="popover-section">
+                <div class="popover-header-row">
+                  <span class="popover-header">{t("osc.subtitles")}</span>
+                  <button
+                    type="button"
+                    class="popover-toggle-pill"
+                    classList={{ "is-selected": props.snapshot.subVisible }}
+                    title={props.snapshot.subVisible ? t("osc.hideSubsTip") : t("osc.showSubsTip")}
+                    onClick={props.onToggleSubVisibility}
+                  >
+                    {props.snapshot.subVisible ? t("osc.shown") : t("osc.hidden")}
+                  </button>
+                </div>
+                <div class="popover-list">
+                  <button
+                    type="button"
+                    class="popover-item"
+                    classList={{ "is-selected": props.snapshot.activeSubId === null }}
+                    onClick={() => props.onSelectSubTrack(null)}
+                  >
+                    <span>{t("common.off")}</span>
+                    <Show when={props.snapshot.activeSubId === null}>
                       <CheckIcon size={14} />
                     </Show>
                   </button>
-                );
-              }}
-            </For>
-          </div>
-          <div class="popover-divider" />
-          <div
-            class="popover-action-row"
-            classList={{ "is-disabled": props.upscaleStatus.effectivePreset === "off" }}
-            title={splitCompareTooltip()}
-          >
-            <span class="popover-item-label">{t("osc.splitCompare")}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={props.upscaleStatus.splitCompare}
-              class="popover-toggle-pill"
-              classList={{ "is-selected": props.upscaleStatus.splitCompare }}
-              disabled={props.upscaleStatus.effectivePreset === "off"}
-              title={splitCompareTooltip()}
-              onClick={() => props.onToggleSplitCompare(!props.upscaleStatus.splitCompare)}
-            >
-              {props.upscaleStatus.splitCompare ? t("common.on") : t("common.off")}
-            </button>
-          </div>
-        </div>
-      </Show>
-
-      {/* Quick Popover: Subtitles & Audio Tracks */}
-      <Show when={props.activePopover === "tracks"}>
-        <div class="osc-popover osc-popover-tracks glass-surface" data-glass-id="popover" role="menu">
-          <div class="popover-section">
-            <div class="popover-header-row">
-              <span class="popover-header">{t("osc.subtitles")}</span>
-              <button
-                type="button"
-                class="popover-toggle-pill"
-                classList={{ "is-selected": props.snapshot.subVisible }}
-                title={props.snapshot.subVisible ? t("osc.hideSubsTip") : t("osc.showSubsTip")}
-                onClick={props.onToggleSubVisibility}
-              >
-                {props.snapshot.subVisible ? t("osc.shown") : t("osc.hidden")}
-              </button>
-            </div>
-            <div class="popover-list">
-              <button
-                type="button"
-                class="popover-item"
-                classList={{ "is-selected": props.snapshot.activeSubId === null }}
-                onClick={() => props.onSelectSubTrack(null)}
-              >
-                <span>{t("common.off")}</span>
-                <Show when={props.snapshot.activeSubId === null}>
-                  <CheckIcon size={14} />
-                </Show>
-              </button>
-              <For each={subTracks()}>
-                {(track) => {
-                  const badge = trackMetaBadge(track);
-                  return (
+                  <For each={subTracks()}>
+                    {(track) => {
+                      const badge = trackMetaBadge(track);
+                      return (
+                        <button
+                          type="button"
+                          class="popover-item"
+                          classList={{ "is-selected": props.snapshot.activeSubId === track.id }}
+                          onClick={() => props.onSelectSubTrack(track.id)}
+                        >
+                          <span class="popover-item-label">
+                            {trackLabel(track, t("osc.subtitles"))}
+                          </span>
+                          <span class="popover-item-trailing">
+                            <Show when={badge}>
+                              <span class="popover-track-meta">{badge}</span>
+                            </Show>
+                            <Show when={props.snapshot.activeSubId === track.id}>
+                              <CheckIcon size={14} />
+                            </Show>
+                          </span>
+                        </button>
+                      );
+                    }}
+                  </For>
+                  <Show when={subTracks().length === 0}>
+                    <div class="popover-empty">{t("osc.noEmbeddedSubs")}</div>
+                  </Show>
+                </div>
+                <div class="popover-delay-row tabular-nums">
+                  <span>{t("osc.timingOffset")}</span>
+                  <div class="delay-controls">
                     <button
                       type="button"
-                      class="popover-item"
-                      classList={{ "is-selected": props.snapshot.activeSubId === track.id }}
-                      onClick={() => props.onSelectSubTrack(track.id)}
+                      class="delay-btn"
+                      title={t("osc.subEarlierTip")}
+                      aria-label={t("osc.subEarlierTip")}
+                      onClick={() => props.onAddSubDelay(-0.1)}
                     >
-                      <span class="popover-item-label">{trackLabel(track, t("osc.subtitles"))}</span>
-                      <span class="popover-item-trailing">
-                        <Show when={badge}>
-                          <span class="popover-track-meta">{badge}</span>
-                        </Show>
-                        <Show when={props.snapshot.activeSubId === track.id}>
-                          <CheckIcon size={14} />
-                        </Show>
-                      </span>
+                      −
                     </button>
-                  );
-                }}
-              </For>
-              <Show when={subTracks().length === 0}>
-                <div class="popover-empty">{t("osc.noEmbeddedSubs")}</div>
+                    <button
+                      type="button"
+                      class="delay-val-btn"
+                      classList={{ "is-nonzero": hasSubDelay() }}
+                      disabled={!hasSubDelay() || !props.onResetSubDelay}
+                      title={hasSubDelay() ? t("osc.subResetTip") : t("osc.subOffsetZeroTip")}
+                      aria-label={hasSubDelay() ? t("osc.subResetTip") : t("osc.timingOffset")}
+                      onClick={() => props.onResetSubDelay?.()}
+                    >
+                      {formatDelayReadout(props.snapshot.subDelay)}
+                    </button>
+                    <button
+                      type="button"
+                      class="delay-btn"
+                      title={t("osc.subLaterTip")}
+                      aria-label={t("osc.subLaterTip")}
+                      onClick={() => props.onAddSubDelay(0.1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <Show when={props.onLoadExternalSubtitle}>
+                  <button
+                    type="button"
+                    class="popover-item popover-load-sub-btn"
+                    onClick={() => {
+                      props.onPopoverChange("none");
+                      props.onLoadExternalSubtitle?.();
+                    }}
+                  >
+                    <span class="popover-load-sub-copy">
+                      <FolderOpenIcon size={13} />
+                      <span>{t("osc.loadExternalSub")}</span>
+                    </span>
+                  </button>
+                </Show>
+              </div>
+
+              <Show when={audioTracks().length > 0}>
+                <div class="popover-divider" />
+                <div class="popover-section">
+                  <div class="popover-header">{t("osc.audio")}</div>
+                  <div class="popover-list">
+                    <For each={audioTracks()}>
+                      {(track) => {
+                        const badge = trackMetaBadge(track);
+                        return (
+                          <button
+                            type="button"
+                            class="popover-item"
+                            classList={{ "is-selected": props.snapshot.activeAudioId === track.id }}
+                            onClick={() => props.onSelectAudioTrack(track.id)}
+                          >
+                            <span class="popover-item-label">
+                              {trackLabel(track, t("osc.audio"))}
+                            </span>
+                            <span class="popover-item-trailing">
+                              <Show when={badge}>
+                                <span class="popover-track-meta">{badge}</span>
+                              </Show>
+                              <Show when={props.snapshot.activeAudioId === track.id}>
+                                <CheckIcon size={14} />
+                              </Show>
+                            </span>
+                          </button>
+                        );
+                      }}
+                    </For>
+                  </div>
+                </div>
               </Show>
             </div>
-            <div class="popover-delay-row tabular-nums">
-              <span>{t("osc.timingOffset")}</span>
-              <div class="delay-controls">
-                <button
-                  type="button"
-                  class="delay-btn"
-                  title={t("osc.subEarlierTip")}
-                  aria-label={t("osc.subEarlierTip")}
-                  onClick={() => props.onAddSubDelay(-0.1)}
-                >
-                  −0.1s
-                </button>
-                <button
-                  type="button"
-                  class="delay-val-btn"
-                  classList={{ "is-nonzero": hasSubDelay() }}
-                  disabled={!hasSubDelay() || !props.onResetSubDelay}
-                  title={hasSubDelay() ? t("osc.subResetTip") : t("osc.subOffsetZeroTip")}
-                  aria-label={hasSubDelay() ? t("osc.subResetTip") : t("osc.timingOffset")}
-                  onClick={() => props.onResetSubDelay?.()}
-                >
-                  {formatDelayReadout(props.snapshot.subDelay)}
-                </button>
-                <button
-                  type="button"
-                  class="delay-btn"
-                  title={t("osc.subLaterTip")}
-                  aria-label={t("osc.subLaterTip")}
-                  onClick={() => props.onAddSubDelay(0.1)}
-                >
-                  +0.1s
-                </button>
-              </div>
-            </div>
-            <Show when={props.onLoadExternalSubtitle}>
-              <button
-                type="button"
-                class="popover-item popover-load-sub-btn"
-                onClick={() => {
-                  props.onPopoverChange("none");
-                  props.onLoadExternalSubtitle?.();
-                }}
-              >
-                <span class="popover-load-sub-copy">
-                  <FolderOpenIcon size={13} />
-                  <span>{t("osc.loadExternalSub")}</span>
-                </span>
-              </button>
-            </Show>
-          </div>
+          </Show>
 
-          <Show when={audioTracks().length > 0}>
-            <div class="popover-divider" />
-            <div class="popover-section">
-              <div class="popover-header">{t("osc.audio")}</div>
+          {/* Tab 3: GPU Super-Resolution / Quality */}
+          <Show when={props.activePopover === "upscale"}>
+            <div class="osc-sheet-body">
+              <div class="popover-header-row">
+                <span class="popover-header">{t("osc.upscaleHeader")}</span>
+                <Show when={upscaleUnavailable()}>
+                  <span class="popover-badge" title={upscaleBypassNote() ?? undefined}>
+                    {props.upscaleStatus.autoBypassed
+                      ? t("osc.upscaleBypassed")
+                      : t("osc.upscaleUnavailable")}
+                  </span>
+                </Show>
+              </div>
+              <Show when={upscaleBypassNote()}>
+                {(note) => <div class="popover-note">{note()}</div>}
+              </Show>
               <div class="popover-list">
-                <For each={audioTracks()}>
-                  {(track) => {
-                    const badge = trackMetaBadge(track);
+                <For each={UPSCALE_PRESETS}>
+                  {(item) => {
+                    const disabled = () => item.id !== "off" && upscaleUnavailable();
                     return (
                       <button
                         type="button"
-                        class="popover-item"
-                        classList={{ "is-selected": props.snapshot.activeAudioId === track.id }}
-                        onClick={() => props.onSelectAudioTrack(track.id)}
+                        class="popover-item popover-item-stack"
+                        classList={{ "is-selected": props.upscaleStatus.selectedPreset === item.id }}
+                        disabled={disabled()}
+                        title={disabled() ? (upscaleBypassNote() ?? undefined) : undefined}
+                        onClick={() => props.onSelectUpscalePreset(item.id)}
                       >
-                        <span class="popover-item-label">{trackLabel(track, t("osc.audio"))}</span>
-                        <span class="popover-item-trailing">
-                          <Show when={badge}>
-                            <span class="popover-track-meta">{badge}</span>
-                          </Show>
-                          <Show when={props.snapshot.activeAudioId === track.id}>
-                            <CheckIcon size={14} />
-                          </Show>
-                        </span>
+                        <div class="popover-item-copy">
+                          <span class="popover-item-label">{t(item.labelKey)}</span>
+                          <span class="popover-item-caption">{t(item.captionKey)}</span>
+                        </div>
+                        <Show when={props.upscaleStatus.selectedPreset === item.id}>
+                          <CheckIcon size={14} />
+                        </Show>
                       </button>
                     );
                   }}
                 </For>
               </div>
+              <div class="popover-divider" />
+              <div
+                class="popover-action-row"
+                classList={{ "is-disabled": props.upscaleStatus.effectivePreset === "off" }}
+                title={splitCompareTooltip()}
+              >
+                <span class="popover-item-label">{t("osc.splitCompare")}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={props.upscaleStatus.splitCompare}
+                  class="popover-toggle-pill"
+                  classList={{ "is-selected": props.upscaleStatus.splitCompare }}
+                  disabled={props.upscaleStatus.effectivePreset === "off"}
+                  title={splitCompareTooltip()}
+                  onClick={() => props.onToggleSplitCompare(!props.upscaleStatus.splitCompare)}
+                >
+                  {props.upscaleStatus.splitCompare ? t("common.on") : t("common.off")}
+                </button>
+              </div>
             </div>
           </Show>
         </div>
       </Show>
 
-      {/* Main Floating OSC Capsule */}
+      {/* Main Floating Liquid-Glass Dock Capsule */}
       <div class="osc-capsule glass-surface" data-glass-id="osc">
-        {/* Top Row: Interactive Seek Track with Timeline Marker Notches */}
-        <div
-          ref={trackEl}
-          class="seek-track-hit"
-          classList={{ "is-scrubbing": scrubTime() !== null }}
-          onPointerDown={handleTrackPointerDown}
-          onPointerMove={handleTrackPointerMove}
-          onPointerUp={handleTrackPointerUp}
-          onPointerCancel={handleTrackPointerUp}
-          onPointerLeave={() => {
-            if (scrubTime() === null) setHoverTime(null);
-          }}
-        >
-          <Show when={hoverTime() !== null}>
-            <div
-              class="seek-tooltip glass-surface tabular-nums"
-              style={{ left: `${Math.min(92, Math.max(8, hoverPercent()))}%` }}
-            >
-              <span>{formatTimecode(hoverTime() ?? 0)}</span>
-              <Show when={hoveredMarker()}>
-                {(m) => <span class="seek-tooltip-marker">· {markerLabel(m())}</span>}
-              </Show>
-            </div>
-          </Show>
+        {/* Top Row: Inline Timecode + Interactive Scrubber + Remaining Time */}
+        <div class="osc-timeline-row">
+          <span class="osc-time-label tabular-nums">{formatTimecode(displayPos())}</span>
 
-          <div class="seek-rail">
-            <div class="seek-buffered" style={{ width: `${bufferedPct()}%` }} />
-            <Show when={hoverTime() !== null && scrubTime() === null}>
-              <div class="seek-hover-preview" style={{ width: `${hoverPercent()}%` }} />
+          <div
+            ref={trackEl}
+            class="seek-track-hit"
+            classList={{ "is-scrubbing": scrubTime() !== null }}
+            onPointerDown={handleTrackPointerDown}
+            onPointerMove={handleTrackPointerMove}
+            onPointerUp={handleTrackPointerUp}
+            onPointerCancel={handleTrackPointerUp}
+            onPointerLeave={() => {
+              if (scrubTime() === null) setHoverTime(null);
+            }}
+          >
+            <Show when={hoverTime() !== null}>
+              <div
+                class="seek-tooltip glass-surface tabular-nums"
+                style={{ left: `${Math.min(92, Math.max(8, hoverPercent()))}%` }}
+              >
+                <Show when={hoveredMarker()}>
+                  {(m) => <span class="seek-tooltip-marker">{markerLabel(m())} ·</span>}
+                </Show>
+                <span>{formatTimecode(hoverTime() ?? 0)}</span>
+              </div>
             </Show>
-            <Show when={duration() > 0}>
-              <For each={props.markers}>
-                {(marker) => {
-                  const startPct = Math.min(100, Math.max(0, (marker.startSeconds / duration()) * 100));
-                  const widthPct = Math.min(
-                    100 - startPct,
-                    Math.max(0.5, ((marker.endSeconds - marker.startSeconds) / duration()) * 100),
-                  );
-                  return (
-                    <div
-                      class="seek-marker-band"
-                      style={{ left: `${startPct}%`, width: `${widthPct}%` }}
-                      title={markerLabel(marker)}
-                    />
-                  );
-                }}
-              </For>
-            </Show>
-            <div class="seek-played" style={{ width: `${playedPct()}%` }} />
-            <div class="seek-thumb" style={{ left: `${playedPct()}%` }} />
+
+            <div class="seek-rail">
+              <div class="seek-buffered" style={{ width: `${bufferedPct()}%` }} />
+              <Show when={hoverTime() !== null && scrubTime() === null}>
+                <div class="seek-hover-preview" style={{ width: `${hoverPercent()}%` }} />
+              </Show>
+              <Show when={duration() > 0}>
+                <For each={props.markers}>
+                  {(marker) => {
+                    const startPct = Math.min(
+                      100,
+                      Math.max(0, (marker.startSeconds / duration()) * 100),
+                    );
+                    const widthPct = Math.min(
+                      100 - startPct,
+                      Math.max(0.5, ((marker.endSeconds - marker.startSeconds) / duration()) * 100),
+                    );
+                    return (
+                      <div
+                        class="seek-marker-band"
+                        style={{ left: `${startPct}%`, width: `${widthPct}%` }}
+                        title={markerLabel(marker)}
+                      />
+                    );
+                  }}
+                </For>
+              </Show>
+              <div class="seek-played" style={{ width: `${playedPct()}%` }} />
+              <div class="seek-thumb" style={{ left: `${playedPct()}%` }} />
+            </div>
           </div>
+
+          <button
+            type="button"
+            class="osc-time-toggle tabular-nums"
+            title={timecodeTooltip()}
+            aria-label={timecodeTooltip()}
+            onClick={() => setShowRemaining((v) => !v)}
+          >
+            {showRemaining()
+              ? formatRemainingTime(displayPos(), duration())
+              : formatTimecode(duration())}
+          </button>
         </div>
 
-        {/* Bottom Row: Single-Line Core Controls */}
+        {/* Bottom Row: Signature Solid-White Play Anchor + Monochrome Icon Dock */}
         <div class="osc-controls">
           <div class="osc-group osc-left">
-            <div class="volume-cluster">
+            <Show when={props.capabilities.canPrev}>
+              <button
+                type="button"
+                class="icon-btn"
+                title={t("play.prevEpisode")}
+                aria-label={t("play.prevEpisode")}
+                onClick={props.onPrevEpisode}
+              >
+                <PrevTrackIcon size={15} />
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="icon-btn"
+              title={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
+              aria-label={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
+              onClick={() => props.onSeekRelative(-(props.seekStepSeconds ?? 5))}
+            >
+              <SkipBackIcon size={19} seconds={props.seekStepSeconds ?? 5} />
+            </button>
+            <button
+              type="button"
+              class="icon-btn icon-btn-primary"
+              title={`${playButtonLabel()} (Space)`}
+              aria-label={playButtonLabel()}
+              onClick={props.onTogglePause}
+            >
+              {props.snapshot.paused || props.snapshot.eofReached ? (
+                <PlayIcon size={16} />
+              ) : (
+                <PauseIcon size={16} />
+              )}
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
+              aria-label={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
+              onClick={() => props.onSeekRelative(props.seekStepSeconds ?? 5)}
+            >
+              <SkipForwardIcon size={19} seconds={props.seekStepSeconds ?? 5} />
+            </button>
+            <Show when={props.capabilities.canNext}>
+              <button
+                type="button"
+                class="icon-btn"
+                title={t("play.nextEpisode")}
+                aria-label={t("play.nextEpisode")}
+                onClick={props.onNextEpisode}
+              >
+                <NextTrackIcon size={15} />
+              </button>
+            </Show>
+
+            <div class="osc-divider" aria-hidden="true" />
+
+            <div class="volume-cluster is-always-inline">
               <button
                 type="button"
                 class="icon-btn"
@@ -706,7 +825,7 @@ export function FloatingOsc(props: FloatingOscProps) {
                 onClick={props.onToggleMute}
               >
                 <VolumeIcon
-                  size={17}
+                  size={16}
                   level={props.snapshot.volume}
                   muted={props.snapshot.muted}
                 />
@@ -736,78 +855,6 @@ export function FloatingOsc(props: FloatingOscProps) {
                 </span>
               </Show>
             </div>
-
-            <button
-              type="button"
-              class="timecode-btn tabular-nums"
-              title={timecodeTooltip()}
-              aria-label={timecodeTooltip()}
-              onClick={() => setShowRemaining((v) => !v)}
-            >
-              <span>{formatTimecode(displayPos())}</span>
-              <span class="timecode-sep">/</span>
-              <span class="timecode-total">
-                {showRemaining()
-                  ? formatRemainingTime(displayPos(), duration())
-                  : formatTimecode(duration())}
-              </span>
-            </button>
-          </div>
-
-          <div class="osc-group osc-center">
-            <Show when={props.capabilities.canPrev}>
-              <button
-                type="button"
-                class="icon-btn"
-                title={t("play.prevEpisode")}
-                aria-label={t("play.prevEpisode")}
-                onClick={props.onPrevEpisode}
-              >
-                <PrevTrackIcon size={16} />
-              </button>
-            </Show>
-            <button
-              type="button"
-              class="icon-btn"
-              title={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
-              aria-label={t("osc.backStepTip", { sec: props.seekStepSeconds ?? 5 })}
-              onClick={() => props.onSeekRelative(-(props.seekStepSeconds ?? 5))}
-            >
-              <SkipBackIcon size={21} seconds={props.seekStepSeconds ?? 5} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn icon-btn-primary"
-              title={`${playButtonLabel()} (Space)`}
-              aria-label={playButtonLabel()}
-              onClick={props.onTogglePause}
-            >
-              {props.snapshot.paused || props.snapshot.eofReached ? (
-                <PlayIcon size={18} />
-              ) : (
-                <PauseIcon size={18} />
-              )}
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
-              aria-label={t("osc.forwardStepTip", { sec: props.seekStepSeconds ?? 5 })}
-              onClick={() => props.onSeekRelative(props.seekStepSeconds ?? 5)}
-            >
-              <SkipForwardIcon size={21} seconds={props.seekStepSeconds ?? 5} />
-            </button>
-            <Show when={props.capabilities.canNext}>
-              <button
-                type="button"
-                class="icon-btn"
-                title={t("play.nextEpisode")}
-                aria-label={t("play.nextEpisode")}
-                onClick={props.onNextEpisode}
-              >
-                <NextTrackIcon size={16} />
-              </button>
-            </Show>
           </div>
 
           <div class="osc-group osc-right">
@@ -830,6 +877,21 @@ export function FloatingOsc(props: FloatingOscProps) {
 
             <button
               type="button"
+              class="icon-btn tracks-btn"
+              classList={{
+                "is-active": props.activePopover === "tracks",
+                "has-sub-active": subtitlesActive(),
+              }}
+              title={tracksTooltip()}
+              aria-label={tracksTooltip()}
+              aria-expanded={props.activePopover === "tracks"}
+              onClick={() => togglePopover("tracks")}
+            >
+              <SubtitlesIcon size={16} active={subtitlesActive()} />
+            </button>
+
+            <button
+              type="button"
               class="icon-btn upscale-btn"
               classList={{
                 "is-active": props.activePopover === "upscale",
@@ -841,23 +903,20 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-expanded={props.activePopover === "upscale"}
               onClick={() => togglePopover("upscale")}
             >
-              <UpscaleIcon size={17} active={isUpscaleLit()} />
+              <UpscaleIcon size={16} active={isUpscaleLit()} />
             </button>
 
-            <button
-              type="button"
-              class="icon-btn tracks-btn"
-              classList={{
-                "is-active": props.activePopover === "tracks",
-                "has-sub-active": subtitlesActive(),
-              }}
-              title={tracksTooltip()}
-              aria-label={tracksTooltip()}
-              aria-expanded={props.activePopover === "tracks"}
-              onClick={() => togglePopover("tracks")}
-            >
-              <SubtitlesIcon size={17} active={subtitlesActive()} />
-            </button>
+            <Show when={props.onEnterMiniPlayer}>
+              <button
+                type="button"
+                class="icon-btn"
+                title={t("play.miniPlayerTip")}
+                aria-label={t("play.miniPlayerTip")}
+                onClick={() => props.onEnterMiniPlayer?.()}
+              >
+                <MiniPlayerIcon size={15} />
+              </button>
+            </Show>
 
             <button
               type="button"
@@ -873,7 +932,7 @@ export function FloatingOsc(props: FloatingOscProps) {
               aria-pressed={props.fullscreen}
               onClick={props.onToggleFullscreen}
             >
-              <FullscreenIcon size={16} active={props.fullscreen} />
+              <FullscreenIcon size={15} active={props.fullscreen} />
             </button>
           </div>
         </div>

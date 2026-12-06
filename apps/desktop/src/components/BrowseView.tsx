@@ -1,4 +1,5 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import type { HubPreviewItem, PluginHubSummary } from "@zoet/plugin-sdk";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import {
   formatRelativeTime,
   formatRemainingBrief,
@@ -16,7 +17,6 @@ import type {
   ViewportRect,
 } from "../lib/types";
 import {
-  BackIcon,
   CloseIcon,
   ExpandIcon,
   FolderOpenIcon,
@@ -25,7 +25,6 @@ import {
   MinimizeIcon,
   PauseIcon,
   PlayIcon,
-  PluginsIcon,
   RestoreIcon,
   SearchIcon,
   SettingsIcon,
@@ -34,9 +33,9 @@ import {
 import { PluginsView } from "./PluginsView";
 import { UpdatePill } from "./UpdatePill";
 
-/** Zoet's own home view (local files & recent). */
+/** Zoet's own home view (unified cinema stage: Emby/WebDAV + local files). */
 export const HOME_TAB = "local";
-/** Zoet-owned Plugins management area. Any other tab id is an opened plugin. */
+/** Zoet-owned Sources / Plugins management area. Any other tab id is an opened plugin. */
 export const PLUGINS_TAB = "plugins";
 
 export interface ThumbnailEntry {
@@ -44,11 +43,28 @@ export interface ThumbnailEntry {
   url?: string;
 }
 
+interface UnifiedContinueEntry {
+  key: string;
+  kind: "hub" | "local";
+  title: string;
+  subtitle?: string;
+  sourceLabel: string;
+  artworkUrl?: string;
+  artworkLoading?: boolean;
+  progressPct: number;
+  badgeText?: string;
+  finished?: boolean;
+  pluginId?: string;
+  hubItem?: HubPreviewItem;
+  recentItem?: RecentMediaItem;
+}
+
 interface BrowseViewProps {
   os: string;
   maximized: boolean;
   hidden: boolean;
   plugins: PluginDescriptor[];
+  hubSummaries: Record<string, PluginHubSummary>;
   activeTab: string; // HOME_TAB, PLUGINS_TAB, or an opened plugin's id
   mountedPluginIds: string[];
   busyPluginId: string | null;
@@ -66,6 +82,11 @@ interface BrowseViewProps {
   onOpenCommandPalette: () => void;
   onOpenUrlDialog: () => void;
   onSelectTab: (tabId: string) => void;
+  onOpenHubItem: (
+    pluginId: string,
+    item: HubPreviewItem,
+    actionOverride?: "open" | "play",
+  ) => void;
   onRegisterPluginIframe: (pluginId: string, iframe: HTMLIFrameElement) => void;
   onTogglePluginEnabled: (pluginId: string, enabled: boolean) => void;
   onClearPluginData: (pluginId: string) => void;
@@ -86,11 +107,11 @@ interface BrowseViewProps {
 }
 
 /**
- * Browse & Workbench Mode (`docs/DESIGN.md` §6.3).
- * - Home shows only Zoet's own UI; plugins are reached through the separate Plugins entry.
- * - An opened plugin owns the whole content area (and may restyle it), but nothing outside it.
- * - Keeps visited plugin iframes mounted (hidden via CSS) across Play Mode transitions so
- *   returning restores scroll position with zero network reload.
+ * Pure Glass Cinema — Full-bleed monochrome cinema home & unified source stage.
+ * - Pure black canvas (#000) with floating liquid-glass top pill navigation.
+ * - Promotes the top Emby/WebDAV or local continue-watching item into a full-bleed Hero stage.
+ * - Zero card borders on media rails; artwork provides all color.
+ * - Keeps visited plugin iframes mounted (hidden via CSS) across Play Mode transitions.
  */
 export function BrowseView(props: BrowseViewProps) {
   const [armedClearRecent, setArmedClearRecent] = createSignal(false);
@@ -205,16 +226,161 @@ export function BrowseView(props: BrowseViewProps) {
 
   const isHome = () => props.activeTab === HOME_TAB;
   const isPluginsList = () => props.activeTab === PLUGINS_TAB;
-  const openedPlugin = () =>
+  const enabledPlugins = createMemo(() => props.plugins.filter((p) => p.enabled));
+  const openedPlugin = createMemo(() =>
     isHome() || isPluginsList()
       ? undefined
-      : props.plugins.find((p) => p.id === props.activeTab && p.enabled);
-  const enabledPlugins = () => props.plugins.filter((p) => p.enabled);
+      : props.plugins.find((p) => p.id === props.activeTab && p.enabled),
+  );
   const modKey = () => (props.os === "macos" ? "⌘" : "Ctrl+");
-  const pluginsTooltip = () => {
-    const count = enabledPlugins().length;
-    return count > 0 ? t("browse.pluginsTipCount", { count }) : t("common.plugins");
-  };
+
+  /** First enabled source that has reported a connected status label (e.g. Emby server name). */
+  const primarySourceStatus = createMemo(() => {
+    for (const plugin of enabledPlugins()) {
+      const summary = props.hubSummaries[plugin.id];
+      const statusText = summary?.statusText?.trim();
+      if (statusText) {
+        return { pluginId: plugin.id, pluginName: plugin.name, label: statusText };
+      }
+    }
+    return null;
+  });
+
+  /** Build unified entries from Emby/WebDAV hub summaries + local recent files. */
+  const hubEntries = createMemo<UnifiedContinueEntry[]>(() => {
+    const entries: UnifiedContinueEntry[] = [];
+    for (const plugin of enabledPlugins()) {
+      const summary = props.hubSummaries[plugin.id];
+      if (!summary?.items?.length) continue;
+      for (const item of summary.items) {
+        const pct =
+          typeof item.progress === "number" && Number.isFinite(item.progress)
+            ? Math.min(100, Math.max(0, item.progress * 100))
+            : 0;
+        entries.push({
+          key: `hub:${plugin.id}:${item.id}`,
+          kind: "hub",
+          title: item.title,
+          subtitle: item.subtitle,
+          sourceLabel: plugin.name,
+          artworkUrl: item.artworkUrl,
+          progressPct: pct,
+          badgeText: item.badge,
+          pluginId: plugin.id,
+          hubItem: item,
+        });
+      }
+    }
+    return entries;
+  });
+
+  const localPartition = createMemo(() => {
+    const inProgress: RecentMediaItem[] = [];
+    const unstarted: RecentMediaItem[] = [];
+    const watched: RecentMediaItem[] = [];
+    for (const item of props.recentItems) {
+      if (isNearlyFinished(item.lastPosition, item.duration)) {
+        watched.push(item);
+      } else if (item.duration > 0 && item.lastPosition > 3) {
+        inProgress.push(item);
+      } else {
+        unstarted.push(item);
+      }
+    }
+    return { inProgress, unstarted, watched };
+  });
+
+  function localToUnified(item: RecentMediaItem): UnifiedContinueEntry {
+    const pct =
+      item.duration > 0
+        ? Math.min(100, Math.max(0, (item.lastPosition / item.duration) * 100))
+        : 0;
+    const finished = isNearlyFinished(item.lastPosition, item.duration);
+    const remaining = formatRemainingBrief(item.lastPosition, item.duration, currentLocale());
+    const recency = formatRelativeTime(item.updatedAt, Date.now(), currentLocale());
+    const thumb = props.thumbnails[item.path];
+    const timeDetail =
+      item.duration > 0
+        ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
+        : t("browse.localFile");
+    return {
+      key: `local:${item.path}`,
+      kind: "local",
+      title: item.title,
+      subtitle: recency ? `${timeDetail} · ${recency}` : timeDetail,
+      sourceLabel: t("browse.localSource"),
+      artworkUrl: thumb?.status === "ready" ? thumb.url : undefined,
+      artworkLoading: !thumb || thumb.status === "loading",
+      progressPct: finished ? 0 : pct,
+      badgeText: item.duration > 0 ? remaining || formatTimecode(item.duration) : undefined,
+      finished,
+      recentItem: item,
+    };
+  }
+
+  /** Hero Spotlight: top hub item with artwork, or top hub item, or top local recent item. */
+  const heroEntry = createMemo<UnifiedContinueEntry | null>(() => {
+    const hubs = hubEntries();
+    const hubWithArt = hubs.find((e) => Boolean(e.artworkUrl));
+    if (hubWithArt) return hubWithArt;
+    if (hubs.length > 0) return hubs[0];
+    const { inProgress, unstarted, watched } = localPartition();
+    const topLocal = inProgress[0] ?? unstarted[0] ?? watched[0];
+    return topLocal ? localToUnified(topLocal) : null;
+  });
+
+  /** Continue Watching rail: all hub items + local in-progress items (excluding exact hero duplicate when rail has other items). */
+  const continueRail = createMemo<UnifiedContinueEntry[]>(() => {
+    const hero = heroEntry();
+    const combined: UnifiedContinueEntry[] = [
+      ...hubEntries(),
+      ...localPartition().inProgress.map(localToUnified),
+    ];
+    if (!hero) return combined;
+    const filtered = combined.filter((e) => e.key !== hero.key);
+    return filtered.length > 0 ? filtered : combined;
+  });
+
+  const secondaryLocalGroups = createMemo(() => {
+    const heroKey = heroEntry()?.key;
+    const { unstarted, watched } = localPartition();
+    const groups: { id: string; title: string; items: UnifiedContinueEntry[] }[] = [];
+    const recentEntries = unstarted
+      .map(localToUnified)
+      .filter((e) => e.key !== heroKey || continueRail().length === 0);
+    if (recentEntries.length > 0) {
+      groups.push({
+        id: "recent",
+        title: t("browse.recentlyPlayed"),
+        items: recentEntries,
+      });
+    }
+    const watchedEntries = watched
+      .map(localToUnified)
+      .filter((e) => e.key !== heroKey || continueRail().length === 0);
+    if (watchedEntries.length > 0) {
+      groups.push({
+        id: "watched",
+        title: t("browse.watched"),
+        items: watchedEntries,
+      });
+    }
+    return groups;
+  });
+
+  const sourceHintLine = createMemo(() => {
+    const labels = enabledPlugins().map((p) => p.name);
+    labels.push(t("browse.localSource"));
+    return labels.join(" · ");
+  });
+
+  function activateEntry(entry: UnifiedContinueEntry) {
+    if (entry.kind === "hub" && entry.pluginId && entry.hubItem) {
+      props.onOpenHubItem(entry.pluginId, entry.hubItem, "play");
+    } else if (entry.recentItem) {
+      props.onOpenRecent(entry.recentItem, Boolean(entry.finished));
+    }
+  }
 
   const miniProgressPct = () => {
     const dur = props.snapshot.duration;
@@ -229,11 +395,16 @@ export function BrowseView(props: BrowseViewProps) {
         "is-drag-over": props.dragOver,
         "is-hidden": props.hidden,
         "is-plugin-surface": openedPlugin() !== undefined,
+        "is-home-surface": isHome(),
       }}
     >
-      <div
+      {/* Floating Liquid-Glass Top Navigation Bar */}
+      <header
         class="browse-drag-strip"
-        classList={{ "is-macos": props.os === "macos" }}
+        classList={{
+          "is-macos": props.os === "macos",
+          "is-floating": isHome() && heroEntry() !== null,
+        }}
         onMouseDown={(e) => {
           if (
             e.button !== 0 ||
@@ -255,24 +426,49 @@ export function BrowseView(props: BrowseViewProps) {
           props.onToggleMaximize();
         }}
       >
-        <Show
-          when={!isHome()}
-          fallback={<span class="browse-brand">Zoet</span>}
-        >
-          <div class="strip-breadcrumb">
-            <button
-              type="button"
-              class="strip-back-btn"
-              title={openedPlugin() ? t("browse.backToPlugins") : t("browse.backToHome")}
-              onClick={() => props.onSelectTab(openedPlugin() ? PLUGINS_TAB : HOME_TAB)}
-            >
-              <BackIcon size={15} />
-              <span>{openedPlugin() ? t("common.plugins") : "Zoet"}</span>
-            </button>
-            <span class="strip-breadcrumb-sep" aria-hidden="true">/</span>
-            <span class="strip-title">{openedPlugin()?.name ?? t("common.plugins")}</span>
-          </div>
-        </Show>
+        <div class="browse-strip-left">
+          <button
+            type="button"
+            class="browse-brand-btn"
+            onClick={() => props.onSelectTab(HOME_TAB)}
+            title={t("browse.home")}
+          >
+            <span class="browse-brand">Zoet</span>
+          </button>
+        </div>
+
+        {/* Center Floating Liquid-Glass Segmented Capsule */}
+        <nav class="browse-nav-pill" aria-label="Primary">
+          <button
+            type="button"
+            class="browse-nav-item"
+            classList={{ "is-active": isHome() }}
+            onClick={() => props.onSelectTab(HOME_TAB)}
+          >
+            {t("browse.home")}
+          </button>
+          <For each={enabledPlugins()}>
+            {(plugin) => (
+              <button
+                type="button"
+                class="browse-nav-item"
+                classList={{ "is-active": props.activeTab === plugin.id }}
+                onClick={() => props.onSelectTab(plugin.id)}
+              >
+                {plugin.sidebarLabel || plugin.name}
+              </button>
+            )}
+          </For>
+          <button
+            type="button"
+            class="browse-nav-item"
+            classList={{ "is-active": isPluginsList() }}
+            onClick={() => props.onSelectTab(PLUGINS_TAB)}
+          >
+            {t("browse.sources")}
+          </button>
+        </nav>
+
         <div class="browse-strip-actions">
           <Show when={props.updateStatus && props.onActivateUpdate}>
             <UpdatePill
@@ -280,39 +476,41 @@ export function BrowseView(props: BrowseViewProps) {
               onActivate={() => props.onActivateUpdate?.()}
             />
           </Show>
+
+          <Show when={primarySourceStatus()}>
+            {(status) => (
+              <button
+                type="button"
+                class="browse-source-pill"
+                title={t("browse.openSource", { name: status().pluginName })}
+                onClick={() => props.onSelectTab(status().pluginId)}
+              >
+                <span class="browse-source-dot" aria-hidden="true" />
+                <span class="browse-source-label">{status().label}</span>
+              </button>
+            )}
+          </Show>
+
           <button
             type="button"
-            class="icon-btn browse-settings-btn"
+            class="icon-btn glass-circle-btn"
             title={t("browse.commandPaletteTip", { mod: modKey() })}
             aria-label={t("browse.hintCommandPalette")}
             onClick={props.onOpenCommandPalette}
           >
             <SearchIcon size={15} />
           </button>
-          <Show when={isHome()}>
-            <button
-              type="button"
-              class="icon-btn browse-settings-btn browse-plugins-btn"
-              classList={{ "has-count": enabledPlugins().length > 0 }}
-              title={pluginsTooltip()}
-              aria-label={pluginsTooltip()}
-              onClick={() => props.onSelectTab(PLUGINS_TAB)}
-            >
-              <PluginsIcon size={15} />
-              <Show when={enabledPlugins().length > 0}>
-                <span class="browse-plugins-count tabular-nums">{enabledPlugins().length}</span>
-              </Show>
-            </button>
-          </Show>
+
           <button
             type="button"
-            class="icon-btn browse-settings-btn"
+            class="icon-btn glass-circle-btn"
             title={t("browse.settingsTip", { mod: modKey() })}
             aria-label={t("common.settings")}
             onClick={props.onOpenSettings}
           >
             <SettingsIcon size={15} />
           </button>
+
           <Show when={props.os !== "macos"}>
             <div class="win-controls is-browse">
               <button
@@ -347,127 +545,207 @@ export function BrowseView(props: BrowseViewProps) {
             </div>
           </Show>
         </div>
-      </div>
+      </header>
 
       <div class="browse-body">
         <div class="browse-content">
-          {/* Built-in Local / Recent View */}
+          {/* Pure Glass Cinema Home View */}
           <main
-            class="browse-stage"
-            classList={{ "is-empty-home": props.recentItems.length === 0 }}
+            class="browse-stage cinema-home-stage"
+            classList={{ "is-empty-home": heroEntry() === null }}
             style={{ display: isHome() ? "flex" : "none" }}
           >
-            <section
-              class="welcome-card"
-              classList={{ "is-hero": props.recentItems.length === 0 }}
-            >
-              <Show when={props.recentItems.length === 0}>
-                <div class="welcome-emblem" aria-hidden="true">
-                  <PlayIcon size={22} />
-                </div>
-              </Show>
-              <div class="welcome-copy">
-                <h1 class="welcome-title">{t("browse.welcomeTitle")}</h1>
-                <p class="welcome-subtitle">{t("browse.welcomeSubtitle")}</p>
-              </div>
-              <div class="welcome-actions">
-                <button
-                  type="button"
-                  class="primary-btn"
-                  title={t("browse.openVideoTip", { mod: modKey() })}
-                  onClick={props.onOpenDialog}
-                >
-                  <FolderOpenIcon size={15} />
-                  <span>{t("browse.openVideo")}</span>
-                  <kbd class="kbd-hint">{modKey()}O</kbd>
-                </button>
-                <button
-                  type="button"
-                  class="secondary-btn"
-                  title={t("browse.streamUrlTip", { mod: modKey() })}
-                  onClick={props.onOpenUrlDialog}
-                >
-                  <LinkIcon size={14} />
-                  <span>{t("browse.streamUrl")}</span>
-                </button>
-              </div>
-            </section>
-
             <Show
-              when={props.recentItems.length > 0}
+              when={heroEntry()}
               fallback={
-                <section class="home-hints" aria-label={t("settings.tabShortcuts")}>
-                  <div class="home-hint-pill">
-                    <kbd>{modKey()}K</kbd>
-                    <span>{t("browse.hintCommandPalette")}</span>
+                <section class="cinema-empty-stage">
+                  <div class="cinema-empty-ambient" aria-hidden="true" />
+                  <div class="cinema-empty-inner">
+                    <span class="cinema-eyebrow">ZOET CINEMA</span>
+                    <h1 class="cinema-empty-title">{t("browse.welcomeTitle")}</h1>
+                    <p class="cinema-empty-subtitle">{t("browse.welcomeSubtitle")}</p>
+                    <div class="cinema-hero-actions is-centered">
+                      <button
+                        type="button"
+                        class="cinema-btn-primary"
+                        title={t("browse.openVideoTip", { mod: modKey() })}
+                        onClick={props.onOpenDialog}
+                      >
+                        <PlayIcon size={14} />
+                        <span>{t("browse.openVideo")}</span>
+                        <kbd class="cinema-kbd">{modKey()}O</kbd>
+                      </button>
+                      <button
+                        type="button"
+                        class="cinema-btn-glass"
+                        title={t("browse.streamUrlTip", { mod: modKey() })}
+                        onClick={props.onOpenUrlDialog}
+                      >
+                        <LinkIcon size={14} />
+                        <span>{t("browse.streamUrl")}</span>
+                      </button>
+                      <For each={enabledPlugins()}>
+                        {(plugin) => (
+                          <button
+                            type="button"
+                            class="cinema-btn-glass"
+                            onClick={() => props.onSelectTab(plugin.id)}
+                          >
+                            <span>{t("browse.openSource", { name: plugin.name })}</span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
                   </div>
-                  <div class="home-hint-pill">
-                    <kbd>Space</kbd>
-                    <span>{t("browse.hintPlayPause")}</span>
-                  </div>
-                  <div class="home-hint-pill">
-                    <kbd>{t("shortcuts.holdRight")}</kbd>
-                    <span>{t("browse.hintFastForward")}</span>
-                  </div>
-                  <div class="home-hint-pill">
-                    <kbd>I</kbd>
-                    <span>{t("browse.hintStats")}</span>
-                  </div>
+                  <section class="home-hints" aria-label={t("settings.tabShortcuts")}>
+                    <div class="home-hint-pill">
+                      <kbd>{modKey()}K</kbd>
+                      <span>{t("browse.hintCommandPalette")}</span>
+                    </div>
+                    <div class="home-hint-pill">
+                      <kbd>Space</kbd>
+                      <span>{t("browse.hintPlayPause")}</span>
+                    </div>
+                    <div class="home-hint-pill">
+                      <kbd>{t("shortcuts.holdRight")}</kbd>
+                      <span>{t("browse.hintFastForward")}</span>
+                    </div>
+                    <div class="home-hint-pill">
+                      <kbd>I</kbd>
+                      <span>{t("browse.hintStats")}</span>
+                    </div>
+                  </section>
                 </section>
               }
             >
-              {(() => {
-                const sections = () => {
-                  const inProgress: RecentMediaItem[] = [];
-                  const watched: RecentMediaItem[] = [];
-                  const unstarted: RecentMediaItem[] = [];
-                  for (const item of props.recentItems) {
-                    if (isNearlyFinished(item.lastPosition, item.duration)) {
-                      watched.push(item);
-                    } else if (item.duration > 0 && item.lastPosition > 3) {
-                      inProgress.push(item);
-                    } else {
-                      unstarted.push(item);
-                    }
-                  }
-                  const groups: { id: string; title: string; items: RecentMediaItem[] }[] = [];
-                  if (inProgress.length > 0) {
-                    groups.push({
-                      id: "continue",
-                      title: t("browse.continueWatching"),
-                      items: inProgress,
-                    });
-                  }
-                  if (unstarted.length > 0) {
-                    groups.push({
-                      id: "recent",
-                      title: t("browse.recentlyPlayed"),
-                      items: unstarted,
-                    });
-                  }
-                  if (watched.length > 0) {
-                    groups.push({
-                      id: "watched",
-                      title: t("browse.watched"),
-                      items: watched,
-                    });
-                  }
-                  return groups;
-                };
+              {(hero) => (
+                <>
+                  {/* Full-Bleed Cinema Hero Stage */}
+                  <section class="cinema-hero">
+                    <div class="cinema-hero-backdrop" aria-hidden="true">
+                      <Show
+                        when={hero().artworkUrl}
+                        fallback={<div class="cinema-hero-fallback-glow" />}
+                      >
+                        {(src) => (
+                          <img
+                            class="cinema-hero-img"
+                            src={src()}
+                            alt=""
+                            decoding="async"
+                          />
+                        )}
+                      </Show>
+                      <div class="cinema-hero-vignette" />
+                    </div>
 
-                return (
-                  <div class="recent-sections-stack">
-                    <For each={sections()}>
-                      {(section, idx) => (
-                        <section class="recent-section">
-                          <div class="recent-section-header">
-                            <div class="recent-section-title-group">
-                              <h2 class="section-heading">{section.title}</h2>
-                              <span class="recent-section-count tabular-nums">
-                                {section.items.length}
-                              </span>
-                            </div>
-                            <Show when={idx() === 0}>
+                    <div class="cinema-hero-content">
+                      <div class="cinema-eyebrow">
+                        <span>{t("browse.nowWatching")}</span>
+                        <span class="cinema-dot" aria-hidden="true">·</span>
+                        <span>{hero().sourceLabel}</span>
+                      </div>
+
+                      <h1 class="cinema-hero-title">{hero().title}</h1>
+
+                      <Show when={hero().subtitle || (hero().badgeText && hero().progressPct <= 0.5)}>
+                        <div class="cinema-hero-meta">
+                          <Show when={hero().subtitle}>
+                            {(sub) => <span class="cinema-hero-sub">{sub()}</span>}
+                          </Show>
+                          <Show when={hero().badgeText && hero().progressPct <= 0.5}>
+                            {(badge) => <span class="cinema-hairline-tag">{badge()}</span>}
+                          </Show>
+                        </div>
+                      </Show>
+
+                      <div class="cinema-hero-actions">
+                        <button
+                          type="button"
+                          class="cinema-btn-primary"
+                          onClick={() => activateEntry(hero())}
+                        >
+                          <PlayIcon size={14} />
+                          <span>
+                            {hero().progressPct > 1
+                              ? t("browse.resumePlay")
+                              : t("browse.playNow")}
+                          </span>
+                        </button>
+
+                        <Show
+                          when={hero().kind === "hub" && hero().pluginId}
+                          fallback={
+                            <button
+                              type="button"
+                              class="cinema-btn-glass"
+                              title={t("browse.openVideoTip", { mod: modKey() })}
+                              onClick={props.onOpenDialog}
+                            >
+                              <FolderOpenIcon size={14} />
+                              <span>{t("browse.openVideo")}</span>
+                            </button>
+                          }
+                        >
+                          <button
+                            type="button"
+                            class="cinema-btn-glass"
+                            onClick={() => props.onSelectTab(hero().pluginId!)}
+                          >
+                            <span>{t("browse.openSource", { name: hero().sourceLabel })}</span>
+                          </button>
+                        </Show>
+
+                        <Show when={hero().kind === "hub"}>
+                          <button
+                            type="button"
+                            class="cinema-btn-glass-icon"
+                            title={t("browse.openVideoTip", { mod: modKey() })}
+                            aria-label={t("browse.openVideo")}
+                            onClick={props.onOpenDialog}
+                          >
+                            <FolderOpenIcon size={15} />
+                          </button>
+                        </Show>
+
+                        <button
+                          type="button"
+                          class="cinema-btn-glass-icon"
+                          title={t("browse.streamUrlTip", { mod: modKey() })}
+                          aria-label={t("browse.streamUrl")}
+                          onClick={props.onOpenUrlDialog}
+                        >
+                          <LinkIcon size={15} />
+                        </button>
+                      </div>
+
+                      <Show when={hero().progressPct > 0.5 && !hero().finished}>
+                        <div class="cinema-hero-progress">
+                          <div class="cinema-hero-progress-track">
+                            <div
+                              class="cinema-hero-progress-fill"
+                              style={{ width: `${hero().progressPct}%` }}
+                            />
+                          </div>
+                          <Show when={hero().badgeText}>
+                            {(rem) => (
+                              <span class="cinema-hero-progress-label tabular-nums">{rem()}</span>
+                            )}
+                          </Show>
+                        </div>
+                      </Show>
+                    </div>
+                  </section>
+
+                  {/* Unified Borderless Media Rails */}
+                  <div class="cinema-rails-stack">
+                    <Show when={continueRail().length > 0}>
+                      <section class="cinema-rail-section">
+                        <div class="cinema-rail-header">
+                          <h2 class="cinema-rail-title">{t("browse.continueWatching")}</h2>
+                          <div class="cinema-rail-trailing">
+                            <span class="cinema-rail-sources">{sourceHintLine()}</span>
+                            <Show when={props.recentItems.length > 0}>
                               <button
                                 type="button"
                                 class="recent-clear-btn"
@@ -485,119 +763,195 @@ export function BrowseView(props: BrowseViewProps) {
                               </button>
                             </Show>
                           </div>
-                          <div class="recent-grid">
-                            <For each={section.items}>
-                              {(item) => {
-                                const pct =
-                                  item.duration > 0
-                                    ? Math.min(
-                                        100,
-                                        Math.max(0, (item.lastPosition / item.duration) * 100),
-                                      )
-                                    : 0;
-                                const thumb = () => props.thumbnails[item.path];
-                                const finished = () =>
-                                  isNearlyFinished(item.lastPosition, item.duration);
-                                const remaining = () =>
-                                  formatRemainingBrief(
-                                    item.lastPosition,
-                                    item.duration,
-                                    currentLocale(),
-                                  );
-                                const recency = () =>
-                                  formatRelativeTime(item.updatedAt, Date.now(), currentLocale());
-                                return (
+                        </div>
+
+                        <div class="cinema-media-grid">
+                          <For each={continueRail()}>
+                            {(entry) => (
+                              <div
+                                class="cinema-tile-wrap"
+                                onContextMenu={(e) => {
+                                  if (entry.recentItem) openRecentContextMenu(e, entry.recentItem);
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  class="cinema-tile"
+                                  onClick={() => activateEntry(entry)}
+                                  title={entry.recentItem?.path ?? entry.title}
+                                >
                                   <div
-                                    class="recent-card-wrap"
-                                    onContextMenu={(e) => openRecentContextMenu(e, item)}
+                                    class="cinema-tile-art"
+                                    classList={{ "is-loading": Boolean(entry.artworkLoading) }}
                                   >
-                                    <button
-                                      type="button"
-                                      class="recent-card"
-                                      onClick={() => props.onOpenRecent(item, finished())}
-                                      title={item.path}
+                                    <Show when={entry.artworkUrl}>
+                                      {(src) => (
+                                        <img
+                                          class="cinema-tile-img"
+                                          src={src()}
+                                          alt={entry.title}
+                                          decoding="async"
+                                        />
+                                      )}
+                                    </Show>
+                                    <div
+                                      class="cinema-tile-play"
+                                      classList={{ "has-preview": Boolean(entry.artworkUrl) }}
                                     >
-                                      <div
-                                        class="recent-thumb"
-                                        classList={{
-                                          "is-loading":
-                                            !thumb() || thumb()?.status === "loading",
-                                        }}
-                                      >
-                                        <Show when={thumb()?.status === "ready" && thumb()?.url}>
-                                          {(src) => (
-                                            <img
-                                              class="recent-thumb-img"
-                                              src={src()}
-                                              alt={item.title}
-                                              decoding="async"
-                                            />
-                                          )}
-                                        </Show>
-                                        <div
-                                          class="recent-play-badge"
-                                          classList={{
-                                            "has-preview": thumb()?.status === "ready",
-                                          }}
+                                      <PlayIcon size={18} />
+                                    </div>
+                                    <Show when={entry.badgeText}>
+                                      {(badge) => (
+                                        <span
+                                          class="cinema-tile-badge tabular-nums"
+                                          classList={{ "is-watched": Boolean(entry.finished) }}
                                         >
-                                          <PlayIcon size={20} class="recent-play-glyph" />
-                                        </div>
-                                        <Show when={item.duration > 0}>
-                                          <span
-                                            class="recent-duration-pill tabular-nums"
-                                            classList={{ "is-watched": finished() }}
-                                          >
-                                            {remaining() || formatTimecode(item.duration)}
-                                          </span>
-                                        </Show>
-                                        <Show when={!finished() && pct > 0}>
-                                          <div class="recent-progress-rail">
-                                            <div
-                                              class="recent-progress-fill"
-                                              style={{ width: `${pct}%` }}
-                                            />
-                                          </div>
-                                        </Show>
-                                      </div>
-                                      <div class="recent-meta">
-                                        <span class="recent-title">{item.title}</span>
-                                        <span class="recent-meta-row tabular-nums">
-                                          <span class="recent-time">
-                                            {item.duration > 0
-                                              ? `${formatTimecode(item.lastPosition)} / ${formatTimecode(item.duration)}`
-                                              : t("browse.localFile")}
-                                          </span>
-                                          <Show when={recency()}>
-                                            <span class="recent-recency">{recency()}</span>
-                                          </Show>
+                                          {badge()}
                                         </span>
+                                      )}
+                                    </Show>
+                                    <Show when={!entry.finished && entry.progressPct > 0.5}>
+                                      <div class="cinema-tile-progress">
+                                        <div
+                                          class="cinema-tile-progress-fill"
+                                          style={{ width: `${entry.progressPct}%` }}
+                                        />
                                       </div>
-                                    </button>
+                                    </Show>
+                                  </div>
+                                  <div class="cinema-tile-meta">
+                                    <div class="cinema-tile-head">
+                                      <span class="cinema-tile-title">{entry.title}</span>
+                                      <span class="cinema-tile-source">{entry.sourceLabel}</span>
+                                    </div>
+                                    <Show when={entry.subtitle}>
+                                      {(sub) => (
+                                        <span class="cinema-tile-sub tabular-nums">{sub()}</span>
+                                      )}
+                                    </Show>
+                                  </div>
+                                </button>
+                                <Show when={entry.recentItem}>
+                                  {(recent) => (
                                     <button
                                       type="button"
                                       class="recent-remove-btn"
-                                      title={t("browse.removeRecentTip", { title: item.title })}
+                                      title={t("browse.removeRecentTip", { title: recent().title })}
                                       aria-label={t("browse.removeRecentTip", {
-                                        title: item.title,
+                                        title: recent().title,
                                       })}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        props.onRemoveRecent(item.path);
+                                        props.onRemoveRecent(recent().path);
                                       }}
                                     >
                                       <CloseIcon size={12} />
                                     </button>
-                                  </div>
-                                );
-                              }}
+                                  )}
+                                </Show>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </section>
+                    </Show>
+
+                    <For each={secondaryLocalGroups()}>
+                      {(group) => (
+                        <section class="cinema-rail-section">
+                          <div class="cinema-rail-header">
+                            <h2 class="cinema-rail-title">{group.title}</h2>
+                          </div>
+                          <div class="cinema-media-grid">
+                            <For each={group.items}>
+                              {(entry) => (
+                                <div
+                                  class="cinema-tile-wrap"
+                                  onContextMenu={(e) => {
+                                    if (entry.recentItem) {
+                                      openRecentContextMenu(e, entry.recentItem);
+                                    }
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    class="cinema-tile"
+                                    onClick={() => activateEntry(entry)}
+                                    title={entry.recentItem?.path ?? entry.title}
+                                  >
+                                    <div
+                                      class="cinema-tile-art"
+                                      classList={{ "is-loading": Boolean(entry.artworkLoading) }}
+                                    >
+                                      <Show when={entry.artworkUrl}>
+                                        {(src) => (
+                                          <img
+                                            class="cinema-tile-img"
+                                            src={src()}
+                                            alt={entry.title}
+                                            decoding="async"
+                                          />
+                                        )}
+                                      </Show>
+                                      <div
+                                        class="cinema-tile-play"
+                                        classList={{ "has-preview": Boolean(entry.artworkUrl) }}
+                                      >
+                                        <PlayIcon size={18} />
+                                      </div>
+                                      <Show when={entry.badgeText}>
+                                        {(badge) => (
+                                          <span
+                                            class="cinema-tile-badge tabular-nums"
+                                            classList={{ "is-watched": Boolean(entry.finished) }}
+                                          >
+                                            {badge()}
+                                          </span>
+                                        )}
+                                      </Show>
+                                    </div>
+                                    <div class="cinema-tile-meta">
+                                      <div class="cinema-tile-head">
+                                        <span class="cinema-tile-title">{entry.title}</span>
+                                        <span class="cinema-tile-source">{entry.sourceLabel}</span>
+                                      </div>
+                                      <Show when={entry.subtitle}>
+                                        {(sub) => (
+                                          <span class="cinema-tile-sub tabular-nums">{sub()}</span>
+                                        )}
+                                      </Show>
+                                    </div>
+                                  </button>
+                                  <Show when={entry.recentItem}>
+                                    {(recent) => (
+                                      <button
+                                        type="button"
+                                        class="recent-remove-btn"
+                                        title={t("browse.removeRecentTip", {
+                                          title: recent().title,
+                                        })}
+                                        aria-label={t("browse.removeRecentTip", {
+                                          title: recent().title,
+                                        })}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          props.onRemoveRecent(recent().path);
+                                        }}
+                                      >
+                                        <CloseIcon size={12} />
+                                      </button>
+                                    )}
+                                  </Show>
+                                </div>
+                              )}
                             </For>
                           </div>
                         </section>
                       )}
                     </For>
                   </div>
-                );
-              })()}
+                </>
+              )}
             </Show>
           </main>
 
