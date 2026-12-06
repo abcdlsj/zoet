@@ -463,7 +463,7 @@ export const enMessages = {
   "mobile.openLocalVideoTip": "Open local video file",
   "mobile.noActivePlugins": "No Active Plugins",
   "mobile.noActivePluginsDesc":
-    "Enable Emby, Podcasts, or WebDAV in Settings to bring your media sources here.",
+    "Enable Emby or WebDAV in Settings to bring your media sources here.",
   "mobile.managePlugins": "Manage Plugins",
   "mobile.open": "Open",
   "mobile.openPlugin": "Open plugin",

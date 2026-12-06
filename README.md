@@ -20,7 +20,7 @@
 - **Sandboxed plugins.** Each plugin runs in an isolated iframe served from `plugin://`, talks to the host through `@zoet/plugin-sdk`, and gets its own SQLite storage, secrets, and an allowlisted network proxy. Plugins can be enabled or disabled from the Plugins page.
 - **Official plugins.**
   - **Emby:** works with Emby and Jellyfin servers. Supports multiple servers, Continue Watching and Next Up rows, library browsing with infinite scroll, search, and resume with progress reporting. You can pick audio and subtitle tracks from the server, choose direct play or HLS transcode, and skip intros and credits.
-  - **Podcasts:** subscribe by RSS/Atom URL or iTunes search, import and export OPML, and manage an Up Next queue. Includes played state, per-episode resume, chapters, speed control, skip buttons, and a sleep timer.
+  - **WebDAV:** browse and direct-play videos from WebDAV NAS and cloud drives.
 
 ## Screenshots
 
@@ -28,17 +28,13 @@
 | :---: | :---: |
 | <img src="docs/screenshots/plugins.jpg" alt="Plugins page"> | <img src="docs/screenshots/emby-detail.jpg" alt="Emby item detail with track selection"> |
 
-| Podcasts queue | Podcast show |
-| :---: | :---: |
-| <img src="docs/screenshots/podcasts-queue.jpg" alt="Podcasts queue with Now Playing bar"> | <img src="docs/screenshots/podcasts-show.jpg" alt="Podcast show page"> |
-
-<sub>Screenshots use the local mock Emby server and sample podcast feeds.</sub>
+<sub>Screenshots use the local mock Emby server.</sub>
 
 ## Documentation
 
 - [`docs/DESIGN.md`](docs/DESIGN.md): architecture and UX specification.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md): implementation ADRs, shader licensing, and platform trade-offs.
-- [`docs/plugins/README.md`](docs/plugins/README.md): how to write and register an official plugin. Design notes for [Emby](docs/plugins/EMBY.md) and [Podcasts](docs/plugins/podcasts.md) are in the same folder.
+- [`docs/plugins/README.md`](docs/plugins/README.md): how to write and register an official plugin. Design notes for [Emby](docs/plugins/EMBY.md) are in the same folder.
 
 ## Repository Layout
 
@@ -50,13 +46,13 @@
 ├── crates/ai-pipeline/        # Phase 3 boundary: subtitle translation & ASR pipeline contracts
 ├── crates/os-integration/     # Phase 4 boundary: media center, PiP, sleep inhibitor, keychain traits
 ├── packages/plugin-sdk/       # Zero-dependency TypeScript postMessage RPC SDK for plugins
-├── plugins/official/          # Official plugin collection (registry.json, emby/, podcasts/)
+├── plugins/official/          # Official plugin collection (registry.json, emby/, webdav/)
 ├── assets/shaders/            # Built-in GLSL super-resolution & A/B split shaders + license table
 ├── tests/mock-emby/           # Local Mock Emby Server & E2E test fixture (not shipped)
 └── docs/
     ├── DESIGN.md              # Authoritative architecture & UX specification
     ├── DECISIONS.md           # Implementation ADRs, shader licenses, and platform notes
-    ├── plugins/               # Plugin guide, Emby and Podcasts design notes
+    ├── plugins/               # Plugin guide and Emby design notes
     └── screenshots/           # Images used in this README
 ```
 
@@ -148,4 +144,4 @@ pnpm build
 | **macOS `< 26`** | Compile-checked | Runtime `NSVisualEffectView` vibrancy fallback is compiled and type-checked, but not yet verified on a physical macOS 15/14 host. |
 | **Windows (Win32 + WebView2)** | Unverified on hardware | Win32 child `HWND` (`WS_DISABLED`, `HWND_BOTTOM`), `d3d11`/`vulkan` options, and `OwnedOverlay` hook are structurally implemented; physical Windows verification is pending. |
 | **Linux (X11 / Wayland)** | Unverified on hardware | Display-server probe and option routing are in place; physical Linux verification is pending. |
-| **iOS (iPhone / Simulator)** | Simulator-verified | Tauri v2 iOS app with native `AVPlayer` + `AVPlayerLayer` behind transparent `WKWebView`, plugin-first Hub with surfaced Emby & Podcasts previews, floating bottom Tab Bar, touch gesture HUD, background audio, Lock Screen / Dynamic Island Now Playing, native PiP, and AirPlay. Open `apps/desktop/src-tauri/gen/apple/zoet-desktop.xcodeproj` in Xcode to run on a physical iPhone. |
+| **iOS (iPhone / Simulator)** | Simulator-verified | Tauri v2 iOS app with native `AVPlayer` + `AVPlayerLayer` behind transparent `WKWebView`, plugin-first Hub with surfaced Emby previews, floating bottom Tab Bar, touch gesture HUD, Lock Screen / Dynamic Island Now Playing, native PiP, and AirPlay. Open `apps/desktop/src-tauri/gen/apple/zoet-desktop.xcodeproj` in Xcode to run on a physical iPhone. |

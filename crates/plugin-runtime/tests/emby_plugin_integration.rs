@@ -132,38 +132,6 @@ async fn emby_plugin_manifest_assets_proxy_and_storage_end_to_end() {
     server_task.await.unwrap();
 }
 
-#[test]
-fn podcasts_official_plugin_loads_manifest_and_bundled_assets() {
-    let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/official");
-    let catalog = PluginCatalog::load_from_sources(
-        &[PluginSearchDir {
-            path: plugins_dir,
-            source: PluginSource::Official,
-        }],
-        "0.1.0",
-    );
-
-    let podcasts = catalog
-        .get("media.podcasts")
-        .expect("official Podcasts plugin should load and validate");
-    assert_eq!(podcasts.manifest.name, "Podcasts");
-    assert_eq!(podcasts.source, PluginSource::Official);
-    assert!(podcasts.manifest.permissions.player);
-    assert!(podcasts.manifest.permissions.storage);
-    assert!(!podcasts.manifest.permissions.allow_self_signed_tls);
-
-    let (html, mime) = catalog.read_asset("media.podcasts", "/index.html").unwrap();
-    assert!(mime.starts_with("text/html"));
-    assert!(String::from_utf8_lossy(&html).contains("app.js"));
-    assert!(catalog.read_asset("media.podcasts", "/dist/app.js").is_ok());
-    assert!(catalog
-        .read_asset("media.podcasts", "/dist/app.css")
-        .is_ok());
-    assert!(catalog
-        .read_asset("media.podcasts", "../Cargo.toml")
-        .is_err());
-}
-
 #[tokio::test]
 async fn webdav_official_plugin_loads_assets_and_proxies_propfind() {
     let plugins_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/official");

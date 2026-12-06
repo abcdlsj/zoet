@@ -463,7 +463,7 @@ export const zhMessages: Messages = {
   "mobile.openLocalVideo": "打开本地视频",
   "mobile.openLocalVideoTip": "打开本地视频文件",
   "mobile.noActivePlugins": "暂无已启用插件",
-  "mobile.noActivePluginsDesc": "在设置中启用 Emby、播客或 WebDAV，即可在此浏览媒体源。",
+  "mobile.noActivePluginsDesc": "在设置中启用 Emby 或 WebDAV，即可在此浏览媒体源。",
   "mobile.managePlugins": "管理插件",
   "mobile.open": "打开",
   "mobile.openPlugin": "打开插件",
