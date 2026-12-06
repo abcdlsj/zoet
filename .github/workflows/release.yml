@@ -77,9 +77,19 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build installer
+        shell: pwsh
         env:
           MPV_LIB_DIR: ${{ github.workspace }}\apps\desktop\src-tauri\libmpv
-        run: pnpm --filter @zoet/desktop tauri build --bundles nsis
+        run: |
+          pnpm --filter @zoet/desktop tauri build --bundles nsis
+          # pwsh does not abort on a native command's non-zero exit code, so surface it
+          # explicitly instead of letting a failed build fall through to a confusing
+          # "file missing" error.
+          if ($LASTEXITCODE -ne 0) { Write-Error "::error::tauri build failed ($LASTEXITCODE)"; exit 1 }
+          if (-not (Test-Path target/release/zoet-desktop.exe)) {
+            Write-Error "::error::tauri build did not leave target/release/zoet-desktop.exe behind"
+            exit 1
+          }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -91,20 +101,29 @@ jobs:
       - name: Assert installer ignores updater env overrides
         shell: pwsh
         run: |
-          $exe = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
-          if (-not $exe) { Write-Error "::error::no NSIS installer found"; exit 1 }
-          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($exe.FullName))
+          # Scan the Rust-built binary, NOT the NSIS installer. The installer's payload is
+          # LZMA-compressed, so an ASCII byte scan of `*.exe` can never find either the
+          # knob names or the official URL and the check would fail on every build. The
+          # pre-bundling binary carries the same UTF-8 string literals verbatim.
+          $bin = 'target/release/zoet-desktop.exe'
+          if (-not (Test-Path $bin)) { Write-Error "::error::missing release binary $bin"; exit 1 }
+          Write-Host "inspecting $bin"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($bin))
           foreach ($knob in @('ZOET_UPDATE_TEST_VERSION', 'ZOET_UPDATE_MANIFEST_URL', 'ZOET_UPDATE_TEST_PUBKEY')) {
             if ($text.Contains($knob)) {
-              Write-Error "::error::$knob is compiled into the installer; updater overrides must be debug-only"
+              Write-Error "::error::$knob is compiled into the release binary; updater overrides must be debug-only"
               exit 1
             }
           }
           if (-not $text.Contains('releases/latest/download/latest.json')) {
-            Write-Error "::error::installer lost the official update channel URL"
+            Write-Error "::error::release binary lost the official update channel URL"
             exit 1
           }
-          Write-Host "updater env gate verified in $($exe.Name)"
+          # Belt and braces: the shipped installer must still exist even though we cannot
+          # string-scan it.
+          $installer = Get-ChildItem target/release/bundle/nsis/*.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $installer) { Write-Error "::error::no NSIS installer found"; exit 1 }
+          Write-Host "updater env gate verified in $bin (installer: $($installer.Name))"
 
   macos:
     name: macOS Apple Silicon
@@ -156,15 +175,33 @@ jobs:
 
       - name: Assert release binary ignores updater env overrides
         run: |
-          BIN="target/aarch64-apple-darwin/release/bundle/macos/Zoet.app/Contents/MacOS/Zoet"
-          [[ -x "$BIN" ]] || { echo "::error::missing release binary $BIN"; exit 1; }
+          APP="target/aarch64-apple-darwin/release/bundle/macos/Zoet.app"
+          MACOS_DIR="$APP/Contents/MacOS"
+          # The bundled executable is named after the Cargo package (`zoet-desktop`),
+          # not after `productName` (`Zoet`). Ask the bundle instead of hardcoding it.
+          BIN=""
+          if PLIST="$APP/Contents/Info.plist" && [[ -f "$PLIST" ]]; then
+            exec_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST" 2>/dev/null || true)"
+            [[ -n "$exec_name" && -x "$MACOS_DIR/$exec_name" ]] && BIN="$MACOS_DIR/$exec_name"
+          fi
+          if [[ -z "$BIN" ]]; then
+            BIN="$(find "$MACOS_DIR" -maxdepth 1 -type f -perm -0100 -print -quit 2>/dev/null || true)"
+          fi
+          [[ -n "$BIN" && -x "$BIN" ]] || { echo "::error::missing release binary under $MACOS_DIR"; exit 1; }
+          echo "inspecting $BIN"
+
+          # Scan the raw file with `grep -a -F`, never `strings ... | grep -q`: under
+          # `set -o pipefail` (GitHub's bash default) `grep -q` exits on first match, the
+          # writer gets SIGPIPE, and the pipeline reports failure -- so a knob that IS
+          # present looks absent. Grepping a file directly has no pipe to break and also
+          # covers bytes outside Mach-O segments that `strings` skips.
           for knob in ZOET_UPDATE_TEST_VERSION ZOET_UPDATE_MANIFEST_URL ZOET_UPDATE_TEST_PUBKEY; do
-            if strings -a "$BIN" | grep -Fq "$knob"; then
+            if grep -a -Fq "$knob" "$BIN"; then
               echo "::error::$knob is compiled into the release binary; updater overrides must be debug-only"
               exit 1
             fi
           done
-          strings -a "$BIN" | grep -Fq 'releases/latest/download/latest.json' \
+          grep -a -Fq 'releases/latest/download/latest.json' "$BIN" \
             || { echo "::error::release binary lost the official update channel URL"; exit 1; }
           echo "updater env gate verified in $BIN"
 
