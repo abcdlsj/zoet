@@ -4,9 +4,32 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06
+
+### Highlights
+- **Pure Glass Cinema:** the desktop shell is now a true translucent glass surface, sampling what sits behind the window instead of painting opaque panels.
+- **Sources live in Settings:** Emby and WebDAV each get an enable switch, permission summary and clear-data under `⌘,` → Sources (`⌘2`); the top bar follows immediately.
+- **Real global search:** `⌘F` searches local recents and every enabled source at once; a result opens its detail page or starts playback. `⌘K` still exists.
+### Desktop
+- The top bar keeps only Home plus the sources you actually enabled, and only real actions keep button styling: source badges, plugin permission summaries, genre chips, episode meta, status text and shortcut hints are now plain `·`-separated text instead of pills.
+- Server health is a monochrome icon rather than a green status dot.
+- Window opacity: the appearance migration runs once for older configs and no longer overwrites a level you set by hand; the 35% minimum stays readable.
+
+### Emby / WebDAV
+- The Emby library header no longer paints an opaque black band beneath the glass top bar, and the scrolling category bar fades out at its right edge instead of clipping the last entry.
+- Emby posters get a hairline overlay and the detail-page credits sit on a frosted glass card.
+- Sidebar expand and collapse use two distinct icons (frame with `‹` when expanded, frame with `›` when collapsed), consistently in Emby and WebDAV.
+
+### Plugins
+- The Podcasts plugin is gone: Zoet is a video player again, keeping audio-only browsing decoupled from it.
+
 ### Security
 - Release builds of the desktop app now compile out the updater's test overrides (`ZOET_UPDATE_TEST_VERSION`, `ZOET_UPDATE_MANIFEST_URL`, `ZOET_UPDATE_TEST_PUBKEY`). A shipped binary can no longer be pointed at another update channel, told a fake current version, or handed a different trusted signing key through the process environment; the official GitHub Releases URL is the only channel, and localhost download URLs stay unreachable without a custom manifest.
 - The `Release` workflow gained a `guard` job (`scripts/check-updater-env-gate.sh`) that rejects any env read in `updater.rs` outside `env_override`, plus post-build assertions: the macOS binary and the Windows installer fail the release if those override strings survive into the artifact or if the official update channel URL goes missing.
+
+### Build
+- Local codesigning identity resolution is now the same chain used across the app repos (`<APP>_SIGN_IDENTITY` → `$MACOS_SIGN_IDENTITY` → `$APPLE_SIGNING_IDENTITY` → `~/.config/macos-codesign/identity` → ad-hoc); no identity name is committed and CI keeps building ad-hoc.
+- Release notes no longer fall back to shipping a `gh api` error body when changelog extraction leaves the section empty.
 
 ## [0.6.1] - 2026-12-03
 
