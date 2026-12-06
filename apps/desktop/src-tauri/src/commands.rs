@@ -914,6 +914,7 @@ fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     .visible(false)
     .focused(false)
     .center()
+    .theme(Some(Theme::Dark))
     .transparent(true);
 
     #[cfg(target_os = "macos")]
@@ -1066,20 +1067,9 @@ pub async fn set_auto_fit_window(state: State<'_, AppState>, enabled: bool) -> R
     Ok(())
 }
 
-/// Broadcasts updated app settings across every open window and synchronizes native themes.
+/// Broadcasts updated app settings across every open window.
 #[tauri::command]
 pub async fn broadcast_app_settings(app: AppHandle, settings: Value) -> Result<(), String> {
-    #[cfg(desktop)]
-    if let Some(theme_str) = settings.get("theme").and_then(Value::as_str) {
-        let native_theme = match theme_str {
-            "light" => Some(Theme::Light),
-            "dark" => Some(Theme::Dark),
-            _ => None,
-        };
-        for win in app.webview_windows().values() {
-            let _ = win.set_theme(native_theme);
-        }
-    }
     let _ = app.emit("zoet://settings-changed", settings);
     Ok(())
 }

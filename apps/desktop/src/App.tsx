@@ -64,7 +64,6 @@ import {
   LOCALE_NATIVE_LABELS,
   t,
 } from "./lib/i18n";
-import { applyThemePreference } from "./lib/themePreference";
 import * as ipc from "./lib/ipc";
 import {
   computeMiniPlayerRectForCorner,
@@ -526,7 +525,6 @@ export function App() {
   });
 
   createEffect(() => {
-    applyThemePreference(appSettings().theme);
     applyWindowOpacity(appSettings().windowOpacity);
     pluginBridge.pushTheme();
   });
@@ -1121,10 +1119,6 @@ export function App() {
     const next = normalizeAppSettings(incoming);
     setAppSettings(next);
     setRecentItems(loadRecentMedia());
-    if (next.theme !== prev.theme) {
-      void ipc.setWindowTheme(next.theme);
-      pluginBridge.pushTheme();
-    }
     if (next.autoFitWindow !== prev.autoFitWindow) {
       void ipc.setAutoFitWindow(next.autoFitWindow);
     }
@@ -2304,11 +2298,6 @@ export function App() {
         }
       }, 120);
     };
-    const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
-    const onThemeChange = () => {
-      applyThemePreference(appSettings().theme);
-      pluginBridge.pushTheme();
-    };
 
     const onWindowFocus = () => {
       windowFocusedAt = performance.now();
@@ -2357,8 +2346,6 @@ export function App() {
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", executeShortcut);
     window.addEventListener("keyup", handleKeyUp);
-    themeMedia.addEventListener("change", onThemeChange);
-    void ipc.setWindowTheme(appSettings().theme);
     void ipc.setAutoFitWindow(appSettings().autoFitWindow);
 
     let unlistenDrop: (() => void) | undefined;
@@ -2578,7 +2565,6 @@ export function App() {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", executeShortcut);
       window.removeEventListener("keyup", handleKeyUp);
-      themeMedia.removeEventListener("change", onThemeChange);
       unlistenDrop?.();
       unlistenOpenFile?.();
       unlistenPluginProgress?.();

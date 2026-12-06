@@ -26,26 +26,10 @@ import {
   type AppSettings,
   type HudAutoHideMs,
 } from "../lib/settingsStore";
-import {
-  applyThemePreference,
-  THEME_PREFERENCES,
-  type ThemePreference,
-} from "../lib/themePreference";
 import { INITIAL_UPDATE_STATUS, type UpdateStatus, type UpscalePreset } from "../lib/types";
 import { CheckIcon, CloseIcon } from "./Icons";
 
 type SettingsTab = "general" | "shortcuts";
-
-function themeLabel(pref: ThemePreference): string {
-  switch (pref) {
-    case "system":
-      return t("settings.themeSystem");
-    case "light":
-      return t("settings.themeLight");
-    case "dark":
-      return t("settings.themeDark");
-  }
-}
 
 function languageLabel(pref: LanguagePreference): string {
   if (pref === "system") return t("settings.languageSystem");
@@ -159,7 +143,6 @@ export function SettingsWindow() {
   }
 
   createEffect(() => {
-    applyThemePreference(settings().theme);
     applyWindowOpacity(settings().windowOpacity);
   });
 
@@ -171,9 +154,6 @@ export function SettingsWindow() {
     const prev = settings();
     const next = saveAppSettings({ ...prev, ...patch });
     setSettings(next);
-    if (next.theme !== prev.theme) {
-      void ipc.setWindowTheme(next.theme);
-    }
     if (next.autoFitWindow !== prev.autoFitWindow) {
       void ipc.setAutoFitWindow(next.autoFitWindow);
     }
@@ -297,7 +277,6 @@ export function SettingsWindow() {
       setDefaultHandler(handlerStatus);
       setUpdateStatus(updStatus);
       document.documentElement.dataset.glass = info.glassMaterial;
-      await ipc.setWindowTheme(settings().theme);
       requestAnimationFrame(() => {
         void ipc.revealSettingsWindow();
       });
@@ -329,9 +308,6 @@ export function SettingsWindow() {
         void ipc.closeWindow();
       }
     };
-    const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
-    const onThemeMediaChange = () => applyThemePreference(settings().theme);
-    themeMedia.addEventListener("change", onThemeMediaChange);
     window.addEventListener("storage", onStorage);
     window.addEventListener("keydown", onKeyDown);
 
@@ -376,7 +352,6 @@ export function SettingsWindow() {
       unlisten?.();
       unlistenShown?.();
       unlistenUpdater?.();
-      themeMedia.removeEventListener("change", onThemeMediaChange);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
@@ -486,29 +461,6 @@ export function SettingsWindow() {
             <section class="settings-group">
             <h2 class="settings-group-title">{t("settings.groupAppearance")}</h2>
             <div class="settings-card">
-              <div class="settings-item">
-                <div class="settings-item-copy">
-                  <span class="settings-item-label">{t("settings.theme")}</span>
-                  <span class="settings-item-desc">{t("settings.themeDesc")}</span>
-                </div>
-                <div class="segmented" role="radiogroup" aria-label={t("settings.theme")}>
-                  <For each={THEME_PREFERENCES}>
-                    {(pref) => (
-                      <button
-                        type="button"
-                        class="segmented-item"
-                        classList={{ "is-active": settings().theme === pref }}
-                        role="radio"
-                        aria-checked={settings().theme === pref}
-                        onClick={() => applyUpdate({ theme: pref })}
-                      >
-                        {themeLabel(pref)}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </div>
-
               <div class="settings-item">
                 <div class="settings-item-copy">
                   <span class="settings-item-label">{t("settings.language")}</span>

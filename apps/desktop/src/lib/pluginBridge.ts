@@ -57,20 +57,17 @@ export function collectHostThemeVars(): Record<string, string> {
   const style = getComputedStyle(root);
   const pick = (name: string) => style.getPropertyValue(name).trim();
   const isIos = root.dataset.platform === "ios";
-  const isLight =
-    root.dataset.theme === "light" ||
-    (!root.dataset.theme && window.matchMedia?.("(prefers-color-scheme: light)").matches);
 
   if (isIos) {
     return {
-      "--zoet-bg": isLight ? "#f2f2f7" : "#000000",
-      "--zoet-surface": isLight ? "#ffffff" : "#1c1c1e",
-      "--zoet-surface-hover": isLight ? "#e8e8ed" : "#2c2c2e",
-      "--zoet-border": isLight ? "rgba(60, 60, 67, 0.14)" : "rgba(255, 255, 255, 0.10)",
-      "--zoet-text": isLight ? "#000000" : "#ffffff",
-      "--zoet-text-secondary": isLight ? "rgba(60, 60, 67, 0.64)" : "rgba(235, 235, 245, 0.62)",
-      "--zoet-accent": isLight ? "#141416" : "#f5f5f7",
-      "--zoet-accent-fg": isLight ? "#ffffff" : "#111114",
+      "--zoet-bg": "#000000",
+      "--zoet-surface": "#1c1c1e",
+      "--zoet-surface-hover": "#2c2c2e",
+      "--zoet-border": "rgba(255, 255, 255, 0.10)",
+      "--zoet-text": "#ffffff",
+      "--zoet-text-secondary": "rgba(235, 235, 245, 0.62)",
+      "--zoet-accent": "#f5f5f7",
+      "--zoet-accent-fg": "#111114",
       "--zoet-font-sans": pick("--font-sans"),
       "--zoet-font-mono": pick("--font-mono"),
       "--zoet-radius-card": "16px",

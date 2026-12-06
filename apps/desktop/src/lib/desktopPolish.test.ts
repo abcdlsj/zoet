@@ -25,7 +25,6 @@ import {
 } from "./miniPlayer";
 import { buildPlayerContextMenu } from "./playerContextMenuModel";
 import { LongPressSpeedController, resolveShortcut } from "./shortcuts";
-import { applyThemePreference, resolveThemePreference } from "./themePreference";
 import { INITIAL_SNAPSHOT, INITIAL_UPSCALE_STATUS } from "./types";
 import { upscaleBadge } from "./upscaleBadge";
 import {
@@ -270,24 +269,6 @@ describe("extensible i18n engine and en/zh catalog parity", () => {
         "zh",
       )?.text,
     ).toBe("ArtCNN · 清晰线条 · A/B");
-  });
-
-  it("resolves and applies explicit light/dark/system theme deterministically", () => {
-    expect(resolveThemePreference("light", false)).toBe("light");
-    expect(resolveThemePreference("dark", true)).toBe("dark");
-    expect(resolveThemePreference("system", true)).toBe("light");
-    expect(resolveThemePreference("system", false)).toBe("dark");
-
-    const fakeRoot = {
-      dataset: {} as DOMStringMap,
-      style: { colorScheme: "" },
-    } as unknown as HTMLElement;
-    expect(applyThemePreference("light", fakeRoot)).toBe("light");
-    expect(fakeRoot.dataset.theme).toBe("light");
-    expect(fakeRoot.style.colorScheme).toBe("light");
-    expect(applyThemePreference("dark", fakeRoot)).toBe("dark");
-    expect(fakeRoot.dataset.theme).toBe("dark");
-    expect(fakeRoot.style.colorScheme).toBe("dark");
   });
 });
 

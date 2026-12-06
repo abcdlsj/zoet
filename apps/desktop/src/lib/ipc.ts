@@ -25,7 +25,6 @@ import type {
   WindowMode,
 } from "./types";
 import type { AppSettings } from "./settingsStore";
-import type { ThemePreference } from "./themePreference";
 import { INITIAL_UPDATE_STATUS, INITIAL_UPSCALE_STATUS } from "./types";
 
 export const VIDEO_EXTENSIONS = [
@@ -618,12 +617,6 @@ export async function isWindowFullscreen(): Promise<boolean> {
 export async function setWindowAlwaysOnTop(pinned: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   await getCurrentWebviewWindow().setAlwaysOnTop(pinned);
-}
-
-/** Pins the native window appearance; `"system"` hands control back to the OS. */
-export async function setWindowTheme(pref: ThemePreference): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await getCurrentWebviewWindow().setTheme(pref === "system" ? null : pref);
 }
 
 export async function minimizeWindow(): Promise<void> {

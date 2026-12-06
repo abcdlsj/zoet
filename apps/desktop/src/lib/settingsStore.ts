@@ -3,7 +3,6 @@ import {
   isLanguagePreference,
   type LanguagePreference,
 } from "./i18n";
-import { isThemePreference, loadThemePreference, saveThemePreference, type ThemePreference } from "./themePreference";
 import type { UpscalePreset } from "./types";
 
 export type SeekStepSeconds = 3 | 5 | 10;
@@ -29,7 +28,6 @@ export const MAX_WINDOW_OPACITY = 100;
 export const DEFAULT_WINDOW_OPACITY = 90;
 
 export interface AppSettings {
-  theme: ThemePreference;
   /** UI language preference (`"system"`, `"en"`, `"zh"`). */
   language: LanguagePreference;
   /** Browse / Settings / Plugin window background opacity percentage (`50`–`100`; `100` = solid). */
@@ -52,7 +50,6 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  theme: "system",
   language: "system",
   windowOpacity: DEFAULT_WINDOW_OPACITY,
   hudAutoHideMs: 2000,
@@ -124,7 +121,6 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
   }
   const obj = raw as Record<string, unknown>;
   return {
-    theme: isThemePreference(obj.theme) ? obj.theme : DEFAULT_APP_SETTINGS.theme,
     language: isLanguagePreference(obj.language) ? obj.language : DEFAULT_APP_SETTINGS.language,
     windowOpacity: normalizeWindowOpacity(obj.windowOpacity),
     hudAutoHideMs: isHudAutoHide(obj.hudAutoHideMs)
@@ -170,11 +166,7 @@ export function loadAppSettings(): AppSettings {
     if (raw) {
       return normalizeAppSettings(JSON.parse(raw));
     }
-    // Migrate legacy theme-only preference seamlessly on first load.
-    return {
-      ...DEFAULT_APP_SETTINGS,
-      theme: loadThemePreference(),
-    };
+    return { ...DEFAULT_APP_SETTINGS };
   } catch {
     return { ...DEFAULT_APP_SETTINGS };
   }
@@ -186,7 +178,6 @@ export function saveAppSettings(settings: AppSettings): AppSettings {
   const normalized = normalizeAppSettings(settings);
   try {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
-    saveThemePreference(normalized.theme);
   } catch {
     // Ignore storage errors in restricted environments.
   }

@@ -48,13 +48,13 @@ describe("Formatting helpers", () => {
 });
 
 describe("Host theme derivation", () => {
-  it("detects light/dark theme and Liquid Glass transparency from host vars", () => {
+  it("always pins dark theme and detects Liquid Glass transparency from host vars", () => {
     expect(
       deriveThemeState({
         "--zoet-bg": "transparent",
         "--zoet-text": "#141416",
       }),
-    ).toEqual({ theme: "light", glass: true });
+    ).toEqual({ theme: "dark", glass: true });
 
     expect(
       deriveThemeState({

@@ -117,7 +117,6 @@ describe("app settings normalization", () => {
     expect(normalizeAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS);
     expect(
       normalizeAppSettings({
-        theme: "dark",
         language: "zh",
         windowOpacity: 100,
         hudAutoHideMs: 3000,
@@ -132,7 +131,6 @@ describe("app settings normalization", () => {
         mobileAutoLandscape: false,
       }),
     ).toEqual({
-      theme: "dark",
       language: "zh",
       windowOpacity: 100,
       hudAutoHideMs: 3000,
@@ -148,7 +146,6 @@ describe("app settings normalization", () => {
     });
     expect(
       normalizeAppSettings({
-        theme: "neon",
         language: "klingon",
         windowOpacity: "opaque",
         hudAutoHideMs: 999,

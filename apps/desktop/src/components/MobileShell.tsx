@@ -15,7 +15,6 @@ import {
   type DefaultSpeedOption,
   type MobileSeekStepSeconds,
 } from "../lib/settingsStore";
-import { THEME_PREFERENCES, type ThemePreference } from "../lib/themePreference";
 import type { PluginDescriptor, RecentMediaItem, UpscalePreset } from "../lib/types";
 import {
   ChevronRightIcon,
@@ -64,17 +63,6 @@ interface MobileShellProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onToggleBackgroundPause: () => void;
   onStopBackgroundAudio: () => void;
-}
-
-function mobileThemeLabel(pref: ThemePreference): string {
-  switch (pref) {
-    case "system":
-      return t("settings.themeSystem");
-    case "light":
-      return t("settings.themeLight");
-    case "dark":
-      return t("settings.themeDark");
-  }
 }
 
 function mobileLanguageLabel(pref: LanguagePreference): string {
@@ -461,30 +449,6 @@ export function MobileShell(props: MobileShellProps) {
             <section class="mobile-settings-group">
               <h2 class="mobile-settings-label">{t("mobile.groupAppearance")}</h2>
               <div class="mobile-settings-card">
-                <div class="mobile-setting-row is-stacked">
-                  <span class="mobile-setting-title">{t("settings.theme")}</span>
-                  <div
-                    class="mobile-seg is-full"
-                    role="radiogroup"
-                    aria-label={t("settings.theme")}
-                  >
-                    <For each={THEME_PREFERENCES}>
-                      {(pref) => (
-                        <button
-                          type="button"
-                          role="radio"
-                          aria-checked={props.settings.theme === pref}
-                          class="mobile-seg-btn"
-                          classList={{ "is-selected": props.settings.theme === pref }}
-                          onClick={() => props.onUpdateSettings({ theme: pref })}
-                        >
-                          {mobileThemeLabel(pref)}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </div>
-
                 <div class="mobile-setting-row is-stacked">
                   <span class="mobile-setting-title">{t("settings.language")}</span>
                   <div

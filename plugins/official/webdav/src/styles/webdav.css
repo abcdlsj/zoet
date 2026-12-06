@@ -1,5 +1,5 @@
 /* Zoet WebDAV Plugin Styles — inherits host CSS variables pushed via `theme:update`
- * so Light, Dark, and Liquid Glass surfaces stay crisp on Desktop and iOS. */
+ * for dark Pure Glass Cinema surfaces on Desktop and iOS. */
 
 :root {
   color-scheme: dark;
@@ -32,41 +32,8 @@
   --dav-scrollbar-hover: rgba(255, 255, 255, 0.28);
 }
 
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --zoet-bg: #f5f5f7;
-    --zoet-surface: #ffffff;
-    --zoet-surface-hover: #ececf0;
-    --zoet-border: rgba(0, 0, 0, 0.08);
-    --zoet-text: #141416;
-    --zoet-text-secondary: #63636c;
-    --zoet-accent: #141416;
-    --zoet-accent-fg: #f5f5f7;
-  }
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-  --dav-elevated-bg: rgba(255, 255, 255, 0.94);
-  --dav-input-bg: rgba(0, 0, 0, 0.045);
-  --dav-chip-bg: rgba(0, 0, 0, 0.06);
-  --dav-shimmer-a: rgba(0, 0, 0, 0.03);
-  --dav-shimmer-b: rgba(0, 0, 0, 0.08);
-  --dav-shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.14);
-  --dav-danger: #dc2626;
-  --dav-success: #16a34a;
-  --dav-scrollbar: rgba(0, 0, 0, 0.16);
-  --dav-scrollbar-hover: rgba(0, 0, 0, 0.28);
-}
-
 :root[data-glass="true"] {
   --dav-elevated-bg: rgba(28, 28, 34, 0.86);
-}
-
-:root[data-theme="light"][data-glass="true"] {
-  --dav-elevated-bg: rgba(255, 255, 255, 0.88);
-  --dav-input-bg: rgba(255, 255, 255, 0.45);
 }
 
 *,
@@ -1474,73 +1441,6 @@ button svg {
 .login-card .input:focus {
   border-color: rgba(255, 255, 255, 0.34);
   background: rgba(255, 255, 255, 0.095);
-}
-
-/* Light Mode Graceful Overrides for WebDAV Pure Glass Cinema */
-:root[data-theme="light"] .btn {
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.09);
-  box-shadow: none;
-}
-
-:root[data-theme="light"] .btn:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.09);
-  border-color: rgba(0, 0, 0, 0.14);
-}
-
-:root[data-theme="light"] .btn-primary {
-  background: #141416;
-  color: #ffffff;
-}
-
-:root[data-theme="light"] .continue-card,
-:root[data-theme="light"] .entry-list {
-  background: #ffffff;
-  border-color: rgba(0, 0, 0, 0.08);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-}
-
-:root[data-theme="light"] .entry-list-header {
-  background: rgba(0, 0, 0, 0.02);
-  border-bottom-color: rgba(0, 0, 0, 0.065);
-}
-
-:root[data-theme="light"] .entry-row {
-  border-bottom-color: rgba(0, 0, 0, 0.055);
-}
-
-:root[data-theme="light"] .entry-row:hover {
-  background: rgba(0, 0, 0, 0.035);
-}
-
-:root[data-theme="light"] .crumb-btn.is-current,
-:root[data-theme="light"] .search-input,
-:root[data-theme="light"] .sort-pills {
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.085);
-  box-shadow: none;
-}
-
-:root[data-theme="light"] .sort-pill.is-selected {
-  background: #141416;
-  color: #ffffff;
-}
-
-:root[data-theme="light"] .server-popover,
-:root[data-theme="light"] .login-card,
-:root[data-theme="light"] .toast-pill {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(0, 0, 0, 0.10);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.14);
-}
-
-:root[data-theme="light"] .login-stage {
-  background: var(--zoet-bg);
-}
-
-:root[data-theme="light"] .login-card .input {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: rgba(0, 0, 0, 0.10);
 }
 
 /* ---------- Mobile / Compact Layout (iOS Files HIG — No Sidebar) ---------- */

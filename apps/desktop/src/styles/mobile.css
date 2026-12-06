@@ -50,58 +50,6 @@
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", var(--font-sans);
 }
 
-:root[data-theme="light"] .mobile-shell {
-  --ios-canvas: #f2f2f7;
-  --ios-card: #ffffff;
-  --ios-card-pressed: #e5e5ea;
-  --ios-fill: rgba(120, 120, 128, 0.15);
-  --ios-fill-subtle: rgba(120, 120, 128, 0.09);
-  --ios-separator: rgba(60, 60, 67, 0.15);
-  --ios-hairline: rgba(0, 0, 0, 0.045);
-  --ios-art-ring: rgba(0, 0, 0, 0.075);
-  --ios-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.035), 0 6px 20px rgba(0, 0, 0, 0.045);
-  --ios-media-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 2px rgba(0, 0, 0, 0.05);
-  --ios-label: #000000;
-  --ios-label-secondary: rgba(60, 60, 67, 0.62);
-  --ios-label-tertiary: rgba(60, 60, 67, 0.36);
-  --ios-seg-track: rgba(118, 118, 128, 0.12);
-  --ios-seg-thumb: #ffffff;
-  --ios-seg-thumb-fg: #000000;
-  --ios-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
-  --ios-bar-bg: rgba(255, 255, 255, 0.82);
-  --ios-bar-top-highlight: rgba(255, 255, 255, 0.95);
-  --ios-bar-ring: rgba(0, 0, 0, 0.075);
-  --ios-bar-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
-  --ios-tab-active-bg: rgba(0, 0, 0, 0.075);
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .mobile-shell {
-    --ios-canvas: #f2f2f7;
-    --ios-card: #ffffff;
-    --ios-card-pressed: #e5e5ea;
-    --ios-fill: rgba(120, 120, 128, 0.15);
-    --ios-fill-subtle: rgba(120, 120, 128, 0.09);
-    --ios-separator: rgba(60, 60, 67, 0.15);
-    --ios-hairline: rgba(0, 0, 0, 0.045);
-    --ios-art-ring: rgba(0, 0, 0, 0.075);
-    --ios-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.035), 0 6px 20px rgba(0, 0, 0, 0.045);
-    --ios-media-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 2px rgba(0, 0, 0, 0.05);
-    --ios-label: #000000;
-    --ios-label-secondary: rgba(60, 60, 67, 0.62);
-    --ios-label-tertiary: rgba(60, 60, 67, 0.36);
-    --ios-seg-track: rgba(118, 118, 128, 0.12);
-    --ios-seg-thumb: #ffffff;
-    --ios-seg-thumb-fg: #000000;
-    --ios-seg-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 0.5px 1px rgba(0, 0, 0, 0.06);
-    --ios-bar-bg: rgba(255, 255, 255, 0.82);
-    --ios-bar-top-highlight: rgba(255, 255, 255, 0.95);
-    --ios-bar-ring: rgba(0, 0, 0, 0.075);
-    --ios-bar-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
-    --ios-tab-active-bg: rgba(0, 0, 0, 0.075);
-  }
-}
-
 .mobile-shell.is-hidden {
   display: none;
 }
