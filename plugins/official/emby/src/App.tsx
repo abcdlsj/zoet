@@ -670,10 +670,9 @@ export function App() {
                             onClick={() => setServerSheetOpen(true)}
                           >
                             <span>{activeServerInitial()}</span>
-                            <span
-                              class="emby-mobile-avatar-dot"
-                              classList={{ "is-offline": connectionStatus() === "offline" }}
-                            />
+                            <Show when={connectionStatus() === "offline"}>
+                              <span class="emby-mobile-avatar-dot is-offline" />
+                            </Show>
                           </button>
                         </div>
                       </div>
@@ -747,10 +746,9 @@ export function App() {
                           onClick={() => setServerSheetOpen(true)}
                         >
                           <span>{activeServerInitial()}</span>
-                          <span
-                            class="emby-mobile-avatar-dot"
-                            classList={{ "is-offline": connectionStatus() === "offline" }}
-                          />
+                          <Show when={connectionStatus() === "offline"}>
+                            <span class="emby-mobile-avatar-dot is-offline" />
+                          </Show>
                         </button>
                       </div>
                     </div>

@@ -450,10 +450,10 @@ button svg {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #34c759;
+  background: var(--emby-danger);
   box-shadow: 0 0 0 2px var(--emby-dot-ring);
 }
 
@@ -1675,7 +1675,7 @@ button svg {
   border: none;
   display: flex;
   align-items: flex-end;
-  background: var(--emby-canvas);
+  background: transparent;
 }
 
 .detail-hero.has-no-backdrop {
@@ -1685,14 +1685,16 @@ button svg {
 .detail-hero-bg {
   position: absolute;
   inset: 0;
+  mask-image: linear-gradient(180deg, #000 0%, #000 64%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 64%, transparent 100%);
 }
 
 .detail-hero-scrim {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(7, 7, 10, 0.90) 0%, rgba(7, 7, 10, 0.52) 55%, rgba(7, 7, 10, 0.20) 100%),
-    linear-gradient(180deg, rgba(7, 7, 10, 0.30) 0%, rgba(7, 7, 10, 0.06) 28%, rgba(7, 7, 10, 0.72) 76%, var(--emby-canvas) 100%);
+    linear-gradient(90deg, rgba(10, 11, 14, 0.84) 0%, rgba(10, 11, 14, 0.44) 55%, rgba(10, 11, 14, 0.14) 100%),
+    linear-gradient(180deg, rgba(10, 11, 14, 0.28) 0%, rgba(10, 11, 14, 0.04) 28%, rgba(10, 11, 14, 0.56) 76%, transparent 100%);
 }
 
 .detail-hero-inner {
@@ -2580,13 +2582,15 @@ button svg {
   display: flex;
   align-items: flex-end;
   overflow: hidden;
-  background: var(--emby-canvas);
+  background: transparent;
 }
 
 .home-hero-bg {
   position: absolute;
   inset: 0;
   transform: scale(1.02);
+  mask-image: linear-gradient(180deg, #000 0%, #000 66%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 66%, transparent 100%);
 }
 
 .home-hero-scrim {
@@ -2595,16 +2599,16 @@ button svg {
   background:
     linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.90) 0%,
-      rgba(0, 0, 0, 0.56) 44%,
-      rgba(0, 0, 0, 0.14) 100%
+      rgba(10, 11, 14, 0.84) 0%,
+      rgba(10, 11, 14, 0.48) 44%,
+      rgba(10, 11, 14, 0.10) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.24) 0%,
-      rgba(0, 0, 0, 0.04) 26%,
-      rgba(0, 0, 0, 0.72) 76%,
-      var(--emby-canvas) 100%
+      rgba(10, 11, 14, 0.22) 0%,
+      rgba(10, 11, 14, 0.02) 26%,
+      rgba(10, 11, 14, 0.54) 76%,
+      transparent 100%
     );
 }
 
@@ -2927,10 +2931,10 @@ button svg {
   position: absolute;
   right: 1px;
   bottom: 1px;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #34d399;
+  background: var(--emby-danger);
   border: 1.5px solid var(--zoet-bg);
 }
 

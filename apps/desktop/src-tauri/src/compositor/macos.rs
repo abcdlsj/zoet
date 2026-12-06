@@ -1111,23 +1111,20 @@ fn compute_auxiliary_target_frame(
 fn create_browse_glass_view(
     mtm: MainThreadMarker,
     frame: NSRect,
-    material: GlassMaterial,
+    _material: GlassMaterial,
 ) -> Retained<NSView> {
-    if material == GlassMaterial::LiquidGlass {
-        if let Some(glass) = alloc_ns_glass_effect_view(frame, 0.0, None) {
-            glass.setAutoresizingMask(
-                NSAutoresizingMaskOptions::ViewWidthSizable
-                    | NSAutoresizingMaskOptions::ViewHeightSizable,
-            );
-            return glass;
-        }
-    }
-
-    // Graceful macOS < 26 vibrancy fallback.
+    // Full-window Browse & Settings backdrop uses BehindWindow NSVisualEffectView
+    // (`HUDWindow` + `NSAppearanceNameVibrantDark`) on all macOS versions including macOS 26+,
+    // because `NSGlassEffectView` only samples within-window content whereas `BehindWindow`
+    // vibrancy genuinely blurs desktop wallpaper and windows behind Zoet.
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
-    effect.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+    effect.setMaterial(NSVisualEffectMaterial::HUDWindow);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
     effect.setState(NSVisualEffectState::Active);
+    let dark_name = NSString::from_str("NSAppearanceNameVibrantDark");
+    if let Some(appearance) = NSAppearance::appearanceNamed(&dark_name) {
+        effect.setAppearance(Some(&appearance));
+    }
     effect.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
     );

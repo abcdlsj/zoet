@@ -523,10 +523,9 @@ export function App() {
                             onClick={() => setServerSheetOpen(true)}
                           >
                             <span>{activeServerInitial()}</span>
-                            <span
-                              class="dav-mobile-avatar-dot"
-                              classList={{ "is-offline": connectionStatus() === "offline" }}
-                            />
+                            <Show when={connectionStatus() === "offline"}>
+                              <span class="dav-mobile-avatar-dot is-offline" />
+                            </Show>
                           </button>
                         </div>
                       </div>
@@ -567,10 +566,9 @@ export function App() {
                           onClick={() => setServerSheetOpen(true)}
                         >
                           <span>{activeServerInitial()}</span>
-                          <span
-                            class="dav-mobile-avatar-dot"
-                            classList={{ "is-offline": connectionStatus() === "offline" }}
-                          />
+                          <Show when={connectionStatus() === "offline"}>
+                            <span class="dav-mobile-avatar-dot is-offline" />
+                          </Show>
                         </button>
                       </div>
                     </div>

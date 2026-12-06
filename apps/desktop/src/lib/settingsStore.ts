@@ -23,9 +23,9 @@ export const DEFAULT_UPSCALE_OPTIONS: readonly UpscalePreset[] = [
   "animeDenoise",
   "cinemaSharp",
 ];
-export const MIN_WINDOW_OPACITY = 50;
+export const MIN_WINDOW_OPACITY = 35;
 export const MAX_WINDOW_OPACITY = 100;
-export const DEFAULT_WINDOW_OPACITY = 90;
+export const DEFAULT_WINDOW_OPACITY = 76;
 
 export interface AppSettings {
   /** UI language preference (`"system"`, `"en"`, `"zh"`). */
@@ -65,6 +65,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 };
 
 export const SETTINGS_STORAGE_KEY = "zoet.settings.v1";
+const WINDOW_OPACITY_SCHEMA_VERSION = 2;
 
 function isSeekStep(v: unknown): v is SeekStepSeconds {
   return typeof v === "number" && (SEEK_STEP_OPTIONS as readonly number[]).includes(v);
@@ -164,7 +165,26 @@ export function loadAppSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
-      return normalizeAppSettings(JSON.parse(raw));
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const normalized = normalizeAppSettings(parsed);
+      // Earlier versions defaulted `windowOpacity` to 100 and persisted the full
+      // settings object whenever any unrelated setting changed. Migrate legacy
+      // unversioned `100` values once to the new translucent default while
+      // preserving any subsequent explicit 100% choice.
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed.windowOpacityVersion !== WINDOW_OPACITY_SCHEMA_VERSION &&
+        normalized.windowOpacity >= MAX_WINDOW_OPACITY
+      ) {
+        const migrated: AppSettings = {
+          ...normalized,
+          windowOpacity: DEFAULT_WINDOW_OPACITY,
+        };
+        saveAppSettings(migrated);
+        return migrated;
+      }
+      return normalized;
     }
     return { ...DEFAULT_APP_SETTINGS };
   } catch {
@@ -177,7 +197,13 @@ export { applyLanguagePreference };
 export function saveAppSettings(settings: AppSettings): AppSettings {
   const normalized = normalizeAppSettings(settings);
   try {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...normalized,
+        windowOpacityVersion: WINDOW_OPACITY_SCHEMA_VERSION,
+      }),
+    );
   } catch {
     // Ignore storage errors in restricted environments.
   }

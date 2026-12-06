@@ -166,11 +166,12 @@ export function Sidebar(props: SidebarProps) {
             >
               <span class="server-avatar" aria-hidden="true">
                 {initial()}
-                <span
-                  class="server-dot"
-                  classList={{ "is-offline": offline() }}
-                  title={offline() ? t("home.serverUnreachable") : t("sidebar.connected")}
-                />
+                <Show when={offline()}>
+                  <span
+                    class="server-dot is-offline"
+                    title={t("home.serverUnreachable")}
+                  />
+                </Show>
               </span>
               <span class="server-switch-copy zs-full-only">
                 <span class="server-switch-name">{props.activeServer.name}</span>

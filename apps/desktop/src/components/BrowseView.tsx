@@ -27,6 +27,7 @@ import {
   PlayIcon,
   RestoreIcon,
   SearchIcon,
+  ServerIcon,
   SettingsIcon,
   VolumeIcon,
 } from "./Icons";
@@ -485,7 +486,7 @@ export function BrowseView(props: BrowseViewProps) {
                 title={t("browse.openSource", { name: status().pluginName })}
                 onClick={() => props.onSelectTab(status().pluginId)}
               >
-                <span class="browse-source-dot" aria-hidden="true" />
+                <ServerIcon size={12} class="browse-source-icon" />
                 <span class="browse-source-label">{status().label}</span>
               </button>
             )}

@@ -468,3 +468,14 @@ export function LinkIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function ServerIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <rect x="3" y="4" width="18" height="6.5" rx="2" />
+      <rect x="3" y="13.5" width="18" height="6.5" rx="2" />
+      <line x1="7" y1="7.25" x2="7.01" y2="7.25" />
+      <line x1="7" y1="16.75" x2="7.01" y2="16.75" />
+    </svg>
+  );
+}
