@@ -23,7 +23,8 @@ import {
   PlusIcon,
   RefreshIcon,
   ServerIcon,
-  SidebarIcon,
+  SidebarCollapseIcon,
+  SidebarExpandIcon,
   TvIcon,
   VideoIcon,
 } from "./Icons.tsx";
@@ -348,7 +349,7 @@ export function Sidebar(props: SidebarProps) {
             aria-label={rail() ? t("sidebar.show") : t("sidebar.hide")}
             onClick={props.onToggleSidebar}
           >
-            <SidebarIcon />
+            {rail() ? <SidebarExpandIcon /> : <SidebarCollapseIcon />}
           </button>
         </div>
       </div>

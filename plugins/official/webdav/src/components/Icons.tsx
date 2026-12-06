@@ -127,11 +127,22 @@ export function CheckIcon(props: IconProps) {
   );
 }
 
-export function SidebarIcon(props: IconProps) {
+export function SidebarCollapseIcon(props: IconProps) {
   return (
     <svg {...svgProps(props)}>
-      <rect x="3" y="4" width="18" height="16" rx="2.2" />
-      <line x1="9" y1="4" x2="9" y2="20" />
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+      <path d="M16 9.5L13.5 12l2.5 2.5" />
+    </svg>
+  );
+}
+
+export function SidebarExpandIcon(props: IconProps) {
+  return (
+    <svg {...svgProps(props)}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+      <path d="M14 9.5l2.5 2.5-2.5 2.5" />
     </svg>
   );
 }
