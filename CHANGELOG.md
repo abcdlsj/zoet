@@ -4,6 +4,17 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-07
+
+### Highlights
+- **Track labels are now readable:** subtitle and audio pickers used to print the raw container tag (`CHI`, `JPN`, `POB`, `und`). They now map ISO 639-2/B codes, deprecated codes and common fansub aliases to a canonical language tag and render it through `Intl.DisplayNames` in your current UI language.
+- **App icon joins the unified family:** the desktop, Windows tile and favicon assets are redrawn to the shared family mark set, so Zoet no longer looks like an outlier in the Dock.
+
+### Player
+- The floating OSC, the mobile HUD and the right-click track menus share one formatter, so a track reads the same everywhere: the container title when it has one, otherwise the localized language name, otherwise a `Subtitle 2` / `Audio 1`-style fallback.
+- Region and special tags get concise overrides instead of ICU's verbosity or a blank: `zh-HK` → 繁体中文（香港）, `zh-CN`/`chs` → 简体中文, `und` → 未知语言, `mul` → 多语言; `es-419` and `pt-BR` resolve to their region variants. Unresolvable tags still fall back to the uppercased raw code, as before.
+- Track labels keep the codec and `external` badges next to the resolved name; nothing else about track selection changed.
+
 ## [0.6.2] - 2026-12-06
 
 ### Highlights
