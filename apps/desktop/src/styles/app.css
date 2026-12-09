@@ -3687,6 +3687,7 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 4px;
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--browse-border);
@@ -3763,4 +3764,25 @@ input:focus-visible {
 .update-pill--compact.update-pill--error {
   border-color: #f87171;
   color: #f87171;
+}
+
+.update-pill svg {
+  flex-shrink: 0;
+}
+
+.update-pill-spin {
+  animation: update-pill-spin 0.9s linear infinite;
+}
+
+@keyframes update-pill-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.global-search-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: -1px;
 }

@@ -4,7 +4,7 @@ import { formatRelativeTime, formatTimecode } from "../lib/format";
 import { currentLocale, t } from "../lib/i18n";
 import type { PluginDescriptor, RecentMediaItem } from "../lib/types";
 import type { ThumbnailEntry } from "./BrowseView";
-import { CloseIcon, PlayIcon, SearchIcon } from "./Icons";
+import { CloseIcon, PlayIcon, SearchIcon, StarIcon } from "./Icons";
 
 interface GlobalSearchModalProps {
   os: string;
@@ -25,6 +25,7 @@ type SearchEntry =
       kind: "local";
       title: string;
       subtitle?: string;
+      rating?: string;
       artworkUrl?: string;
       aspect: "landscape";
       metaRight?: string;
@@ -37,6 +38,7 @@ type SearchEntry =
       pluginId: string;
       title: string;
       subtitle?: string;
+      rating?: string;
       artworkUrl?: string;
       aspect: "landscape" | "poster" | "square";
       metaRight?: string;
@@ -155,7 +157,6 @@ export function GlobalSearchModal(props: GlobalSearchModalProps) {
         const subParts: string[] = [];
         if (item.subtitle) subParts.push(item.subtitle);
         else if (item.year) subParts.push(item.year);
-        if (item.rating) subParts.push(`★ ${item.rating}`);
         list.push({
           key: `plugin:${plugin.id}:${item.id}`,
           section: plugin.name,
@@ -163,6 +164,7 @@ export function GlobalSearchModal(props: GlobalSearchModalProps) {
           pluginId: plugin.id,
           title: item.title,
           subtitle: subParts.join(" · ") || undefined,
+          rating: item.rating || undefined,
           artworkUrl: item.artworkUrl,
           aspect: item.aspect ?? "poster",
           metaRight: item.mediaType || plugin.name,
@@ -356,8 +358,19 @@ export function GlobalSearchModal(props: GlobalSearchModalProps) {
                       </span>
                       <span class="global-search-copy">
                         <span class="global-search-title">{entry.title}</span>
-                        <Show when={entry.subtitle}>
-                          {(sub) => <span class="global-search-sub">{sub()}</span>}
+                        <Show when={entry.subtitle || (entry.kind === "plugin" && entry.rating)}>
+                          <span class="global-search-sub">
+                            <Show when={entry.subtitle}>{(sub) => <span>{sub()}</span>}</Show>
+                            <Show when={entry.subtitle && entry.kind === "plugin" && entry.rating}>
+                              <span> · </span>
+                            </Show>
+                            <Show when={entry.kind === "plugin" && entry.rating}>
+                              <span class="global-search-rating">
+                                <StarIcon size={11} />
+                                <span>{entry.kind === "plugin" ? entry.rating : ""}</span>
+                              </span>
+                            </Show>
+                          </span>
                         </Show>
                       </span>
                       <Show when={entry.metaRight}>

@@ -479,3 +479,65 @@ export function ServerIcon(props: IconProps): JSX.Element {
     </svg>
   );
 }
+
+export function ArrowDownIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M12 5v14" />
+      <path d="m6 13 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function ArrowUpIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M12 19V5" />
+      <path d="m6 11 6-6 6 6" />
+    </svg>
+  );
+}
+
+export function RefreshIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+      <path d="M20 4v5h-5" />
+    </svg>
+  );
+}
+
+export function AlertCircleIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 8v4.5" />
+      <circle cx="12" cy="16" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function MinusIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function PlusIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class}>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function StarIcon(props: IconProps): JSX.Element {
+  return (
+    <svg {...baseProps(props.size)} class={props.class} fill="currentColor" stroke="none">
+      <path d="M12 2.75l2.75 5.57 6.15.9-4.45 4.34 1.05 6.13L12 16.79l-5.5 2.9 1.05-6.13-4.45-4.34 6.15-.9L12 2.75z" />
+    </svg>
+  );
+}

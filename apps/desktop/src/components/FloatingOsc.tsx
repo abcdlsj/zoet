@@ -19,9 +19,11 @@ import {
   FolderOpenIcon,
   FullscreenIcon,
   MiniPlayerIcon,
+  MinusIcon,
   NextTrackIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
   PrevTrackIcon,
   SkipBackIcon,
   SkipForwardIcon,
@@ -531,7 +533,7 @@ export function FloatingOsc(props: FloatingOscProps) {
                       aria-label={t("osc.subEarlierTip")}
                       onClick={() => props.onAddSubDelay(-0.1)}
                     >
-                      −
+                      <MinusIcon size={12} />
                     </button>
                     <button
                       type="button"
@@ -551,7 +553,7 @@ export function FloatingOsc(props: FloatingOscProps) {
                       aria-label={t("osc.subLaterTip")}
                       onClick={() => props.onAddSubDelay(0.1)}
                     >
-                      +
+                      <PlusIcon size={12} />
                     </button>
                   </div>
                 </div>
