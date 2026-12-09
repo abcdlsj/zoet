@@ -4,6 +4,12 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-09
+
+### Highlights
+- **Refined glass UI & typography:** Zoet now bundles offline Space Grotesk display typography with a subtle top rim highlight and quintic press feedback across controls.
+- **Crisp SVG controls:** replaced remaining Unicode symbols in the update pill, audio/subtitle delay buttons, and search ratings with clean vector SVG icons.
+
 ## [0.6.3] - 2026-12-07
 
 ### Highlights
