@@ -23,16 +23,21 @@ jobs:
         env:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
           TAURI_CONF: apps/desktop/src-tauri/tauri.conf.json
+          CARGO_TOML: Cargo.toml
         run: |
           tag="${TAG#v}"
           conf=$(node -p "require('./${TAURI_CONF}').version")
           pkg=$(node -p "require('./package.json').version || ''")
-          echo "tag=$tag tauri.conf.json=$conf package.json=${pkg:-<none>}"
+          cargo_ver=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${CARGO_TOML}" | head -n 1)
+          echo "tag=$tag tauri.conf.json=$conf package.json=${pkg:-<none>} Cargo.toml=${cargo_ver:-<none>}"
           if [ "$tag" != "$conf" ]; then
             echo "::error::tag v$tag does not match ${TAURI_CONF} ($conf)"; exit 1
           fi
           if [ -n "$pkg" ] && [ "$tag" != "$pkg" ]; then
             echo "::error::tag v$tag does not match package.json ($pkg)"; exit 1
+          fi
+          if [ "$tag" != "$cargo_ver" ]; then
+            echo "::error::tag v$tag does not match ${CARGO_TOML} ($cargo_ver)"; exit 1
           fi
 
   guard:

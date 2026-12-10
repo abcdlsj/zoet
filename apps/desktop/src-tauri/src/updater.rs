@@ -1314,8 +1314,15 @@ if ! /bin/mv "$NEW_TMP" "$TARGET_APP"; then
   exit 1
 fi
 
-/bin/rm -rf "$OLD_TMP" "$STAGE_DIR" || true
-/usr/bin/open "$TARGET_APP"
+/bin/rm -rf "$OLD_TMP" || true
+if ! /usr/bin/open "$TARGET_APP"; then
+  rc=$?
+  echo "[updater] relaunch failed rc=$rc"
+  /bin/mkdir -p "${HOME}/Library/Logs" 2>/dev/null || true
+  /bin/cp "$LOG_FILE" "${HOME}/Library/Logs/zoet-updater.log" 2>/dev/null || true
+  exit "$rc"
+fi
+/bin/rm -rf "$STAGE_DIR" || true
 "#;
 
 #[cfg(target_os = "macos")]
