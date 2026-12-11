@@ -67,6 +67,12 @@ export interface PluginDescriptor {
 
 export type PluginSource = "official" | "local";
 
+export interface PluginLoadError {
+  dir: string;
+  source: PluginSource;
+  error: string;
+}
+
 export interface ActivePluginSession {
   pluginId: string;
   payload: PlaySessionPayload;

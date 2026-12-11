@@ -31,6 +31,7 @@ import {
 import {
   INITIAL_UPDATE_STATUS,
   type PluginDescriptor,
+  type PluginLoadError,
   type UpdateStatus,
   type UpscalePreset,
 } from "../lib/types";
@@ -134,6 +135,7 @@ export function SettingsWindow() {
   const [updateStatus, setUpdateStatus] = createSignal<UpdateStatus>(INITIAL_UPDATE_STATUS);
   const [checkingUpdate, setCheckingUpdate] = createSignal(false);
   const [plugins, setPlugins] = createSignal<PluginDescriptor[]>([]);
+  const [pluginLoadErrors, setPluginLoadErrors] = createSignal<PluginLoadError[]>([]);
   const [busyPluginId, setBusyPluginId] = createSignal<string | null>(null);
   const [armedClearPluginId, setArmedClearPluginId] = createSignal<string | null>(null);
   let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -311,16 +313,18 @@ export function SettingsWindow() {
 
   onMount(() => {
     void (async () => {
-      const [info, handlerStatus, updStatus, pluginList] = await Promise.all([
+      const [info, handlerStatus, updStatus, pluginList, loadErrors] = await Promise.all([
         ipc.getPlatformInfo(),
         ipc.getDefaultMediaHandlerStatus().catch(() => null),
         ipc.updaterGetStatus().catch(() => INITIAL_UPDATE_STATUS),
         ipc.listPlugins().catch(() => [] as PluginDescriptor[]),
+        ipc.listPluginLoadErrors().catch(() => [] as PluginLoadError[]),
       ]);
       setOs(info.os);
       setDefaultHandler(handlerStatus);
       setUpdateStatus(updStatus);
       setPlugins(pluginList);
+      setPluginLoadErrors(loadErrors);
       document.documentElement.dataset.glass = info.glassMaterial;
       requestAnimationFrame(() => {
         void ipc.revealSettingsWindow();
@@ -610,6 +614,29 @@ export function SettingsWindow() {
                   </div>
                 </Show>
               </section>
+
+              <Show when={pluginLoadErrors().length > 0}>
+                <section class="settings-group">
+                  <h2 class="settings-group-title">Failed to Load</h2>
+                  <div class="settings-card">
+                    <For each={pluginLoadErrors()}>
+                      {(item) => (
+                        <div class="settings-item">
+                          <div class="settings-item-copy">
+                            <span class="settings-item-label">{item.dir}</span>
+                            <span
+                              class="settings-item-desc"
+                              style={{ color: "var(--danger, #ef4444)" }}
+                            >
+                              {item.error}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </section>
+              </Show>
             </div>
           </Match>
 

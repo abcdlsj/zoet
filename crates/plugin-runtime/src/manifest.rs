@@ -257,12 +257,23 @@ fn validate_relative_asset_path(rel: &str, field: &str) -> Result<(), PluginRunt
     Ok(())
 }
 
+/// Diagnostic record captured when a discovered plugin directory fails manifest
+/// parsing or validation so the Plugins UI can surface actionable errors.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLoadError {
+    pub dir: String,
+    pub source: PluginSource,
+    pub error: String,
+}
+
 /// Discovers plugins from configured directories and serves sandboxed static assets
 /// for the `plugin://<id>/<path>` custom URI scheme.
 #[derive(Debug, Clone)]
 pub struct PluginCatalog {
     host_version: String,
     plugins: HashMap<String, InstalledPlugin>,
+    load_errors: Vec<PluginLoadError>,
 }
 
 impl PluginCatalog {
@@ -281,6 +292,7 @@ impl PluginCatalog {
     pub fn load_from_sources(dirs: &[PluginSearchDir], host_version: impl Into<String>) -> Self {
         let host_version = host_version.into();
         let mut plugins = HashMap::new();
+        let mut load_errors = Vec::new();
 
         for search_dir in dirs {
             if !search_dir.path.is_dir() {
@@ -313,15 +325,30 @@ impl PluginCatalog {
                             error = %err,
                             "skipping invalid plugin directory"
                         );
+                        let dir_label = plugin_dir
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| plugin_dir.display().to_string());
+                        load_errors.push(PluginLoadError {
+                            dir: dir_label,
+                            source: search_dir.source,
+                            error: err.to_string(),
+                        });
                     }
                 }
             }
         }
 
+        load_errors.sort_by(|a, b| a.dir.cmp(&b.dir));
         Self {
             host_version,
             plugins,
+            load_errors,
         }
+    }
+
+    pub fn load_errors(&self) -> &[PluginLoadError] {
+        &self.load_errors
     }
 
     pub fn host_version(&self) -> &str {
@@ -570,6 +597,24 @@ mod tests {
         assert!(catalog
             .read_asset("media.sample", "../outside.txt")
             .is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn catalog_records_invalid_plugin_load_errors() {
+        let tmp = std::env::temp_dir().join(format!("zoet-plugin-err-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let bad_dir = tmp.join("broken-plugin");
+        fs::create_dir_all(&bad_dir).unwrap();
+        fs::write(bad_dir.join("manifest.json"), "{ invalid json").unwrap();
+
+        let catalog = PluginCatalog::load_from_dirs(std::slice::from_ref(&tmp), "0.1.0");
+        assert!(catalog.list().is_empty());
+        assert_eq!(catalog.load_errors().len(), 1);
+        assert_eq!(catalog.load_errors()[0].dir, "broken-plugin");
+        assert_eq!(catalog.load_errors()[0].source, PluginSource::Local);
+        assert!(!catalog.load_errors()[0].error.is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
     }

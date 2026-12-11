@@ -532,6 +532,7 @@ pub fn run() {
             commands::set_aspect_override,
             commands::copy_text_to_clipboard,
             commands::list_plugins,
+            commands::list_plugin_load_errors,
             commands::set_plugin_enabled,
             commands::clear_plugin_data,
             commands::plugin_http_fetch,

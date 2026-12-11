@@ -1,11 +1,12 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { currentLocale, t } from "../lib/i18n";
 import { describePermissions } from "../lib/pluginPermissions";
-import type { PluginDescriptor } from "../lib/types";
+import type { PluginDescriptor, PluginLoadError } from "../lib/types";
 import { ChevronRightIcon, PluginsIcon } from "./Icons";
 
 interface PluginsViewProps {
   plugins: PluginDescriptor[];
+  loadErrors?: PluginLoadError[];
   busyPluginId: string | null;
   onOpen: (pluginId: string) => void;
   onToggleEnabled: (pluginId: string, enabled: boolean) => void;
@@ -146,6 +147,32 @@ export function PluginsView(props: PluginsViewProps) {
             }}
           </For>
         </ul>
+      </Show>
+
+      <Show when={(props.loadErrors?.length ?? 0) > 0}>
+        <section style={{ "margin-top": "16px" }}>
+          <ul class="plugin-list">
+            <For each={props.loadErrors ?? []}>
+              {(item) => (
+                <li class="plugin-row is-disabled">
+                  <div class="plugin-row-main">
+                    <span class="plugin-row-copy">
+                      <span class="plugin-row-heading">
+                        <span class="plugin-row-name">{item.dir}</span>
+                      </span>
+                      <span
+                        class="plugin-row-desc"
+                        style={{ color: "var(--danger, #ef4444)" }}
+                      >
+                        {item.error}
+                      </span>
+                    </span>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
       </Show>
     </main>
   );

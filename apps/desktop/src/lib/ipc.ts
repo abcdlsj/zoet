@@ -16,6 +16,7 @@ import type {
   PlaybackStatsReport,
   PlayerMenuUiState,
   PluginDescriptor,
+  PluginLoadError,
   PluginProgressSnapshot,
   UpdateHandoffPayload,
   UpdateStatus,
@@ -408,6 +409,11 @@ export async function copyText(text: string): Promise<void> {
 export async function listPlugins(): Promise<PluginDescriptor[]> {
   if (!isTauriRuntime()) return [];
   return invoke<PluginDescriptor[]>("list_plugins");
+}
+
+export async function listPluginLoadErrors(): Promise<PluginLoadError[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PluginLoadError[]>("list_plugin_load_errors");
 }
 
 /** Persists a plugin's enabled flag and returns the refreshed catalog. */

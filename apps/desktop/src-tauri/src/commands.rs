@@ -17,7 +17,7 @@ use zoet_player_core::{
 };
 use zoet_plugin_runtime::{
     is_url_permitted, self_signed_allowed, HttpProxyRequest, HttpProxyResponse, PluginCatalog,
-    PluginDescriptor, PluginHttpProxy, PluginStorage,
+    PluginDescriptor, PluginHttpProxy, PluginLoadError, PluginStorage,
 };
 
 use crate::compositor::{self, GlassMaterial, HudGlassSurface, NativeCompositor};
@@ -1276,6 +1276,13 @@ pub async fn list_plugins(state: State<'_, AppState>) -> Result<Vec<PluginDescri
         .list_disabled_plugins()
         .map_err(|e| e.to_string())?;
     Ok(state.plugins.list_with_state(&disabled))
+}
+
+#[tauri::command]
+pub async fn list_plugin_load_errors(
+    state: State<'_, AppState>,
+) -> Result<Vec<PluginLoadError>, String> {
+    Ok(state.plugins.load_errors().to_vec())
 }
 
 #[tauri::command]
