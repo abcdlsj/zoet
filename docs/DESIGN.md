@@ -40,7 +40,7 @@
 | 桌面宿主与系统层 | Tauri v2 (Rust) | 掌管跨平台原生窗口句柄编排、`libmpv` C FFI 生命周期、子进程监管、插件自定义协议、CORS 网络代理与系统媒体中心联动。 |
 | 宿主 UI 与 HUD 层 | TypeScript \+ 轻量响应式前端框架 \+ CSS Variables | 负责无边框透明悬浮 HUD、右侧检查器抽屉、快捷键映射引擎与插件工作台宿主容器。 |
 | 插件沙箱运行时 | `plugin://<id>/` 协议 \+ 隔离 `<iframe>` \+ `postMessage` RPC | 允许插件使用任意前端技术栈独立构建复杂 UI（如 Emby 海报墙），同时实现样式隔离、崩溃隔离与细粒度权限管控。 |
-| 本地持久化与凭据 | SQLite (WAL 模式) \+ 系统原生 Keychain / Credential Manager | SQLite 承载播放历史、断点记忆、字幕分片缓存索引与按插件隔离的 KV 存储；系统钥匙串加密保存 LLM API Key 与媒体库 Token。 |
+| 本地持久化与凭据 | SQLite (WAL 模式)（凭据后端迁移见 [`docs/DECISIONS.md`](DECISIONS.md#adr-008-isolated-plugin-storage--secrets-boundary) ADR-008） | SQLite 承载播放历史、断点记忆、字幕分片缓存索引以及按 `plugin_id` 隔离的 KV / 凭据存储；后续 Phase 4 通过 `SecretStore` 切换至系统原生 Keychain / Credential Manager。 |
 | AI 与媒体辅助工具 | 独立异步子进程（精简版 `ffmpeg` \+ `whisper.cpp` / `SenseVoice` CLI） | 通过进程级调用解耦复杂的 C++ 推理依赖与显卡后端差异，支持按硬件环境动态下载对应加速后端（CoreML / Vulkan / CUDA）。 |
 
 ## **2.2 进程与线程并发模型（防卡顿架构红线）**
@@ -177,7 +177,7 @@
 ### **(3) 宿主受控系统代理能力**
 
 * **`host.http.fetch`（无跨域网络代理）**：插件内发起的所有 API 请求（如访问家用 NAS 上的 `http://192.168.1.10:8096` 或带自签名证书的公网反代域名）均经由 Rust 侧 `reqwest` 客户端代发，天然绕过 WebView 严格的 CORS 与混合内容（Mixed Content）拦截；针对用户手动确认信任的内网自签名 HTTPS 地址，宿主同步将该信任策略下发给 `libmpv` 网络层。  
-* **`host.storage` & `host.secrets`（隔离持久化）**：普通配置与海报列表缓存写入按 `pluginId` 隔离的 SQLite 表；用户的 `X-Emby-Token` 或账号凭据则通过 `host.secrets` 存入操作系统级加密钥匙串，插件卸载时支持一键清理对应命名空间。  
+* **`host.storage` & `host.secrets`（隔离持久化，详见 [`docs/DECISIONS.md`](DECISIONS.md#adr-008-isolated-plugin-storage--secrets-boundary) ADR-008）**：普通配置、海报列表缓存与当前阶段的 `plugin_secrets` 均写入按 `pluginId` 严格分区隔离的 SQLite WAL 表，受 `permissions.storage` 门控并支持卸载时 `clear_plugin` 一键清理；`plugin_secrets` 迁往操作系统级钥匙串 / Credential Manager 计划于 Phase 4 完成。  
 * **`host.overlay`（透明图层扩展槽，面向二期扩展）**：允许弹幕类或实时数据类插件在视频画面与宿主 HUD 之间注册一个只读或轻交互的透明画布层，宿主同步向其高频广播当前精确播放时间戳与暂停状态。
 
 # **6\. 极简主义 UI 与交互（UX）设计规范**
