@@ -1101,12 +1101,24 @@ fn detect_self_app_bundle() -> (Option<PathBuf>, bool) {
     inspect_app_bundle_path(&exe)
 }
 
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn detect_self_app_bundle() -> (Option<PathBuf>, bool) {
     let Ok(exe) = std::env::current_exe() else {
         return (None, false);
     };
-    let resolved = fs::canonicalize(&exe).unwrap_or(exe);
+    let resolved = strip_windows_verbatim_prefix(&fs::canonicalize(&exe).unwrap_or(exe));
     if resolved.is_file() {
         (Some(resolved), true)
     } else {
@@ -1365,21 +1377,138 @@ const WINDOWS_APPLY_SCRIPT: &str = r#"param(
   [int]$OldPid,
   [string]$Installer,
   [string]$TargetExe,
-  [string]$StageDir
+  [string]$StageDir,
+  [string]$FallbackLog
 )
-$ErrorActionPreference = 'SilentlyContinue'
-for ($i = 0; $i -lt 300; $i++) {
-  if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 100
+$ErrorActionPreference = 'Stop'
+$logFile = Join-Path -Path $StageDir -ChildPath 'apply.log'
+
+function Write-UpdateLog([string]$msg) {
+  $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff'
+  $line = "[$ts] [updater] $msg"
+  try {
+    Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+  } catch {}
 }
-if (Test-Path -LiteralPath $Installer) {
-  $proc = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
-  if ($proc -and $proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $TargetExe)) {
-    Start-Process -FilePath $TargetExe
-  } elseif (Test-Path -LiteralPath $TargetExe) {
-    Start-Process -FilePath $TargetExe
+
+function Save-FailureLog() {
+  if ($FallbackLog -and (Test-Path -LiteralPath $logFile)) {
+    try {
+      $dir = Split-Path -LiteralPath $FallbackLog -Parent
+      if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+      }
+      Copy-Item -LiteralPath $logFile -Destination $FallbackLog -Force
+    } catch {}
   }
 }
+
+function Wait-FileWritable([string]$path, [int]$maxAttempts = 25) {
+  for ($attempt = 0; $attempt -lt $maxAttempts; $attempt++) {
+    if (-not (Test-Path -LiteralPath $path)) { return $true }
+    try {
+      $stream = [System.IO.File]::Open(
+        $path,
+        [System.IO.FileMode]::Open,
+        [System.IO.FileAccess]::ReadWrite,
+        [System.IO.FileShare]::None
+      )
+      $stream.Close()
+      return $true
+    } catch {
+      Start-Sleep -Milliseconds 200
+    }
+  }
+  return $false
+}
+
+$failed = $false
+try {
+  Write-UpdateLog "start oldPid=$OldPid installer=$Installer targetExe=$TargetExe stageDir=$StageDir"
+
+  $exited = $false
+  for ($i = 0; $i -lt 300; $i++) {
+    if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) {
+      $exited = $true
+      break
+    }
+    Start-Sleep -Milliseconds 100
+  }
+
+  if (-not $exited) {
+    Write-UpdateLog "oldPid=$OldPid still running after 30s; force stopping"
+    try {
+      Stop-Process -Id $OldPid -Force -ErrorAction SilentlyContinue
+    } catch {}
+    for ($i = 0; $i -lt 30; $i++) {
+      if (-not (Get-Process -Id $OldPid -ErrorAction SilentlyContinue)) {
+        $exited = $true
+        break
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    Write-UpdateLog "after force stop exited=$exited"
+  }
+
+  # Allow OS, WebView2, and libmpv handles to settle before NSIS overwrites binaries.
+  Start-Sleep -Milliseconds 500
+  $writable = Wait-FileWritable $TargetExe 25
+  Write-UpdateLog "targetExe writable=$writable"
+
+  if (-not (Test-Path -LiteralPath $Installer)) {
+    Write-UpdateLog "ERROR: staged installer missing at $Installer"
+    $failed = $true
+  } else {
+    $installDir = Split-Path -LiteralPath $TargetExe -Parent
+    # NSIS requires /D=<dir> to be the final argument with NO quotes, even with spaces.
+    $installerArgs = if ($installDir) { "/S /UPDATE /D=$installDir" } else { "/S /UPDATE" }
+    Write-UpdateLog "running installer args=$installerArgs"
+
+    $exitCode = -1
+    for ($try = 1; $try -le 2; $try++) {
+      $proc = Start-Process -FilePath $Installer -ArgumentList $installerArgs -Wait -PassThru
+      $exitCode = if ($proc) { $proc.ExitCode } else { -1 }
+      Write-UpdateLog "installer attempt=$try exitCode=$exitCode"
+      if ($exitCode -eq 0) { break }
+      if ($try -eq 1) {
+        Start-Sleep -Milliseconds 1500
+        $null = Wait-FileWritable $TargetExe 15
+      }
+    }
+
+    if ($exitCode -ne 0) {
+      Write-UpdateLog "ERROR: installer failed with exitCode=$exitCode"
+      $failed = $true
+    }
+
+    if (Test-Path -LiteralPath $TargetExe) {
+      $info = Get-Item -LiteralPath $TargetExe
+      Write-UpdateLog "relaunching targetExe=$TargetExe mtime=$($info.LastWriteTimeUtc.ToString('o'))"
+      try {
+        if ($installDir) {
+          Start-Process -FilePath $TargetExe -WorkingDirectory $installDir
+        } else {
+          Start-Process -FilePath $TargetExe
+        }
+      } catch {
+        Write-UpdateLog "ERROR: relaunch failed: $_"
+        $failed = $true
+      }
+    } else {
+      Write-UpdateLog "ERROR: targetExe not found after install: $TargetExe"
+      $failed = $true
+    }
+  }
+} catch {
+  Write-UpdateLog "UNHANDLED ERROR: $_"
+  $failed = $true
+}
+
+if ($failed) {
+  Save-FailureLog
+  exit 1
+}
+
 if (Test-Path -LiteralPath $StageDir) {
   Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -1398,17 +1527,37 @@ fn spawn_detached_apply_helper(
     use std::process::{Command, Stdio};
 
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     if format != "nsis-exe" {
         return Err(format!("unsupported Windows update format: {format}"));
     }
 
+    let target_exe = strip_windows_verbatim_prefix(target_exe);
+    let staged_installer = strip_windows_verbatim_prefix(staged_installer);
+    let stage_dir = strip_windows_verbatim_prefix(stage_dir);
     let script_path = stage_dir.join("apply.ps1");
-    fs::write(&script_path, WINDOWS_APPLY_SCRIPT)
+    let fallback_log = stage_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .unwrap_or(&stage_dir)
+        .join("zoet-updater.log");
+
+    // Prefix UTF-8 BOM so Windows PowerShell 5.1 always decodes the script as UTF-8.
+    let mut script_bytes = Vec::with_capacity(3 + WINDOWS_APPLY_SCRIPT.len());
+    script_bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    script_bytes.extend_from_slice(WINDOWS_APPLY_SCRIPT.as_bytes());
+    fs::write(&script_path, script_bytes)
         .map_err(|e| format!("write Windows apply helper: {e}"))?;
 
-    Command::new("powershell.exe")
+    let system_ps = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let ps_exe = if system_ps.is_file() {
+        system_ps.as_os_str()
+    } else {
+        std::ffi::OsStr::new("powershell.exe")
+    };
+
+    Command::new(ps_exe)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -1419,14 +1568,20 @@ fn spawn_detached_apply_helper(
             "-File",
         ])
         .arg(&script_path)
+        .arg("-OldPid")
         .arg(old_pid.to_string())
-        .arg(staged_installer)
-        .arg(target_exe)
-        .arg(stage_dir)
+        .arg("-Installer")
+        .arg(&staged_installer)
+        .arg("-TargetExe")
+        .arg(&target_exe)
+        .arg("-StageDir")
+        .arg(&stage_dir)
+        .arg("-FallbackLog")
+        .arg(&fallback_log)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
+        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("spawn Windows apply helper: {e}"))?;
     Ok(())
@@ -1571,5 +1726,21 @@ mod tests {
         assert_eq!(staged.file_name().and_then(|s| s.to_str()), Some("Zoet-Setup.exe"));
         assert!(staged.is_file());
         assert!(!archive.exists());
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_unc_and_plain_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\alice\AppData\Local\Zoet\zoet-desktop.exe")),
+            PathBuf::from(r"C:\Users\alice\AppData\Local\Zoet\zoet-desktop.exe")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\fileserver\apps\Zoet\zoet-desktop.exe")),
+            PathBuf::from(r"\\fileserver\apps\Zoet\zoet-desktop.exe")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"C:\Program Files\Zoet\zoet-desktop.exe")),
+            PathBuf::from(r"C:\Program Files\Zoet\zoet-desktop.exe")
+        );
     }
 }
