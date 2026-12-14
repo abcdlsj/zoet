@@ -4,6 +4,15 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-14
+
+Zoet 0.6.5 fixes keyboard shortcut badge alignment across the player and command palette, surfaces plugin load errors directly in the UI, and hardens self-updates on Windows and macOS.
+
+### Fixed
+- **Crisp shortcut badges:** keyboard shortcut hints and keycaps now use the system sans-serif font stack so modifier symbols (`⌘`, `⌥`, `⇧`, `⌃`, `↵`) align cleanly with key letters instead of falling back unevenly from monospace or display fonts.
+- **Visible plugin errors:** failed plugin loads are now recorded and surfaced in the Plugins UI instead of failing silently.
+- **Self-updater reliability:** fixed Windows NSIS in-place update path handling, flags, and file-lock waiting, and preserved relaunch failure logs for easier troubleshooting.
+
 ## [0.6.4] - 2026-12-09
 
 ### Highlights
