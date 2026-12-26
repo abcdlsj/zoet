@@ -4,6 +4,19 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-26
+
+Zoet 0.6.6 stops the play/pause and other player toggles from flickering after a click, stops Emby/WebDAV played, favorite and autoplay toggles from snapping back, and refreshes every desktop and plugin icon with the Kubai line icon set.
+
+### Fixed
+- **Play / pause flicker:** after clicking play or pause, the icon no longer flashes back to the previous state before settling; the same stale-update fix covers mute, volume, playback speed, subtitle toggle, subtitle track, audio track and subtitle delay across the control bar, mini player and mobile HUD.
+- **Emby / WebDAV toggles:** marking played or favorite no longer reverts when a background refresh that started before the change lands; episode list watched marks follow the same rule and the cache is cleared after changes. Autoplay-next applies instantly and rapid double taps are no longer dropped.
+- **UI typography:** automatic spacing between Chinese and Latin text and strict line breaks, with code and inputs unaffected.
+
+### Changed
+- **Kubai icons:** desktop (44), Emby (27) and WebDAV (18) icons now use the Kubai line icon set at 1.65 stroke, scaled to match the previous visual weight; the Emby diamond logo is kept as a brand mark.
+- **Playback controls:** rewind 10 / forward 30 use Kubai's rotated arrows with the seconds overlaid, and fullscreen uses diagonal arrows.
+
 ## [0.6.5] - 2026-12-14
 
 Zoet 0.6.5 fixes keyboard shortcut badge alignment across the player and command palette, surfaces plugin load errors directly in the UI, and hardens self-updates on Windows and macOS.
