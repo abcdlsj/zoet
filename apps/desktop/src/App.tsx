@@ -34,6 +34,7 @@ import { TopBar } from "./components/TopBar";
 import type { CommandItem } from "./lib/commandPalette";
 import { formatTrackDisplayName, formatTrackLanguage } from "./lib/trackLanguage";
 import { classifyDroppedPaths } from "./lib/dropClassifier";
+import { createOptimisticHold } from "./lib/optimisticHold";
 import {
   classifyPlayWheel,
   createDragGuardState,
@@ -185,6 +186,12 @@ export function App() {
   let playCanvasEl: HTMLDivElement | undefined;
   let glassSyncRaf: number | undefined;
   const [snapshot, setSnapshot] = createSignal<PlaybackSnapshot>(INITIAL_SNAPSHOT);
+  // Keeps clicked play/pause, mute, track... values until the player echoes them back.
+  const optimistic = createOptimisticHold<PlaybackSnapshot>();
+  const applyOptimistic = (patch: Partial<PlaybackSnapshot>) => {
+    optimistic.hold(patch);
+    setSnapshot((prev) => ({ ...prev, ...patch }));
+  };
   const [upscaleStatus, setUpscaleStatus] = createSignal<UpscaleStatus>(INITIAL_UPSCALE_STATUS);
   const [recentItems, setRecentItems] = createSignal<RecentMediaItem[]>(loadRecentMedia());
   const [thumbnails, setThumbnails] = createSignal<Record<string, ThumbnailEntry>>({});
@@ -997,15 +1004,17 @@ export function App() {
       case "progress":
         setSnapshot((prev) => ({
           ...prev,
-          position: event.position,
-          duration: event.duration,
-          cacheTime: event.cacheTime,
-          paused: event.paused,
-          buffering: Boolean(event.buffering),
+          ...optimistic.reconcile({
+            position: event.position,
+            duration: event.duration,
+            cacheTime: event.cacheTime,
+            paused: event.paused,
+            buffering: Boolean(event.buffering),
+          }),
         }));
         break;
       case "stateChanged":
-        setSnapshot(event.snapshot);
+        setSnapshot(optimistic.reconcile(event.snapshot));
         if (pendingTrackOsd) {
           const kind = pendingTrackOsd;
           pendingTrackOsd = null;
@@ -1039,6 +1048,7 @@ export function App() {
         }
         break;
       case "fileLoaded":
+        optimistic.clear();
         setPlaybackError(null);
         if (startupPhase() === "connecting") {
           setStartupPhase("buffering");
@@ -1346,11 +1356,7 @@ export function App() {
   function handleTogglePauseOptimistic(withOsd = false) {
     const snap = snapshot();
     const nextPaused = snap.eofReached ? false : !snap.paused;
-    setSnapshot((prev) => ({
-      ...prev,
-      paused: nextPaused,
-      eofReached: nextPaused ? prev.eofReached : false,
-    }));
+    applyOptimistic(nextPaused ? { paused: true } : { paused: false, eofReached: false });
     void ipc.togglePause();
     if (withOsd) {
       showOsd(nextPaused ? t("common.pause") : t("common.play"));
@@ -1359,7 +1365,7 @@ export function App() {
 
   function handleToggleMuteOptimistic(withOsd = false) {
     const nextMuted = !snapshot().muted;
-    setSnapshot((prev) => ({ ...prev, muted: nextMuted }));
+    applyOptimistic({ muted: nextMuted });
     void ipc.toggleMute();
     if (withOsd) {
       showOsd(nextMuted ? t("osd.muted") : t("osd.unmuted"));
@@ -1367,7 +1373,7 @@ export function App() {
   }
 
   function handleSetSpeedOptimistic(speed: number, withOsd = false) {
-    setSnapshot((prev) => ({ ...prev, speed }));
+    applyOptimistic({ speed });
     void ipc.setSpeed(speed);
     if (withOsd) {
       showOsd(t("osd.speed"), formatSpeed(speed));
@@ -1376,11 +1382,7 @@ export function App() {
 
   function handleSetVolumeOptimistic(volume: number, withOsd = false) {
     const rounded = Math.max(0, Math.min(200, Math.round(volume)));
-    setSnapshot((prev) => ({
-      ...prev,
-      volume: rounded,
-      muted: rounded > 0 ? false : prev.muted,
-    }));
+    applyOptimistic(rounded > 0 ? { volume: rounded, muted: false } : { volume: rounded });
     void ipc.setVolume(rounded);
     if (withOsd) {
       showOsd(t("osd.volume"), `${rounded}%`, false, {
@@ -1393,7 +1395,7 @@ export function App() {
 
   function handleToggleSubVisibilityOptimistic(withOsd = false) {
     const nextVisible = !snapshot().subVisible;
-    setSnapshot((prev) => ({ ...prev, subVisible: nextVisible }));
+    applyOptimistic({ subVisible: nextVisible });
     void ipc.toggleSubVisibility();
     if (withOsd) {
       showOsd(nextVisible ? t("osd.subtitlesOn") : t("osd.subtitlesOff"));
@@ -1401,7 +1403,7 @@ export function App() {
   }
 
   function handleSelectSubTrackOptimistic(id: number | null, withOsd = false) {
-    setSnapshot((prev) => ({ ...prev, activeSubId: id }));
+    applyOptimistic({ activeSubId: id });
     void ipc.setSubTrack(id);
     if (withOsd) {
       showOsd(t("osd.subtitles"), describeTrackChoice(snapshot().tracks, id, "sub"));
@@ -1409,7 +1411,7 @@ export function App() {
   }
 
   function handleSelectAudioTrackOptimistic(id: number | null, withOsd = false) {
-    setSnapshot((prev) => ({ ...prev, activeAudioId: id }));
+    applyOptimistic({ activeAudioId: id });
     void ipc.setAudioTrack(id);
     if (withOsd) {
       showOsd(t("osd.audio"), describeTrackChoice(snapshot().tracks, id, "audio"));
@@ -1418,7 +1420,7 @@ export function App() {
 
   function handleAddSubDelayOptimistic(delta: number, withOsd = false) {
     const next = Math.round((snapshot().subDelay + delta) * 10) / 10;
-    setSnapshot((prev) => ({ ...prev, subDelay: next }));
+    applyOptimistic({ subDelay: next });
     void ipc.addSubDelay(delta);
     if (withOsd) {
       showOsd(t("osd.subDelay"), formatSignedSeconds(next));
@@ -1426,7 +1428,7 @@ export function App() {
   }
 
   function handleResetSubDelayOptimistic(withOsd = false) {
-    setSnapshot((prev) => ({ ...prev, subDelay: 0 }));
+    applyOptimistic({ subDelay: 0 });
     void ipc.setSubDelay(0);
     if (withOsd) {
       showOsd(t("osd.subDelay"), formatSignedSeconds(0));
