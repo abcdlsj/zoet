@@ -5,27 +5,16 @@ interface IconProps {
   class?: string;
 }
 
-const baseProps = (size = 18) => ({
-  width: size,
-  height: size,
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  "stroke-width": 1.65,
-  "stroke-linecap": "round" as const,
-  "stroke-linejoin": "round" as const,
-});
-
 /*
- * Kubai Icons (github.com/kubai087/kubai-icons, Kubai Icons License), line
- * style exported at Zoet's 1.65 stroke with `styles/line/export.mjs`. Icons
- * without a Kubai counterpart (window caption buttons, screen rotate, aspect
- * fit/fill) keep their hand-drawn paths on `baseProps`.
+ * Kubai Icons (github.com/kubai087/kubai-icons, Kubai Icons License), line style
+ * exported at stroke 1.8 with `styles/line/export.mjs`. The -1.2 -1.2 26.4 26.4 viewBox
+ * draws them at ~91% so they sit at the optical size of the icons they replaced,
+ * and the stroke renders at ~1.65.
  */
 const frame = (size = 18) => ({
   width: size,
   height: size,
-  viewBox: "0 0 24 24",
+  viewBox: "-1.2 -1.2 26.4 26.4",
   fill: "none",
   "aria-hidden": "true" as const,
 });
@@ -33,7 +22,7 @@ const frame = (size = 18) => ({
 export function PlayIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M4.825 9.14C4.825 5.501 4.825 3.613 6.229 2.825C7.632 2.036 9.245 3.02 12.352 4.914L17.043 7.774C19.904 9.518 21.442 10.456 21.442 12C21.442 13.544 19.904 14.482 17.043 16.226L12.352 19.086C9.245 20.98 7.632 21.964 6.229 21.175C4.825 20.387 4.825 18.499 4.825 14.86Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
+      <path d="M4.9 9.222C4.9 5.58 4.9 3.691 6.304 2.903C7.709 2.115 9.321 3.099 12.429 4.997L16.98 7.775C19.836 9.519 21.373 10.457 21.373 12C21.373 13.543 19.836 14.481 16.98 16.225L12.429 19.003C9.321 20.901 7.709 21.885 6.304 21.097C4.9 20.309 4.9 18.42 4.9 14.778Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -41,7 +30,7 @@ export function PlayIcon(props: IconProps): JSX.Element {
 export function PauseIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M3.825 5.5C3.825 4.86 3.825 3.953 4.389 3.389C4.953 2.825 5.86 2.825 6.5 2.825L6.5 2.825C7.14 2.825 8.047 2.825 8.611 3.389C9.175 3.953 9.175 4.86 9.175 5.5L9.175 18.5C9.175 19.14 9.175 20.047 8.611 20.611C8.047 21.175 7.14 21.175 6.5 21.175L6.5 21.175C5.86 21.175 4.953 21.175 4.389 20.611C3.825 20.047 3.825 19.14 3.825 18.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M14.825 5.5C14.825 4.86 14.825 3.953 15.389 3.389C15.953 2.825 16.86 2.825 17.5 2.825L17.5 2.825C18.14 2.825 19.047 2.825 19.611 3.389C20.175 3.953 20.175 4.86 20.175 5.5L20.175 18.5C20.175 19.14 20.175 20.047 19.611 20.611C19.047 21.175 18.14 21.175 17.5 21.175L17.5 21.175C16.86 21.175 15.953 21.175 15.389 20.611C14.825 20.047 14.825 19.14 14.825 18.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
+      <path d="M3.9 5.5C3.9 4.855 3.9 3.984 4.442 3.442C4.984 2.9 5.855 2.9 6.5 2.9L6.5 2.9C7.145 2.9 8.016 2.9 8.558 3.442C9.1 3.984 9.1 4.855 9.1 5.5L9.1 18.5C9.1 19.145 9.1 20.016 8.558 20.558C8.016 21.1 7.145 21.1 6.5 21.1L6.5 21.1C5.855 21.1 4.984 21.1 4.442 20.558C3.9 20.016 3.9 19.145 3.9 18.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14.9 5.5C14.9 4.855 14.9 3.984 15.442 3.442C15.984 2.9 16.855 2.9 17.5 2.9L17.5 2.9C18.145 2.9 19.016 2.9 19.558 3.442C20.1 3.984 20.1 4.855 20.1 5.5L20.1 18.5C20.1 19.145 20.1 20.016 19.558 20.558C19.016 21.1 18.145 21.1 17.5 21.1L17.5 21.1C16.855 21.1 15.984 21.1 15.442 20.558C14.9 20.016 14.9 19.145 14.9 18.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -49,7 +38,8 @@ export function PauseIcon(props: IconProps): JSX.Element {
 export function SkipBackIcon(props: IconProps & { seconds?: number }): JSX.Element {
   return (
     <svg {...frame(props.size ?? 22)} class={props.class}>
-      <path d="M4.565 9.297A8.425 8.425 0 1 0 7.418 5.849" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.052 7.118L7.418 5.849L8.687 2.214" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>{props.seconds !== undefined && (
+      <path d="M4.525 9.58A8.35 8.35 0 1 0 7.461 5.91" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.093 7.185L7.461 5.91L8.736 2.277" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      {props.seconds !== undefined && (
         <text x="12" y="15.6" text-anchor="middle" fill="currentColor" font-size="7.6" font-weight="700" letter-spacing="-0.25" style={{ "font-variant-numeric": "tabular-nums" }}>
           {props.seconds}
         </text>
@@ -61,7 +51,8 @@ export function SkipBackIcon(props: IconProps & { seconds?: number }): JSX.Eleme
 export function SkipForwardIcon(props: IconProps & { seconds?: number }): JSX.Element {
   return (
     <svg {...frame(props.size ?? 22)} class={props.class}>
-      <path d="M19.435 9.297A8.425 8.425 0 1 1 16.582 5.849" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.313 2.214L16.582 5.849L12.948 7.118" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>{props.seconds !== undefined && (
+      <path d="M19.475 9.58A8.35 8.35 0 1 1 16.539 5.91" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.264 2.277L16.539 5.91L12.907 7.185" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      {props.seconds !== undefined && (
         <text x="12" y="15.6" text-anchor="middle" fill="currentColor" font-size="7.6" font-weight="700" letter-spacing="-0.25" style={{ "font-variant-numeric": "tabular-nums" }}>
           {props.seconds}
         </text>
@@ -74,7 +65,7 @@ export function RewindIcon(props: IconProps): JSX.Element {
   const uid = createUniqueId();
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <defs><mask id={uid + "-rewind-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M13.175 15.485C13.175 17.421 13.175 18.406 12.438 18.803C11.7 19.199 10.878 18.655 9.264 17.586L3.999 14.101C2.689 13.234 1.961 12.752 1.961 12C1.961 11.248 2.689 10.766 3.999 9.899L9.264 6.414C10.878 5.345 11.7 4.801 12.438 5.197C13.175 5.594 13.175 6.579 13.175 8.515Z" fill="#000" stroke="#000" stroke-width="4.8" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-rewind-m0)"}><path d="M17.264 6.414C18.878 5.345 19.7 4.801 20.438 5.197C21.175 5.594 21.175 6.579 21.175 8.515L21.175 15.485C21.175 17.421 21.175 18.406 20.438 18.803C19.7 19.199 18.878 18.655 17.264 17.586" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M13.175 15.485C13.175 17.421 13.175 18.406 12.438 18.803C11.7 19.199 10.878 18.655 9.264 17.586L3.999 14.101C2.689 13.234 1.961 12.752 1.961 12C1.961 11.248 2.689 10.766 3.999 9.899L9.264 6.414C10.878 5.345 11.7 4.801 12.438 5.197C13.175 5.594 13.175 6.579 13.175 8.515Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <defs><mask id={uid + "-rewind-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M13.1 15.402C13.1 17.341 13.1 18.328 12.362 18.724C11.624 19.12 10.802 18.574 9.186 17.501L4.062 14.099C2.757 13.233 2.031 12.751 2.031 12C2.031 11.249 2.757 10.767 4.062 9.901L9.186 6.499C10.802 5.426 11.624 4.88 12.362 5.276C13.1 5.672 13.1 6.659 13.1 8.598Z" fill="#000" stroke="#000" stroke-width="5.1" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-rewind-m0)"}><path d="M17.186 6.499C18.802 5.426 19.624 4.88 20.362 5.276C21.1 5.672 21.1 6.659 21.1 8.598L21.1 15.402C21.1 17.341 21.1 18.328 20.362 18.724C19.624 19.12 18.802 18.574 17.186 17.501" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M13.1 15.402C13.1 17.341 13.1 18.328 12.362 18.724C11.624 19.12 10.802 18.574 9.186 17.501L4.062 14.099C2.757 13.233 2.031 12.751 2.031 12C2.031 11.249 2.757 10.767 4.062 9.901L9.186 6.499C10.802 5.426 11.624 4.88 12.362 5.276C13.1 5.672 13.1 6.659 13.1 8.598Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -83,7 +74,7 @@ export function ForwardIcon(props: IconProps): JSX.Element {
   const uid = createUniqueId();
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <defs><mask id={uid + "-fast-forward-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M10.825 8.515C10.825 6.579 10.825 5.594 11.562 5.197C12.3 4.801 13.122 5.345 14.736 6.414L20.001 9.899C21.311 10.766 22.039 11.248 22.039 12C22.039 12.752 21.311 13.234 20.001 14.101L14.736 17.586C13.122 18.655 12.3 19.199 11.562 18.803C10.825 18.406 10.825 17.421 10.825 15.485Z" fill="#000" stroke="#000" stroke-width="4.8" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-fast-forward-m0)"}><path d="M6.736 17.586C5.122 18.655 4.3 19.199 3.562 18.803C2.825 18.406 2.825 17.421 2.825 15.485L2.825 8.515C2.825 6.579 2.825 5.594 3.562 5.197C4.3 4.801 5.122 5.345 6.736 6.414" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M10.825 8.515C10.825 6.579 10.825 5.594 11.562 5.197C12.3 4.801 13.122 5.345 14.736 6.414L20.001 9.899C21.311 10.766 22.039 11.248 22.039 12C22.039 12.752 21.311 13.234 20.001 14.101L14.736 17.586C13.122 18.655 12.3 19.199 11.562 18.803C10.825 18.406 10.825 17.421 10.825 15.485Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <defs><mask id={uid + "-fast-forward-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M10.9 8.598C10.9 6.659 10.9 5.672 11.638 5.276C12.376 4.88 13.198 5.426 14.814 6.499L19.938 9.901C21.243 10.767 21.969 11.249 21.969 12C21.969 12.751 21.243 13.233 19.938 14.099L14.814 17.501C13.198 18.574 12.376 19.12 11.638 18.724C10.9 18.328 10.9 17.341 10.9 15.402Z" fill="#000" stroke="#000" stroke-width="5.1" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-fast-forward-m0)"}><path d="M6.814 17.501C5.198 18.574 4.376 19.12 3.638 18.724C2.9 18.328 2.9 17.341 2.9 15.402L2.9 8.598C2.9 6.659 2.9 5.672 3.638 5.276C4.376 4.88 5.198 5.426 6.814 6.499" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M10.9 8.598C10.9 6.659 10.9 5.672 11.638 5.276C12.376 4.88 13.198 5.426 14.814 6.499L19.938 9.901C21.243 10.767 21.969 11.249 21.969 12C21.969 12.751 21.243 13.233 19.938 14.099L14.814 17.501C13.198 18.574 12.376 19.12 11.638 18.724C10.9 18.328 10.9 17.341 10.9 15.402Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -91,15 +82,15 @@ export function ForwardIcon(props: IconProps): JSX.Element {
 export function VolumeIcon(props: IconProps & { level: number; muted: boolean }): JSX.Element {
   return props.muted || props.level <= 0 ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.871C1.825 9.508 1.825 8.613 2.381 8.056C2.938 7.5 3.833 7.5 4.196 7.5L4.196 7.5C4.242 7.5 4.373 7.5 4.482 7.456C4.591 7.412 4.685 7.32 4.718 7.288L5.203 6.816C6.843 5.22 7.586 4.496 8.381 4.832C9.175 5.167 9.175 6.205 9.175 8.493L9.175 15.507C9.175 17.795 9.175 18.833 8.381 19.168C7.586 19.504 6.843 18.78 5.203 17.184L4.718 16.712C4.685 16.68 4.591 16.588 4.482 16.544C4.373 16.5 4.242 16.5 4.196 16.5L4.196 16.5C3.833 16.5 2.938 16.5 2.381 15.944C1.825 15.387 1.825 14.492 1.825 14.129Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 9L22 15M22 9L16 15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.808C1.9 9.508 1.9 8.613 2.456 8.056C3.013 7.5 3.908 7.5 4.208 7.5L4.208 7.5C4.246 7.5 4.375 7.5 4.483 7.457C4.59 7.414 4.684 7.324 4.711 7.298L5.143 6.885C6.776 5.323 7.522 4.61 8.311 4.947C9.1 5.284 9.1 6.316 9.1 8.576L9.1 15.424C9.1 17.684 9.1 18.716 8.311 19.053C7.522 19.39 6.776 18.677 5.143 17.115L4.711 16.702C4.684 16.676 4.59 16.586 4.483 16.543C4.375 16.5 4.246 16.5 4.208 16.5L4.208 16.5C3.908 16.5 3.013 16.5 2.456 15.944C1.9 15.387 1.9 14.492 1.9 14.192Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 9L22 15M22 9L16 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : props.level < 50 ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.871C1.825 9.508 1.825 8.613 2.381 8.056C2.938 7.5 3.833 7.5 4.196 7.5L4.196 7.5C4.242 7.5 4.373 7.5 4.482 7.456C4.591 7.412 4.685 7.32 4.718 7.288L5.203 6.816C6.843 5.22 7.586 4.496 8.381 4.832C9.175 5.167 9.175 6.205 9.175 8.493L9.175 15.507C9.175 17.795 9.175 18.833 8.381 19.168C7.586 19.504 6.843 18.78 5.203 17.184L4.718 16.712C4.685 16.68 4.591 16.588 4.482 16.544C4.373 16.5 4.242 16.5 4.196 16.5L4.196 16.5C3.833 16.5 2.938 16.5 2.381 15.944C1.825 15.387 1.825 14.492 1.825 14.129Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.808C1.9 9.508 1.9 8.613 2.456 8.056C3.013 7.5 3.908 7.5 4.208 7.5L4.208 7.5C4.246 7.5 4.375 7.5 4.483 7.457C4.59 7.414 4.684 7.324 4.711 7.298L5.143 6.885C6.776 5.323 7.522 4.61 8.311 4.947C9.1 5.284 9.1 6.316 9.1 8.576L9.1 15.424C9.1 17.684 9.1 18.716 8.311 19.053C7.522 19.39 6.776 18.677 5.143 17.115L4.711 16.702C4.684 16.676 4.59 16.586 4.483 16.543C4.375 16.5 4.246 16.5 4.208 16.5L4.208 16.5C3.908 16.5 3.013 16.5 2.456 15.944C1.9 15.387 1.9 14.492 1.9 14.192Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.871C1.825 9.508 1.825 8.613 2.381 8.056C2.938 7.5 3.833 7.5 4.196 7.5L4.196 7.5C4.242 7.5 4.373 7.5 4.482 7.456C4.591 7.412 4.685 7.32 4.718 7.288L5.203 6.816C6.843 5.22 7.586 4.496 8.381 4.832C9.175 5.167 9.175 6.205 9.175 8.493L9.175 15.507C9.175 17.795 9.175 18.833 8.381 19.168C7.586 19.504 6.843 18.78 5.203 17.184L4.718 16.712C4.685 16.68 4.591 16.588 4.482 16.544C4.373 16.5 4.242 16.5 4.196 16.5L4.196 16.5C3.833 16.5 2.938 16.5 2.381 15.944C1.825 15.387 1.825 14.492 1.825 14.129Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.688 6.812A7.338 7.338 0 0 1 15.688 17.188" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.755 3.745A11.675 11.675 0 0 1 18.755 20.255" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.808C1.9 9.508 1.9 8.613 2.456 8.056C3.013 7.5 3.908 7.5 4.208 7.5L4.208 7.5C4.246 7.5 4.375 7.5 4.483 7.457C4.59 7.414 4.684 7.324 4.711 7.298L5.143 6.885C6.776 5.323 7.522 4.61 8.311 4.947C9.1 5.284 9.1 6.316 9.1 8.576L9.1 15.424C9.1 17.684 9.1 18.716 8.311 19.053C7.522 19.39 6.776 18.677 5.143 17.115L4.711 16.702C4.684 16.676 4.59 16.586 4.483 16.543C4.375 16.5 4.246 16.5 4.208 16.5L4.208 16.5C3.908 16.5 3.013 16.5 2.456 15.944C1.9 15.387 1.9 14.492 1.9 14.192Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.621 9.879A3 3 0 0 1 12.621 14.121" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.662 6.838A7.3 7.3 0 0 1 15.662 17.162" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.702 3.798A11.6 11.6 0 0 1 18.702 20.202" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -107,11 +98,11 @@ export function VolumeIcon(props: IconProps & { level: number; muted: boolean })
 export function SubtitlesIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return props.active ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.99C1.825 7.445 1.825 5.831 2.828 4.828C3.831 3.825 5.445 3.825 7.99 3.825L16.01 3.825C18.555 3.825 20.169 3.825 21.172 4.828C22.175 5.831 22.175 7.445 22.175 9.99L22.175 14.01C22.175 16.555 22.175 18.169 21.172 19.172C20.169 20.175 18.555 20.175 16.01 20.175L7.99 20.175C5.445 20.175 3.831 20.175 2.828 19.172C1.825 18.169 1.825 16.555 1.825 14.01Z" fill="currentColor" fill-opacity="0.2"/><path d="M1.825 9.99C1.825 7.445 1.825 5.831 2.828 4.828C3.831 3.825 5.445 3.825 7.99 3.825L16.01 3.825C18.555 3.825 20.169 3.825 21.172 4.828C22.175 5.831 22.175 7.445 22.175 9.99L22.175 14.01C22.175 16.555 22.175 18.169 21.172 19.172C20.169 20.175 18.555 20.175 16.01 20.175L7.99 20.175C5.445 20.175 3.831 20.175 2.828 19.172C1.825 18.169 1.825 16.555 1.825 14.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.475 12L10.175 12M14.825 12L18.525 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.475 16L15.175 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.93C1.9 7.441 1.9 5.862 2.881 4.881C3.862 3.9 5.441 3.9 7.93 3.9L16.07 3.9C18.559 3.9 20.138 3.9 21.119 4.881C22.1 5.862 22.1 7.441 22.1 9.93L22.1 14.07C22.1 16.559 22.1 18.138 21.119 19.119C20.138 20.1 18.559 20.1 16.07 20.1L7.93 20.1C5.441 20.1 3.862 20.1 2.881 19.119C1.9 18.138 1.9 16.559 1.9 14.07Z" fill="currentColor" fill-opacity="0.2"/><path d="M1.9 9.93C1.9 7.441 1.9 5.862 2.881 4.881C3.862 3.9 5.441 3.9 7.93 3.9L16.07 3.9C18.559 3.9 20.138 3.9 21.119 4.881C22.1 5.862 22.1 7.441 22.1 9.93L22.1 14.07C22.1 16.559 22.1 18.138 21.119 19.119C20.138 20.1 18.559 20.1 16.07 20.1L7.93 20.1C5.441 20.1 3.862 20.1 2.881 19.119C1.9 18.138 1.9 16.559 1.9 14.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.7 12L10.1 12M14.9 12L18.3 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.7 16L15.1 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.99C1.825 7.445 1.825 5.831 2.828 4.828C3.831 3.825 5.445 3.825 7.99 3.825L16.01 3.825C18.555 3.825 20.169 3.825 21.172 4.828C22.175 5.831 22.175 7.445 22.175 9.99L22.175 14.01C22.175 16.555 22.175 18.169 21.172 19.172C20.169 20.175 18.555 20.175 16.01 20.175L7.99 20.175C5.445 20.175 3.831 20.175 2.828 19.172C1.825 18.169 1.825 16.555 1.825 14.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.475 12L10.175 12M14.825 12L18.525 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.475 16L15.175 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.93C1.9 7.441 1.9 5.862 2.881 4.881C3.862 3.9 5.441 3.9 7.93 3.9L16.07 3.9C18.559 3.9 20.138 3.9 21.119 4.881C22.1 5.862 22.1 7.441 22.1 9.93L22.1 14.07C22.1 16.559 22.1 18.138 21.119 19.119C20.138 20.1 18.559 20.1 16.07 20.1L7.93 20.1C5.441 20.1 3.862 20.1 2.881 19.119C1.9 18.138 1.9 16.559 1.9 14.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.7 12L10.1 12M14.9 12L18.3 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.7 16L15.1 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -119,11 +110,11 @@ export function SubtitlesIcon(props: IconProps & { active?: boolean }): JSX.Elem
 export function FullscreenIcon(props: IconProps & { active: boolean }): JSX.Element {
   return props.active ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M3 10L10 10L10 3M10 10L2.825 2.825" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 14L14 14L14 21M14 14L21.175 21.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3 10L10 10L10 3M10 10L2.9 2.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 14L14 14L14 21M14 14L21.1 21.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M9.825 2.825L2.825 2.825L2.825 9.825M2.825 2.825L10.25 10.25" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.175 21.175L21.175 21.175L21.175 14.175M21.175 21.175L13.75 13.75" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9.9 2.9L2.9 2.9L2.9 9.9M2.9 2.9L10.25 10.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.1 21.1L21.1 21.1L21.1 14.1M21.1 21.1L13.75 13.75" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -131,11 +122,11 @@ export function FullscreenIcon(props: IconProps & { active: boolean }): JSX.Elem
 export function PinIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return props.active ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M12 17.175L12 22.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.825 4.075C6.825 3.146 6.825 2.557 7.191 2.191C7.557 1.825 8.146 1.825 9.075 1.825L14.925 1.825C15.854 1.825 16.443 1.825 16.809 2.191C17.175 2.557 17.175 3.146 17.175 4.075L17.175 5.65C17.175 6.207 17.175 6.561 16.955 6.78C16.736 7 16.382 7 15.825 7L15 7L15 11L19.537 14.507C19.682 14.619 19.929 14.81 20.052 15.06C20.175 15.31 20.175 15.623 20.175 15.806L20.175 15.806C20.175 16.118 20.175 16.589 19.882 16.882C19.589 17.175 19.118 17.175 18.806 17.175L5.194 17.175C4.882 17.175 4.411 17.175 4.118 16.882C3.825 16.589 3.825 16.118 3.825 15.806L3.825 15.806C3.825 15.623 3.825 15.31 3.948 15.06C4.071 14.81 4.318 14.619 4.463 14.507L9 11L9 7L8.175 7C7.618 7 7.264 7 7.045 6.78C6.825 6.561 6.825 6.207 6.825 5.65Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
+      <path d="M12 17.1L12 22.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.9 4.15C6.9 3.221 6.9 2.632 7.266 2.266C7.632 1.9 8.221 1.9 9.15 1.9L14.85 1.9C15.779 1.9 16.368 1.9 16.734 2.266C17.1 2.632 17.1 3.221 17.1 4.15L17.1 5.65C17.1 6.207 17.1 6.561 16.88 6.78C16.661 7 16.307 7 15.75 7L15 7L15 11L19.491 14.522C19.614 14.619 19.858 14.81 19.979 15.059C20.1 15.307 20.1 15.617 20.1 15.774L20.1 15.774C20.1 16.043 20.1 16.514 19.807 16.807C19.514 17.1 19.043 17.1 18.774 17.1L5.226 17.1C4.957 17.1 4.486 17.1 4.193 16.807C3.9 16.514 3.9 16.043 3.9 15.774L3.9 15.774C3.9 15.617 3.9 15.307 4.021 15.059C4.142 14.81 4.386 14.619 4.509 14.522L9 11L9 7L8.25 7C7.693 7 7.339 7 7.12 6.78C6.9 6.561 6.9 6.207 6.9 5.65Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M12 17.175L12 22.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.825 4.075C6.825 3.146 6.825 2.557 7.191 2.191C7.557 1.825 8.146 1.825 9.075 1.825L14.925 1.825C15.854 1.825 16.443 1.825 16.809 2.191C17.175 2.557 17.175 3.146 17.175 4.075L17.175 5.65C17.175 6.207 17.175 6.561 16.955 6.78C16.736 7 16.382 7 15.825 7L15 7L15 11L19.537 14.507C19.682 14.619 19.929 14.81 20.052 15.06C20.175 15.31 20.175 15.623 20.175 15.806L20.175 15.806C20.175 16.118 20.175 16.589 19.882 16.882C19.589 17.175 19.118 17.175 18.806 17.175L5.194 17.175C4.882 17.175 4.411 17.175 4.118 16.882C3.825 16.589 3.825 16.118 3.825 15.806L3.825 15.806C3.825 15.623 3.825 15.31 3.948 15.06C4.071 14.81 4.318 14.619 4.463 14.507L9 11L9 7L8.175 7C7.618 7 7.264 7 7.045 6.78C6.825 6.561 6.825 6.207 6.825 5.65Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 17.1L12 22.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.9 4.15C6.9 3.221 6.9 2.632 7.266 2.266C7.632 1.9 8.221 1.9 9.15 1.9L14.85 1.9C15.779 1.9 16.368 1.9 16.734 2.266C17.1 2.632 17.1 3.221 17.1 4.15L17.1 5.65C17.1 6.207 17.1 6.561 16.88 6.78C16.661 7 16.307 7 15.75 7L15 7L15 11L19.491 14.522C19.614 14.619 19.858 14.81 19.979 15.059C20.1 15.307 20.1 15.617 20.1 15.774L20.1 15.774C20.1 16.043 20.1 16.514 19.807 16.807C19.514 17.1 19.043 17.1 18.774 17.1L5.226 17.1C4.957 17.1 4.486 17.1 4.193 16.807C3.9 16.514 3.9 16.043 3.9 15.774L3.9 15.774C3.9 15.617 3.9 15.307 4.021 15.059C4.142 14.81 4.386 14.619 4.509 14.522L9 11L9 7L8.25 7C7.693 7 7.339 7 7.12 6.78C6.9 6.561 6.9 6.207 6.9 5.65Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -143,7 +134,7 @@ export function PinIcon(props: IconProps & { active?: boolean }): JSX.Element {
 export function MiniPlayerIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.99C1.825 7.445 1.825 5.831 2.828 4.828C3.831 3.825 5.445 3.825 7.99 3.825L16.01 3.825C18.555 3.825 20.169 3.825 21.172 4.828C22.175 5.831 22.175 7.445 22.175 9.99L22.175 14.01C22.175 16.555 22.175 18.169 21.172 19.172C20.169 20.175 18.555 20.175 16.01 20.175L7.99 20.175C5.445 20.175 3.831 20.175 2.828 19.172C1.825 18.169 1.825 16.555 1.825 14.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.175 13.29C11.175 12.417 11.175 11.863 11.519 11.519C11.863 11.175 12.417 11.175 13.29 11.175L16.41 11.175C17.283 11.175 17.837 11.175 18.181 11.519C18.525 11.863 18.525 12.417 18.525 13.29L18.525 14.41C18.525 15.283 18.525 15.837 18.181 16.181C17.837 16.525 17.283 16.525 16.41 16.525L13.29 16.525C12.417 16.525 11.863 16.525 11.519 16.181C11.175 15.837 11.175 15.283 11.175 14.41Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.93C1.9 7.441 1.9 5.862 2.881 4.881C3.862 3.9 5.441 3.9 7.93 3.9L16.07 3.9C18.559 3.9 20.138 3.9 21.119 4.881C22.1 5.862 22.1 7.441 22.1 9.93L22.1 14.07C22.1 16.559 22.1 18.138 21.119 19.119C20.138 20.1 18.559 20.1 16.07 20.1L7.93 20.1C5.441 20.1 3.862 20.1 2.881 19.119C1.9 18.138 1.9 16.559 1.9 14.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.1 13.08C11.1 12.263 11.1 11.744 11.422 11.422C11.744 11.1 12.263 11.1 13.08 11.1L16.32 11.1C17.137 11.1 17.656 11.1 17.978 11.422C18.3 11.744 18.3 12.263 18.3 13.08L18.3 14.32C18.3 15.137 18.3 15.656 17.978 15.978C17.656 16.3 17.137 16.3 16.32 16.3L13.08 16.3C12.263 16.3 11.744 16.3 11.422 15.978C11.1 15.656 11.1 15.137 11.1 14.32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -151,7 +142,7 @@ export function MiniPlayerIcon(props: IconProps): JSX.Element {
 export function BackIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M16 4L8 12L16 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M16 4L8 12L16 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -159,7 +150,7 @@ export function BackIcon(props: IconProps): JSX.Element {
 export function FolderOpenIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 6.043C1.825 4.714 1.825 3.872 2.349 3.349C2.872 2.825 3.714 2.825 5.043 2.825L7.602 2.825C8.138 2.825 8.521 2.825 8.829 2.973C9.137 3.121 9.376 3.42 9.711 3.838L10.76 5.149C10.983 5.428 11.142 5.628 11.347 5.726C11.553 5.825 11.808 5.825 12.165 5.825L14.968 5.825C16.704 5.825 17.806 5.825 18.49 6.51C19.175 7.194 19.175 8.296 19.175 10.033L19.175 10.825L20.019 10.825C20.909 10.825 21.427 10.825 21.697 11.184C21.967 11.544 21.822 12.041 21.575 12.896L19.961 18.464C19.637 19.583 19.418 20.338 18.861 20.756C18.303 21.175 17.517 21.175 16.352 21.175L7.99 21.175C5.445 21.175 3.831 21.175 2.828 20.172C1.825 19.169 1.825 17.555 1.825 15.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M19.175 10.825H4.825L2.309 19.505" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 6.05C1.9 4.75 1.9 3.925 2.413 3.413C2.925 2.9 3.75 2.9 5.05 2.9L7.602 2.9C8.138 2.9 8.521 2.9 8.829 3.048C9.137 3.196 9.376 3.495 9.711 3.913L10.76 5.224C10.983 5.503 11.142 5.703 11.347 5.801C11.553 5.9 11.808 5.9 12.165 5.9L14.96 5.9C16.669 5.9 17.753 5.9 18.426 6.574C19.1 7.247 19.1 8.331 19.1 10.04L19.1 10.9L19.935 10.9C20.829 10.9 21.348 10.9 21.618 11.261C21.888 11.622 21.741 12.12 21.489 12.977L19.879 18.451C19.557 19.545 19.34 20.283 18.794 20.691C18.248 21.1 17.479 21.1 16.339 21.1L7.93 21.1C5.441 21.1 3.862 21.1 2.881 20.119C1.9 19.138 1.9 17.559 1.9 15.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M19.1 10.9H4.9L2.378 19.475" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -167,32 +158,32 @@ export function FolderOpenIcon(props: IconProps): JSX.Element {
 export function CloseIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M3.825 3.825L20.175 20.175M20.175 3.825L3.825 20.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3.9 3.9L20.1 20.1M20.1 3.9L3.9 20.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
 
 export function MinimizeIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <path d="M5 12h14" />
+    <svg {...frame(props.size)} class={props.class}>
+      <path d="M2.9 12L21.1 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
 
 export function MaximizeIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" />
+    <svg {...frame(props.size)} class={props.class}>
+      <path d="M2.9 10.28C2.9 7.234 2.9 5.302 4.101 4.101C5.302 2.9 7.234 2.9 10.28 2.9L13.72 2.9C16.766 2.9 18.698 2.9 19.899 4.101C21.1 5.302 21.1 7.234 21.1 10.28L21.1 13.72C21.1 16.766 21.1 18.698 19.899 19.899C18.698 21.1 16.766 21.1 13.72 21.1L10.28 21.1C7.234 21.1 5.302 21.1 4.101 19.899C2.9 18.698 2.9 16.766 2.9 13.72Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
 
 export function RestoreIcon(props: IconProps): JSX.Element {
+  const uid = createUniqueId();
   return (
-    <svg {...baseProps(props.size)} class={props.class}>
-      <rect x="5" y="8" width="11" height="11" rx="1.4" />
-      <path d="M8.5 8V6.5A1.5 1.5 0 0 1 10 5h7.5A1.5 1.5 0 0 1 19 6.5V14a1.5 1.5 0 0 1-1.5 1.5H16" />
+    <svg {...frame(props.size)} class={props.class}>
+      <defs><mask id={uid + "-copy-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M8.9 13.58C8.9 11.648 8.9 10.423 9.662 9.662C10.423 8.9 11.648 8.9 13.58 8.9L16.42 8.9C18.352 8.9 19.577 8.9 20.338 9.662C21.1 10.423 21.1 11.648 21.1 13.58L21.1 16.42C21.1 18.352 21.1 19.577 20.338 20.338C19.577 21.1 18.352 21.1 16.42 21.1L13.58 21.1C11.648 21.1 10.423 21.1 9.662 20.338C8.9 19.577 8.9 18.352 8.9 16.42Z" fill="#000" stroke="#000" stroke-width="5.1" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-copy-m0)"}><path d="M2.9 7.58C2.9 5.648 2.9 4.423 3.662 3.662C4.423 2.9 5.648 2.9 7.58 2.9L10.42 2.9C12.352 2.9 13.577 2.9 14.338 3.662C15.1 4.423 15.1 5.648 15.1 7.58L15.1 10.42C15.1 12.352 15.1 13.577 14.338 14.338C13.577 15.1 12.352 15.1 10.42 15.1L7.58 15.1C5.648 15.1 4.423 15.1 3.662 14.338C2.9 13.577 2.9 12.352 2.9 10.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M8.9 13.58C8.9 11.648 8.9 10.423 9.662 9.662C10.423 8.9 11.648 8.9 13.58 8.9L16.42 8.9C18.352 8.9 19.577 8.9 20.338 9.662C21.1 10.423 21.1 11.648 21.1 13.58L21.1 16.42C21.1 18.352 21.1 19.577 20.338 20.338C19.577 21.1 18.352 21.1 16.42 21.1L13.58 21.1C11.648 21.1 10.423 21.1 9.662 20.338C8.9 19.577 8.9 18.352 8.9 16.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -200,7 +191,7 @@ export function RestoreIcon(props: IconProps): JSX.Element {
 export function ExpandIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M10.5 10.5L3 3M3 9.364L3 3L9.364 3" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 13.5L21 21M21 14.636L21 21L14.636 21" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10.5 10.5L3 3M3 9.364L3 3L9.364 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 13.5L21 21M21 14.636L21 21L14.636 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -208,7 +199,7 @@ export function ExpandIcon(props: IconProps): JSX.Element {
 export function CheckIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.815 11.786L9.264 18.234L21.165 5.166" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.891 11.785L9.286 18.181L21.091 5.219" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -216,11 +207,11 @@ export function CheckIcon(props: IconProps): JSX.Element {
 export function UpscaleIcon(props: IconProps & { active?: boolean }): JSX.Element {
   return props.active ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.825 13.64C2.825 11.652 2.825 10.392 3.608 9.608C4.392 8.825 5.652 8.825 7.64 8.825L10.36 8.825C12.348 8.825 13.608 8.825 14.392 9.608C15.175 10.392 15.175 11.652 15.175 13.64L15.175 16.36C15.175 18.348 15.175 19.608 14.392 20.392C13.608 21.175 12.348 21.175 10.36 21.175L7.64 21.175C5.652 21.175 4.392 21.175 3.608 20.392C2.825 19.608 2.825 18.348 2.825 16.36Z" fill="currentColor" fill-opacity="0.2"/><path d="M2.825 13.64C2.825 11.652 2.825 10.392 3.608 9.608C4.392 8.825 5.652 8.825 7.64 8.825L10.36 8.825C12.348 8.825 13.608 8.825 14.392 9.608C15.175 10.392 15.175 11.652 15.175 13.64L15.175 16.36C15.175 18.348 15.175 19.608 14.392 20.392C13.608 21.175 12.348 21.175 10.36 21.175L7.64 21.175C5.652 21.175 4.392 21.175 3.608 20.392C2.825 19.608 2.825 18.348 2.825 16.36Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.403 21.175A9 9 0 0 1 15.175 17.077" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.5 6.5L21.175 2.825M15.5 2.825L21.175 2.825L21.175 8.5" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.9 13.58C2.9 11.648 2.9 10.423 3.662 9.662C4.423 8.9 5.648 8.9 7.58 8.9L10.42 8.9C12.352 8.9 13.577 8.9 14.338 9.662C15.1 10.423 15.1 11.648 15.1 13.58L15.1 16.42C15.1 18.352 15.1 19.577 14.338 20.338C13.577 21.1 12.352 21.1 10.42 21.1L7.58 21.1C5.648 21.1 4.423 21.1 3.662 20.338C2.9 19.577 2.9 18.352 2.9 16.42Z" fill="currentColor" fill-opacity="0.2"/><path d="M2.9 13.58C2.9 11.648 2.9 10.423 3.662 9.662C4.423 8.9 5.648 8.9 7.58 8.9L10.42 8.9C12.352 8.9 13.577 8.9 14.338 9.662C15.1 10.423 15.1 11.648 15.1 13.58L15.1 16.42C15.1 18.352 15.1 19.577 14.338 20.338C13.577 21.1 12.352 21.1 10.42 21.1L7.58 21.1C5.648 21.1 4.423 21.1 3.662 20.338C2.9 19.577 2.9 18.352 2.9 16.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.451 21.1A9 9 0 0 1 15.1 17.067" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.5 6.5L21.1 2.9M15.5 2.9L21.1 2.9L21.1 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.825 13.64C2.825 11.652 2.825 10.392 3.608 9.608C4.392 8.825 5.652 8.825 7.64 8.825L10.36 8.825C12.348 8.825 13.608 8.825 14.392 9.608C15.175 10.392 15.175 11.652 15.175 13.64L15.175 16.36C15.175 18.348 15.175 19.608 14.392 20.392C13.608 21.175 12.348 21.175 10.36 21.175L7.64 21.175C5.652 21.175 4.392 21.175 3.608 20.392C2.825 19.608 2.825 18.348 2.825 16.36Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.403 21.175A9 9 0 0 1 15.175 17.077" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.5 6.5L21.175 2.825M15.5 2.825L21.175 2.825L21.175 8.5" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.9 13.58C2.9 11.648 2.9 10.423 3.662 9.662C4.423 8.9 5.648 8.9 7.58 8.9L10.42 8.9C12.352 8.9 13.577 8.9 14.338 9.662C15.1 10.423 15.1 11.648 15.1 13.58L15.1 16.42C15.1 18.352 15.1 19.577 14.338 20.338C13.577 21.1 12.352 21.1 10.42 21.1L7.58 21.1C5.648 21.1 4.423 21.1 3.662 20.338C2.9 19.577 2.9 18.352 2.9 16.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.451 21.1A9 9 0 0 1 15.1 17.067" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.5 6.5L21.1 2.9M15.5 2.9L21.1 2.9L21.1 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -228,7 +219,7 @@ export function UpscaleIcon(props: IconProps & { active?: boolean }): JSX.Elemen
 export function PrevTrackIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M20.175 13.459C20.175 17.098 20.175 18.987 18.771 19.775C17.368 20.563 15.755 19.58 12.648 17.685L10.256 16.226C7.395 14.482 5.857 13.544 5.857 12C5.857 10.456 7.395 9.518 10.256 7.774L12.648 6.315C15.755 4.42 17.368 3.437 18.771 4.225C20.175 5.013 20.175 6.902 20.175 10.541Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M1.825 3.825L1.825 20.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M20.1 13.376C20.1 17.019 20.1 18.908 18.695 19.696C17.291 20.484 15.678 19.499 12.57 17.601L10.316 16.224C7.461 14.481 5.926 13.543 5.926 12C5.926 10.457 7.461 9.519 10.316 7.776L12.57 6.399C15.678 4.501 17.291 3.516 18.695 4.304C20.1 5.092 20.1 6.981 20.1 10.624Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M1.9 3.9L1.9 20.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -236,7 +227,7 @@ export function PrevTrackIcon(props: IconProps): JSX.Element {
 export function NextTrackIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M3.825 10.541C3.825 6.902 3.825 5.013 5.229 4.225C6.632 3.437 8.245 4.42 11.352 6.315L13.744 7.774C16.605 9.518 18.143 10.456 18.143 12C18.143 13.544 16.605 14.482 13.744 16.226L11.352 17.685C8.245 19.58 6.632 20.563 5.229 19.775C3.825 18.987 3.825 17.098 3.825 13.459Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="M22.175 3.825L22.175 20.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3.9 10.624C3.9 6.981 3.9 5.092 5.305 4.304C6.709 3.516 8.322 4.501 11.43 6.399L13.684 7.776C16.539 9.519 18.074 10.457 18.074 12C18.074 13.543 16.539 14.481 13.684 16.224L11.43 17.601C8.322 19.499 6.709 20.484 5.305 19.696C3.9 18.908 3.9 17.019 3.9 13.376Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M22.1 3.9L22.1 20.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -244,7 +235,7 @@ export function NextTrackIcon(props: IconProps): JSX.Element {
 export function HomeIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M9.964 3.861C10.804 3.021 11.337 2.488 12 2.488C12.663 2.488 13.196 3.021 14.036 3.861L20.054 9.879C20.731 10.556 21.187 11.012 20.983 11.506C20.778 12 20.134 12 19.175 12L19.175 12L19.175 16.36C19.175 18.348 19.175 19.608 18.392 20.392C17.608 21.175 16.348 21.175 14.36 21.175L9.64 21.175C7.652 21.175 6.392 21.175 5.608 20.392C4.825 19.608 4.825 18.348 4.825 16.36L4.825 12L4.825 12C3.866 12 3.222 12 3.017 11.506C2.813 11.012 3.269 10.556 3.946 9.879Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.825 21.175V17.675A2.175 2.175 0 0 1 14.175 17.675V21.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9.964 3.936C10.804 3.096 11.337 2.563 12 2.563C12.663 2.563 13.196 3.096 14.036 3.936L19.979 9.879C20.656 10.556 21.112 11.012 20.908 11.506C20.703 12 20.059 12 19.1 12L19.1 12L19.1 16.42C19.1 18.352 19.1 19.577 18.338 20.338C17.577 21.1 16.352 21.1 14.42 21.1L9.58 21.1C7.648 21.1 6.423 21.1 5.662 20.338C4.9 19.577 4.9 18.352 4.9 16.42L4.9 12L4.9 12C3.941 12 3.297 12 3.092 11.506C2.888 11.012 3.344 10.556 4.021 9.879Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.9 21.1V17.6A2.1 2.1 0 0 1 14.1 17.6V21.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -252,7 +243,7 @@ export function HomeIcon(props: IconProps): JSX.Element {
 export function SettingsIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M9.123 5.053C9.019 5.096 8.914 4.995 8.953 4.89L9.717 2.849C9.817 2.58 9.953 2.217 10.236 2.021C10.519 1.825 10.906 1.825 11.194 1.825L12.806 1.825C13.094 1.825 13.481 1.825 13.764 2.021C14.047 2.217 14.183 2.58 14.283 2.849L15.047 4.89C15.086 4.995 14.981 5.096 14.877 5.053L14.877 5.053C14.774 5.01 14.771 4.865 14.873 4.818L16.856 3.915C17.117 3.796 17.47 3.635 17.809 3.697C18.147 3.758 18.422 4.032 18.625 4.235L19.765 5.375C19.968 5.578 20.242 5.853 20.303 6.191C20.365 6.53 20.204 6.883 20.085 7.144L19.182 9.127C19.135 9.229 18.99 9.226 18.947 9.123L18.947 9.123C18.904 9.019 19.005 8.914 19.11 8.953L21.151 9.717C21.42 9.817 21.783 9.953 21.979 10.236C22.175 10.519 22.175 10.906 22.175 11.194L22.175 12.806C22.175 13.094 22.175 13.481 21.979 13.764C21.783 14.047 21.42 14.183 21.151 14.283L19.11 15.047C19.005 15.086 18.904 14.981 18.947 14.877L18.947 14.877C18.99 14.774 19.135 14.771 19.182 14.873L20.085 16.856C20.204 17.117 20.365 17.47 20.303 17.809C20.242 18.147 19.968 18.422 19.765 18.625L18.625 19.765C18.422 19.968 18.147 20.242 17.809 20.303C17.47 20.365 17.117 20.204 16.856 20.085L14.873 19.182C14.771 19.135 14.774 18.99 14.877 18.947L14.877 18.947C14.981 18.904 15.086 19.005 15.047 19.11L14.283 21.151C14.183 21.42 14.047 21.783 13.764 21.979C13.481 22.175 13.094 22.175 12.806 22.175L11.194 22.175C10.906 22.175 10.519 22.175 10.236 21.979C9.953 21.783 9.817 21.42 9.717 21.151L8.953 19.11C8.914 19.005 9.019 18.904 9.123 18.947L9.123 18.947C9.226 18.99 9.229 19.135 9.127 19.182L7.144 20.085C6.883 20.204 6.53 20.365 6.191 20.303C5.853 20.242 5.578 19.968 5.375 19.765L4.235 18.625C4.032 18.422 3.758 18.147 3.697 17.809C3.635 17.47 3.796 17.117 3.915 16.856L4.818 14.873C4.865 14.771 5.01 14.774 5.053 14.877L5.053 14.877C5.096 14.981 4.995 15.086 4.89 15.047L2.849 14.283C2.58 14.183 2.217 14.047 2.021 13.764C1.825 13.481 1.825 13.094 1.825 12.806L1.825 11.194C1.825 10.906 1.825 10.519 2.021 10.236C2.217 9.953 2.58 9.817 2.849 9.717L4.89 8.953C4.995 8.914 5.096 9.019 5.053 9.123L5.053 9.123C5.01 9.226 4.865 9.229 4.818 9.127L3.915 7.144C3.796 6.883 3.635 6.53 3.697 6.191C3.758 5.853 4.032 5.578 4.235 5.375L5.375 4.235C5.578 4.032 5.853 3.758 6.191 3.697C6.53 3.635 6.883 3.796 7.144 3.915L9.127 4.818C9.229 4.865 9.226 5.01 9.123 5.053Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.775 12A3.2249999999999996 3.2249999999999996 0 1 1 15.225 12A3.2249999999999996 3.2249999999999996 0 1 1 8.775 12Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9.152 5.124C9.038 5.171 8.922 5.059 8.965 4.944L9.717 2.929C9.818 2.657 9.954 2.293 10.236 2.096C10.519 1.9 10.907 1.9 11.198 1.9L12.802 1.9C13.093 1.9 13.481 1.9 13.764 2.096C14.046 2.293 14.182 2.657 14.283 2.929L15.035 4.944C15.078 5.059 14.962 5.171 14.848 5.124L14.848 5.124C14.734 5.076 14.731 4.916 14.844 4.865L16.8 3.971C17.064 3.85 17.417 3.689 17.756 3.75C18.095 3.811 18.369 4.086 18.574 4.291L19.709 5.426C19.914 5.631 20.189 5.905 20.25 6.244C20.311 6.583 20.15 6.936 20.029 7.2L19.135 9.156C19.084 9.269 18.924 9.266 18.876 9.152L18.876 9.152C18.829 9.038 18.941 8.922 19.056 8.965L21.071 9.717C21.343 9.818 21.707 9.954 21.904 10.236C22.1 10.519 22.1 10.907 22.1 11.198L22.1 12.802C22.1 13.093 22.1 13.481 21.904 13.764C21.707 14.046 21.343 14.182 21.071 14.283L19.056 15.035C18.941 15.078 18.829 14.962 18.876 14.848L18.876 14.848C18.924 14.734 19.084 14.731 19.135 14.844L20.029 16.8C20.15 17.064 20.311 17.417 20.25 17.756C20.189 18.095 19.914 18.369 19.709 18.574L18.574 19.709C18.369 19.914 18.095 20.189 17.756 20.25C17.417 20.311 17.064 20.15 16.8 20.029L14.844 19.135C14.731 19.084 14.734 18.924 14.848 18.876L14.848 18.876C14.962 18.829 15.078 18.941 15.035 19.056L14.283 21.071C14.182 21.343 14.046 21.707 13.764 21.904C13.481 22.1 13.093 22.1 12.802 22.1L11.198 22.1C10.907 22.1 10.519 22.1 10.236 21.904C9.954 21.707 9.818 21.343 9.717 21.071L8.965 19.056C8.922 18.941 9.038 18.829 9.152 18.876L9.152 18.876C9.266 18.924 9.269 19.084 9.156 19.135L7.2 20.029C6.936 20.15 6.583 20.311 6.244 20.25C5.905 20.189 5.631 19.914 5.426 19.709L4.291 18.574C4.086 18.369 3.811 18.095 3.75 17.756C3.689 17.417 3.85 17.064 3.971 16.8L4.865 14.844C4.916 14.731 5.076 14.734 5.124 14.848L5.124 14.848C5.171 14.962 5.059 15.078 4.944 15.035L2.929 14.283C2.657 14.182 2.293 14.046 2.096 13.764C1.9 13.481 1.9 13.093 1.9 12.802L1.9 11.198C1.9 10.907 1.9 10.519 2.096 10.236C2.293 9.954 2.657 9.818 2.929 9.717L4.944 8.965C5.059 8.922 5.171 9.038 5.124 9.152L5.124 9.152C5.076 9.266 4.916 9.269 4.865 9.156L3.971 7.2C3.85 6.936 3.689 6.583 3.75 6.244C3.811 5.905 4.086 5.631 4.291 5.426L5.426 4.291C5.631 4.086 5.905 3.811 6.244 3.75C6.583 3.689 6.936 3.85 7.2 3.971L9.156 4.865C9.269 4.916 9.266 5.076 9.152 5.124Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.925 12A3.075 3.075 0 1 1 15.075 12A3.075 3.075 0 1 1 8.925 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -260,7 +251,7 @@ export function SettingsIcon(props: IconProps): JSX.Element {
 export function PluginsIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M14.598 4.825L16.425 4.825C17.154 4.825 17.854 5.115 18.37 5.63C18.885 6.146 19.175 6.846 19.175 7.575L19.175 9.402A0.6 0.6 0 0 0 19.756 10.001A2.5 2.5 0 0 1 19.756 14.999A0.6 0.6 0 0 0 19.175 15.598L19.175 17.425C19.175 18.154 18.885 18.854 18.37 19.37C17.854 19.885 17.154 20.175 16.425 20.175L14.541 20.175A0.6 0.6 0 0 1 13.953 19.691A2.5 2.5 0 0 0 9.047 19.691A0.6 0.6 0 0 1 8.459 20.175L6.575 20.175C5.846 20.175 5.146 19.885 4.63 19.37C4.115 18.854 3.825 18.154 3.825 17.425L3.825 15.541A0.6 0.6 0 0 1 4.309 14.953A2.5 2.5 0 0 0 4.309 10.047A0.6 0.6 0 0 1 3.825 9.459L3.825 7.575C3.825 6.846 4.115 6.146 4.63 5.63C5.146 5.115 5.846 4.825 6.575 4.825L8.402 4.825A0.6 0.6 0 0 0 9.001 4.244A2.5 2.5 0 0 1 13.999 4.244A0.6 0.6 0 0 0 14.598 4.825Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M14.598 4.9L16.35 4.9C17.079 4.9 17.779 5.19 18.295 5.705C18.81 6.221 19.1 6.921 19.1 7.65L19.1 9.402A0.6 0.6 0 0 0 19.681 10.001A2.5 2.5 0 0 1 19.681 14.999A0.6 0.6 0 0 0 19.1 15.598L19.1 17.35C19.1 18.079 18.81 18.779 18.295 19.295C17.779 19.81 17.079 20.1 16.35 20.1L14.541 20.1A0.6 0.6 0 0 1 13.953 19.616A2.5 2.5 0 0 0 9.047 19.616A0.6 0.6 0 0 1 8.459 20.1L6.65 20.1C5.921 20.1 5.221 19.81 4.705 19.295C4.19 18.779 3.9 18.079 3.9 17.35L3.9 15.541A0.6 0.6 0 0 1 4.384 14.953A2.5 2.5 0 0 0 4.384 10.047A0.6 0.6 0 0 1 3.9 9.459L3.9 7.65C3.9 6.921 4.19 6.221 4.705 5.705C5.221 5.19 5.921 4.9 6.65 4.9L8.402 4.9A0.6 0.6 0 0 0 9.001 4.319A2.5 2.5 0 0 1 13.999 4.319A0.6 0.6 0 0 0 14.598 4.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -269,7 +260,7 @@ export function CopyIcon(props: IconProps): JSX.Element {
   const uid = createUniqueId();
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <defs><mask id={uid + "-copy-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M8.825 13.64C8.825 11.652 8.825 10.392 9.608 9.608C10.392 8.825 11.652 8.825 13.64 8.825L16.36 8.825C18.348 8.825 19.608 8.825 20.392 9.608C21.175 10.392 21.175 11.652 21.175 13.64L21.175 16.36C21.175 18.348 21.175 19.608 20.392 20.392C19.608 21.175 18.348 21.175 16.36 21.175L13.64 21.175C11.652 21.175 10.392 21.175 9.608 20.392C8.825 19.608 8.825 18.348 8.825 16.36Z" fill="#000" stroke="#000" stroke-width="4.8" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-copy-m0)"}><path d="M2.825 7.64C2.825 5.652 2.825 4.392 3.608 3.608C4.392 2.825 5.652 2.825 7.64 2.825L10.36 2.825C12.348 2.825 13.608 2.825 14.392 3.608C15.175 4.392 15.175 5.652 15.175 7.64L15.175 10.36C15.175 12.348 15.175 13.608 14.392 14.392C13.608 15.175 12.348 15.175 10.36 15.175L7.64 15.175C5.652 15.175 4.392 15.175 3.608 14.392C2.825 13.608 2.825 12.348 2.825 10.36Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M8.825 13.64C8.825 11.652 8.825 10.392 9.608 9.608C10.392 8.825 11.652 8.825 13.64 8.825L16.36 8.825C18.348 8.825 19.608 8.825 20.392 9.608C21.175 10.392 21.175 11.652 21.175 13.64L21.175 16.36C21.175 18.348 21.175 19.608 20.392 20.392C19.608 21.175 18.348 21.175 16.36 21.175L13.64 21.175C11.652 21.175 10.392 21.175 9.608 20.392C8.825 19.608 8.825 18.348 8.825 16.36Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <defs><mask id={uid + "-copy-m0"} maskUnits="userSpaceOnUse" x="-6" y="-6" width="36" height="36"><rect x="-6" y="-6" width="36" height="36" fill="#fff"/><path d="M8.9 13.58C8.9 11.648 8.9 10.423 9.662 9.662C10.423 8.9 11.648 8.9 13.58 8.9L16.42 8.9C18.352 8.9 19.577 8.9 20.338 9.662C21.1 10.423 21.1 11.648 21.1 13.58L21.1 16.42C21.1 18.352 21.1 19.577 20.338 20.338C19.577 21.1 18.352 21.1 16.42 21.1L13.58 21.1C11.648 21.1 10.423 21.1 9.662 20.338C8.9 19.577 8.9 18.352 8.9 16.42Z" fill="#000" stroke="#000" stroke-width="5.1" stroke-linejoin="round"/></mask></defs><g mask={"url(#" + uid + "-copy-m0)"}><path d="M2.9 7.58C2.9 5.648 2.9 4.423 3.662 3.662C4.423 2.9 5.648 2.9 7.58 2.9L10.42 2.9C12.352 2.9 13.577 2.9 14.338 3.662C15.1 4.423 15.1 5.648 15.1 7.58L15.1 10.42C15.1 12.352 15.1 13.577 14.338 14.338C13.577 15.1 12.352 15.1 10.42 15.1L7.58 15.1C5.648 15.1 4.423 15.1 3.662 14.338C2.9 13.577 2.9 12.352 2.9 10.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M8.9 13.58C8.9 11.648 8.9 10.423 9.662 9.662C10.423 8.9 11.648 8.9 13.58 8.9L16.42 8.9C18.352 8.9 19.577 8.9 20.338 9.662C21.1 10.423 21.1 11.648 21.1 13.58L21.1 16.42C21.1 18.352 21.1 19.577 20.338 20.338C19.577 21.1 18.352 21.1 16.42 21.1L13.58 21.1C11.648 21.1 10.423 21.1 9.662 20.338C8.9 19.577 8.9 18.352 8.9 16.42Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -277,7 +268,7 @@ export function CopyIcon(props: IconProps): JSX.Element {
 export function ChevronRightIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M8 20L16 12L8 4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M8 20L16 12L8 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -285,7 +276,7 @@ export function ChevronRightIcon(props: IconProps): JSX.Element {
 export function PipIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 9.99C1.825 7.445 1.825 5.831 2.828 4.828C3.831 3.825 5.445 3.825 7.99 3.825L16.01 3.825C18.555 3.825 20.169 3.825 21.172 4.828C22.175 5.831 22.175 7.445 22.175 9.99L22.175 14.01C22.175 16.555 22.175 18.169 21.172 19.172C20.169 20.175 18.555 20.175 16.01 20.175L7.99 20.175C5.445 20.175 3.831 20.175 2.828 19.172C1.825 18.169 1.825 16.555 1.825 14.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.175 13.29C11.175 12.417 11.175 11.863 11.519 11.519C11.863 11.175 12.417 11.175 13.29 11.175L16.41 11.175C17.283 11.175 17.837 11.175 18.181 11.519C18.525 11.863 18.525 12.417 18.525 13.29L18.525 14.41C18.525 15.283 18.525 15.837 18.181 16.181C17.837 16.525 17.283 16.525 16.41 16.525L13.29 16.525C12.417 16.525 11.863 16.525 11.519 16.181C11.175 15.837 11.175 15.283 11.175 14.41Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1.9 9.93C1.9 7.441 1.9 5.862 2.881 4.881C3.862 3.9 5.441 3.9 7.93 3.9L16.07 3.9C18.559 3.9 20.138 3.9 21.119 4.881C22.1 5.862 22.1 7.441 22.1 9.93L22.1 14.07C22.1 16.559 22.1 18.138 21.119 19.119C20.138 20.1 18.559 20.1 16.07 20.1L7.93 20.1C5.441 20.1 3.862 20.1 2.881 19.119C1.9 18.138 1.9 16.559 1.9 14.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M11.1 13.08C11.1 12.263 11.1 11.744 11.422 11.422C11.744 11.1 12.263 11.1 13.08 11.1L16.32 11.1C17.137 11.1 17.656 11.1 17.978 11.422C18.3 11.744 18.3 12.263 18.3 13.08L18.3 14.32C18.3 15.137 18.3 15.656 17.978 15.978C17.656 16.3 17.137 16.3 16.32 16.3L13.08 16.3C12.263 16.3 11.744 16.3 11.422 15.978C11.1 15.656 11.1 15.137 11.1 14.32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -293,7 +284,7 @@ export function PipIcon(props: IconProps): JSX.Element {
 export function AirplayIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M5 16.175L4.5 16.175C3.791 16.175 3.11 15.893 2.608 15.392C2.107 14.89 1.825 14.209 1.825 13.5L1.825 6.5C1.825 5.791 2.107 5.11 2.608 4.608C3.11 4.107 3.791 3.825 4.5 3.825L19.5 3.825C20.209 3.825 20.89 4.107 21.392 4.608C21.893 5.11 22.175 5.791 22.175 6.5L22.175 13.5C22.175 14.209 21.893 14.89 21.392 15.392C20.89 15.893 20.209 16.175 19.5 16.175L19 16.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.271 15.808C10.985 14.855 11.4 14.302 12 14.302C12.6 14.302 13.015 14.855 13.729 15.808L14.412 16.72C15.48 18.146 16.007 18.849 15.675 19.512C15.343 20.175 14.465 20.175 12.683 20.175L11.317 20.175C9.535 20.175 8.657 20.175 8.325 19.512C7.993 18.849 8.52 18.146 9.588 16.72Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M5 16.1L4.5 16.1C3.81 16.1 3.149 15.826 2.662 15.338C2.174 14.851 1.9 14.19 1.9 13.5L1.9 6.5C1.9 5.81 2.174 5.149 2.662 4.662C3.149 4.174 3.81 3.9 4.5 3.9L19.5 3.9C20.19 3.9 20.851 4.174 21.338 4.662C21.826 5.149 22.1 5.81 22.1 6.5L22.1 13.5C22.1 14.19 21.826 14.851 21.338 15.338C20.851 15.826 20.19 16.1 19.5 16.1L19 16.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.278 15.773C10.989 14.835 11.404 14.287 12 14.287C12.596 14.287 13.011 14.835 13.722 15.773L14.376 16.636C15.459 18.066 15.991 18.768 15.66 19.434C15.329 20.1 14.448 20.1 12.654 20.1L11.346 20.1C9.552 20.1 8.671 20.1 8.34 19.434C8.009 18.768 8.541 18.066 9.624 16.636Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -301,44 +292,31 @@ export function AirplayIcon(props: IconProps): JSX.Element {
 export function LockIcon(props: IconProps & { locked?: boolean }): JSX.Element {
   return props.locked ? (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M3.825 14.99C3.825 12.445 3.825 10.831 4.828 9.828C5.831 8.825 7.445 8.825 9.99 8.825L14.01 8.825C16.555 8.825 18.169 8.825 19.172 9.828C20.175 10.831 20.175 12.445 20.175 14.99L20.175 16.01C20.175 18.555 20.175 20.169 19.172 21.172C18.169 22.175 16.555 22.175 14.01 22.175L9.99 22.175C7.445 22.175 5.831 22.175 4.828 21.172C3.825 20.169 3.825 18.555 3.825 16.01Z" fill="currentColor" fill-opacity="0.2"/><path d="M7.825 8.825V6A4.175 4.175 0 0 1 16.175 6V8.825" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.825 14.99C3.825 12.445 3.825 10.831 4.828 9.828C5.831 8.825 7.445 8.825 9.99 8.825L14.01 8.825C16.555 8.825 18.169 8.825 19.172 9.828C20.175 10.831 20.175 12.445 20.175 14.99L20.175 16.01C20.175 18.555 20.175 20.169 19.172 21.172C18.169 22.175 16.555 22.175 14.01 22.175L9.99 22.175C7.445 22.175 5.831 22.175 4.828 21.172C3.825 20.169 3.825 18.555 3.825 16.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.48L12 17.49" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3.9 14.93C3.9 12.441 3.9 10.862 4.881 9.881C5.862 8.9 7.441 8.9 9.93 8.9L14.07 8.9C16.559 8.9 18.138 8.9 19.119 9.881C20.1 10.862 20.1 12.441 20.1 14.93L20.1 16.07C20.1 18.559 20.1 20.138 19.119 21.119C18.138 22.1 16.559 22.1 14.07 22.1L9.93 22.1C7.441 22.1 5.862 22.1 4.881 21.119C3.9 20.138 3.9 18.559 3.9 16.07Z" fill="currentColor" fill-opacity="0.2"/><path d="M7.9 8.9V6A4.1 4.1 0 0 1 16.1 6V8.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.9 14.93C3.9 12.441 3.9 10.862 4.881 9.881C5.862 8.9 7.441 8.9 9.93 8.9L14.07 8.9C16.559 8.9 18.138 8.9 19.119 9.881C20.1 10.862 20.1 12.441 20.1 14.93L20.1 16.07C20.1 18.559 20.1 20.138 19.119 21.119C18.138 22.1 16.559 22.1 14.07 22.1L9.93 22.1C7.441 22.1 5.862 22.1 4.881 21.119C3.9 20.138 3.9 18.559 3.9 16.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.66L12 17.355" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   ) : (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M7.825 8.825V6A4.175 4.175 0 0 1 16.175 6" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.825 14.99C3.825 12.445 3.825 10.831 4.828 9.828C5.831 8.825 7.445 8.825 9.99 8.825L14.01 8.825C16.555 8.825 18.169 8.825 19.172 9.828C20.175 10.831 20.175 12.445 20.175 14.99L20.175 16.01C20.175 18.555 20.175 20.169 19.172 21.172C18.169 22.175 16.555 22.175 14.01 22.175L9.99 22.175C7.445 22.175 5.831 22.175 4.828 21.172C3.825 20.169 3.825 18.555 3.825 16.01Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.48L12 17.49" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M7.9 8.9V6A4.1 4.1 0 0 1 16.1 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.9 14.93C3.9 12.441 3.9 10.862 4.881 9.881C5.862 8.9 7.441 8.9 9.93 8.9L14.07 8.9C16.559 8.9 18.138 8.9 19.119 9.881C20.1 10.862 20.1 12.441 20.1 14.93L20.1 16.07C20.1 18.559 20.1 20.138 19.119 21.119C18.138 22.1 16.559 22.1 14.07 22.1L9.93 22.1C7.441 22.1 5.862 22.1 4.881 21.119C3.9 20.138 3.9 18.559 3.9 16.07Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 13.66L12 17.355" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
 
 export function RotateIcon(props: IconProps): JSX.Element {
   return (
-    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
-      <rect x="3.5" y="7.5" width="12.5" height="9.5" rx="2.2" />
-      <path d="M16.5 4.25a5.5 5.5 0 0 1 4.25 5.35v.65" />
-      <path d="m18.5 8.5 2.25 2.25L23 8.5" />
+    <svg {...frame(props.size)} class={props.class}>
+      <path d="M21.947 11.772A10.1 5.6 0 1 0 17.05 15.65M12.21 13.157L17.05 15.65L14.557 20.49" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
 
 export function AspectIcon(props: IconProps & { fill?: boolean }): JSX.Element {
-  return (
-    <svg {...baseProps(props.size)} stroke-width={1.75} class={props.class}>
-      <rect x="3" y="5" width="18" height="14" rx="2.8" />
-      {props.fill ? (
-        <>
-          <path d="M6.75 8.5 10 11.75" />
-          <path d="M10 9v2.75H7.25" />
-          <path d="M17.25 15.5 14 12.25" />
-          <path d="M14 15v-2.75h2.75" />
-        </>
-      ) : (
-        <>
-          <path d="M10.25 11.25 7 8" />
-          <path d="M7 10.75V8h2.75" />
-          <path d="M13.75 12.75 17 16" />
-          <path d="M17 13.25V16h-2.75" />
-        </>
-      )}
+  return props.fill ? (
+    <svg {...frame(props.size)} class={props.class}>
+      <path d="M10.5 10.5L3 3M3 9.364L3 3L9.364 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 13.5L21 21M21 14.636L21 21L14.636 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  ) : (
+    <svg {...frame(props.size)} class={props.class}>
+      <path d="M3 3L10 10M10 3.636L10 10L3.636 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 21L14 14M14 20.364L14 14L20.364 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -346,7 +324,7 @@ export function AspectIcon(props: IconProps & { fill?: boolean }): JSX.Element {
 export function BrightnessIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M7.725 12A4.2749999999999995 4.2749999999999995 0 1 1 16.275 12A4.2749999999999995 4.2749999999999995 0 1 1 7.725 12Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.675 12L22.175 12M18.134 18.134L19.195 19.195M12 20.675L12 22.175M5.866 18.134L4.805 19.195M3.325 12L1.825 12M5.866 5.866L4.805 4.805M12 3.325L12 1.825M18.134 5.866L19.195 4.805" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M7.8 12A4.199999999999999 4.199999999999999 0 1 1 16.2 12A4.199999999999999 4.199999999999999 0 1 1 7.8 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20.75 12L22.1 12M18.187 18.187L19.142 19.142M12 20.75L12 22.1M5.813 18.187L4.858 19.142M3.25 12L1.9 12M5.813 5.813L4.858 4.858M12 3.25L12 1.9M18.187 5.813L19.142 4.858" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -354,7 +332,7 @@ export function BrightnessIcon(props: IconProps): JSX.Element {
 export function MoreIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.35 12A1.65 1.65 0 1 1 5.65 12A1.65 1.65 0 1 1 2.35 12Z" fill="currentColor"/><path d="M10.35 12A1.65 1.65 0 1 1 13.65 12A1.65 1.65 0 1 1 10.35 12Z" fill="currentColor"/><path d="M18.35 12A1.65 1.65 0 1 1 21.65 12A1.65 1.65 0 1 1 18.35 12Z" fill="currentColor"/>
+      <path d="M2.2 12A1.8 1.8 0 1 1 5.8 12A1.8 1.8 0 1 1 2.2 12Z" fill="currentColor"/><path d="M10.2 12A1.8 1.8 0 1 1 13.8 12A1.8 1.8 0 1 1 10.2 12Z" fill="currentColor"/><path d="M18.2 12A1.8 1.8 0 1 1 21.8 12A1.8 1.8 0 1 1 18.2 12Z" fill="currentColor"/>
     </svg>
   );
 }
@@ -362,7 +340,7 @@ export function MoreIcon(props: IconProps): JSX.Element {
 export function SearchIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.325 11A8.675 8.675 0 1 1 19.675 11A8.675 8.675 0 1 1 2.325 11Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.134 17.134L21.175 21.175" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.4 11A8.6 8.6 0 1 1 19.6 11A8.6 8.6 0 1 1 2.4 11Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.081 17.081L21.1 21.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -370,7 +348,7 @@ export function SearchIcon(props: IconProps): JSX.Element {
 export function LinkIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M10.425 5.825H8A6.175 6.175 0 0 0 8 18.175H10.425" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.575 5.825H16A6.175 6.175 0 0 1 16 18.175H13.575" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 12L16.5 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10.35 5.9H8A6.1 6.1 0 0 0 8 18.1H10.35" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.65 5.9H16A6.1 6.1 0 0 1 16 18.1H13.65" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 12L16.5 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -378,7 +356,7 @@ export function LinkIcon(props: IconProps): JSX.Element {
 export function ServerIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.825 9.44C2.825 6.709 2.825 4.978 3.901 3.901C4.978 2.825 6.709 2.825 9.44 2.825L14.56 2.825C17.291 2.825 19.022 2.825 20.099 3.901C21.175 4.978 21.175 6.709 21.175 9.44L21.175 14.56C21.175 17.291 21.175 19.022 20.099 20.099C19.022 21.175 17.291 21.175 14.56 21.175L9.44 21.175C6.709 21.175 4.978 21.175 3.901 20.099C2.825 19.022 2.825 17.291 2.825 14.56Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.65 12L20.35 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.076 8A0.9239999999999999 0.9239999999999999 0 1 1 8.924 8A0.9239999999999999 0.9239999999999999 0 1 1 7.076 8Z" fill="currentColor"/><path d="M7.076 16A0.9239999999999999 0.9239999999999999 0 1 1 8.924 16A0.9239999999999999 0.9239999999999999 0 1 1 7.076 16Z" fill="currentColor"/><path d="M12 8L17.525 8M12 16L17.525 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.9 9.38C2.9 6.705 2.9 5.009 3.954 3.954C5.009 2.9 6.705 2.9 9.38 2.9L14.62 2.9C17.295 2.9 18.991 2.9 20.046 3.954C21.1 5.009 21.1 6.705 21.1 9.38L21.1 14.62C21.1 17.295 21.1 18.991 20.046 20.046C18.991 21.1 17.295 21.1 14.62 21.1L9.38 21.1C6.705 21.1 5.009 21.1 3.954 20.046C2.9 18.991 2.9 17.295 2.9 14.62Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.8 12L20.2 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.992 8A1.008 1.008 0 1 1 9.008 8A1.008 1.008 0 1 1 6.992 8Z" fill="currentColor"/><path d="M6.992 16A1.008 1.008 0 1 1 9.008 16A1.008 1.008 0 1 1 6.992 16Z" fill="currentColor"/><path d="M12 8L17.3 8M12 16L17.3 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -386,7 +364,7 @@ export function ServerIcon(props: IconProps): JSX.Element {
 export function ArrowDownIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M12 3.125L12 19.475M19.5 11.975L12 19.475L4.5 11.975" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 3.2L12 19.4M19.5 11.9L12 19.4L4.5 11.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -394,7 +372,7 @@ export function ArrowDownIcon(props: IconProps): JSX.Element {
 export function ArrowUpIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M12 20.875L12 4.525M4.5 12.025L12 4.525L19.5 12.025" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 20.8L12 4.6M4.5 12.1L12 4.6L19.5 12.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -402,7 +380,7 @@ export function ArrowUpIcon(props: IconProps): JSX.Element {
 export function RefreshIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M19.435 9.297A8.425 8.425 0 1 1 16.582 5.849" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.313 2.214L16.582 5.849L12.948 7.118" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M19.475 9.58A8.35 8.35 0 1 1 16.539 5.91" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.264 2.277L16.539 5.91L12.907 7.185" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -410,7 +388,7 @@ export function RefreshIcon(props: IconProps): JSX.Element {
 export function AlertCircleIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M1.825 12A10.175 10.175 0 1 1 22.175 12A10.175 10.175 0 1 1 1.825 12Z" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.9L12 13.275" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.555 17.525A1.445 1.445 0 1 1 13.445 17.525A1.445 1.445 0 1 1 10.555 17.525Z" fill="currentColor"/>
+      <path d="M1.9 12A10.1 10.1 0 1 1 22.1 12A10.1 10.1 0 1 1 1.9 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6.05L12 13.05" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.482 17.3A1.518 1.518 0 1 1 13.518 17.3A1.518 1.518 0 1 1 10.482 17.3Z" fill="currentColor"/>
     </svg>
   );
 }
@@ -418,7 +396,7 @@ export function AlertCircleIcon(props: IconProps): JSX.Element {
 export function MinusIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M2.825 12L21.175 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.9 12L21.1 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -426,7 +404,7 @@ export function MinusIcon(props: IconProps): JSX.Element {
 export function PlusIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M12 2.825L12 21.175M2.825 12L21.175 12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 2.9L12 21.1M2.9 12L21.1 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   );
 }
@@ -434,7 +412,7 @@ export function PlusIcon(props: IconProps): JSX.Element {
 export function StarIcon(props: IconProps): JSX.Element {
   return (
     <svg {...frame(props.size)} class={props.class}>
-      <path d="M10.224 4.063C10.957 2.578 11.316 1.851 12 1.851C12.684 1.851 13.043 2.578 13.776 4.063L15.101 6.749C15.257 7.064 15.367 7.288 15.547 7.418C15.727 7.549 15.973 7.585 16.321 7.635L19.285 8.066C20.924 8.304 21.726 8.421 21.938 9.071C22.149 9.721 21.568 10.287 20.383 11.443L18.238 13.534C17.986 13.779 17.807 13.953 17.739 14.165C17.67 14.376 17.712 14.621 17.772 14.968L18.278 17.92C18.558 19.552 18.695 20.352 18.142 20.754C17.589 21.155 16.871 20.778 15.405 20.008L12.754 18.614C12.443 18.45 12.222 18.334 12 18.334C11.778 18.334 11.557 18.45 11.246 18.614L8.595 20.008C7.129 20.778 6.411 21.155 5.858 20.754C5.305 20.352 5.442 19.552 5.722 17.92L6.228 14.968C6.288 14.621 6.33 14.376 6.261 14.165C6.193 13.953 6.014 13.779 5.762 13.534L3.617 11.443C2.432 10.287 1.851 9.721 2.062 9.071C2.274 8.421 3.076 8.304 4.715 8.066L7.679 7.635C8.027 7.585 8.273 7.549 8.453 7.418C8.633 7.288 8.743 7.064 8.899 6.749Z" fill="currentColor" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
+      <path d="M10.224 4.138C10.957 2.653 11.316 1.926 12 1.926C12.684 1.926 13.043 2.653 13.776 4.138L15.079 6.779C15.235 7.095 15.345 7.318 15.525 7.449C15.704 7.579 15.951 7.615 16.299 7.666L19.214 8.089C20.853 8.327 21.655 8.444 21.866 9.094C22.078 9.745 21.497 10.31 20.311 11.466L18.202 13.522C17.95 13.768 17.772 13.942 17.703 14.153C17.634 14.364 17.677 14.61 17.736 14.956L18.234 17.86C18.514 19.492 18.651 20.291 18.098 20.693C17.545 21.095 16.827 20.717 15.361 19.947L12.754 18.576C12.443 18.413 12.222 18.297 12 18.297C11.778 18.297 11.557 18.413 11.246 18.576L8.639 19.947C7.173 20.717 6.455 21.095 5.902 20.693C5.349 20.291 5.486 19.492 5.766 17.86L6.264 14.956C6.323 14.61 6.366 14.364 6.297 14.153C6.228 13.942 6.05 13.768 5.798 13.522L3.689 11.466C2.503 10.31 1.922 9.745 2.134 9.094C2.345 8.444 3.147 8.327 4.786 8.089L7.701 7.666C8.049 7.615 8.296 7.579 8.475 7.449C8.655 7.318 8.765 7.095 8.921 6.779Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
     </svg>
   );
 }
