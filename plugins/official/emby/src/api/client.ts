@@ -934,8 +934,18 @@ export class EmbyApiClient {
   }
 
   async setPlayed(itemId: string, played: boolean): Promise<void> {
-    const { userId } = this.requireUser();
+    // Clear before and after: a getItem already in flight would otherwise cache
+    // the pre-change item and serve it on the next visit.
     this.responseCache.clear();
+    try {
+      await this.setPlayedRequest(itemId, played);
+    } finally {
+      this.responseCache.clear();
+    }
+  }
+
+  private async setPlayedRequest(itemId: string, played: boolean): Promise<void> {
+    const { userId } = this.requireUser();
     const endpoint = `/Users/${encodeURIComponent(userId)}/PlayedItems/${encodeURIComponent(itemId)}`;
     if (played) {
       await this.requestJson(endpoint, { method: "POST" });
@@ -953,8 +963,18 @@ export class EmbyApiClient {
   }
 
   async setFavorite(itemId: string, favorite: boolean): Promise<void> {
-    const { userId } = this.requireUser();
+    // Clear before and after: a getItem already in flight would otherwise cache
+    // the pre-change item and serve it on the next visit.
     this.responseCache.clear();
+    try {
+      await this.setFavoriteRequest(itemId, favorite);
+    } finally {
+      this.responseCache.clear();
+    }
+  }
+
+  private async setFavoriteRequest(itemId: string, favorite: boolean): Promise<void> {
+    const { userId } = this.requireUser();
     const endpoint = `/Users/${encodeURIComponent(userId)}/FavoriteItems/${encodeURIComponent(itemId)}`;
     if (favorite) {
       await this.requestJson(endpoint, { method: "POST" });

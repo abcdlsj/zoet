@@ -83,6 +83,19 @@ export function DetailView(props: DetailViewProps) {
 
   let loadSeq = 0;
   let epSeq = 0;
+  // Bumped around every played/favorite change. A load that started before the
+  // change finished may carry the old flags, so it keeps the ones on screen.
+  let userDataEpoch = 0;
+  const keepUserData = (fresh: MediaItem, shown: MediaItem | null | undefined): MediaItem =>
+    shown && shown.id === fresh.id
+      ? {
+          ...fresh,
+          played: shown.played,
+          isFavorite: shown.isFavorite,
+          resumeSeconds: shown.resumeSeconds,
+          playedPercentage: shown.playedPercentage,
+        }
+      : fresh;
   let loadedItemId = "";
 
   const effectivePlayMethod = () => playMethodOverride() ?? props.defaultPlayMethod;
@@ -109,11 +122,17 @@ export function DetailView(props: DetailViewProps) {
     silent = false,
   ) => {
     const seq = ++epSeq;
+    const epoch = userDataEpoch;
     if (!silent) setEpisodesLoading(true);
     try {
       const eps = await props.api.getEpisodes(seriesId, seasonId, { bypassCache: silent });
       if (seq !== epSeq) return;
-      setEpisodes(eps);
+      if (epoch !== userDataEpoch) {
+        const shown = new Map(episodes().map((ep) => [ep.id, ep]));
+        setEpisodes(eps.map((ep) => keepUserData(ep, shown.get(ep.id))));
+      } else {
+        setEpisodes(eps);
+      }
     } catch {
       if (seq === epSeq && !silent) setEpisodes([]);
     } finally {
@@ -123,6 +142,7 @@ export function DetailView(props: DetailViewProps) {
 
   const loadDetail = async (silent = false) => {
     const seq = ++loadSeq;
+    const epoch = userDataEpoch;
     if (!silent) {
       setLoading(true);
       setError("");
@@ -134,8 +154,9 @@ export function DetailView(props: DetailViewProps) {
     }
 
     try {
-      const detail = await props.api.getItem(props.itemId, { bypassCache: silent });
+      const fetched = await props.api.getItem(props.itemId, { bypassCache: silent });
       if (seq !== loadSeq) return;
+      const detail = epoch === userDataEpoch ? fetched : keepUserData(fetched, item());
       const isNewItem = loadedItemId !== detail.id;
       loadedItemId = detail.id;
       setItem(detail);
@@ -214,8 +235,10 @@ export function DetailView(props: DetailViewProps) {
 
   const handleTogglePlayed = async (target: MediaItem, isEpisode = false) => {
     const nextPlayed = !target.played;
+    userDataEpoch++;
     try {
       await props.api.setPlayed(target.id, nextPlayed);
+      userDataEpoch++;
       if (isEpisode) {
         setEpisodes((prev) =>
           prev.map((ep) =>
@@ -252,9 +275,11 @@ export function DetailView(props: DetailViewProps) {
     const cur = item();
     if (!cur) return;
     const nextFav = !cur.isFavorite;
+    userDataEpoch++;
     try {
       await props.api.setFavorite(cur.id, nextFav);
-      setItem({ ...cur, isFavorite: nextFav });
+      userDataEpoch++;
+      setItem((latest) => (latest && latest.id === cur.id ? { ...latest, isFavorite: nextFav } : latest));
       props.onNotify(nextFav ? t("toast.addedFavorite") : t("toast.removedFavorite"));
     } catch (err) {
       props.onNotify(err instanceof Error ? err.message : t("toast.favoriteUpdateFailed"));

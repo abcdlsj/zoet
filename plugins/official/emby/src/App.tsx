@@ -385,10 +385,12 @@ export function App() {
   };
 
   const handleToggleAutoPlayNext = async () => {
-    const next = await sessionStore.setPreferences({
-      autoPlayNext: !preferences().autoPlayNext,
-    });
-    setPreferences(next);
+    // Flip the chip at once; a second click reads the flipped value instead of
+    // the one still being saved, so it is not lost.
+    const autoPlayNext = !preferences().autoPlayNext;
+    setPreferences((prev) => ({ ...prev, autoPlayNext }));
+    const next = await sessionStore.setPreferences({ autoPlayNext });
+    if (preferences().autoPlayNext === autoPlayNext) setPreferences(next);
   };
 
   const handleChangePlayMethod = async (playMethod: "direct" | "transcode") => {
