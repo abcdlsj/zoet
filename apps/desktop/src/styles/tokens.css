@@ -180,6 +180,17 @@ body,
   -webkit-user-select: none;
 }
 
+/* CJK/Latin auto spacing and strict CJK line breaking for UI text
+ * (WebKit 18.4+, Chromium 140+). Code and text fields keep exact glyph columns. */
+body {
+  text-autospace: normal;
+  line-break: strict;
+}
+
+:is(pre, code, kbd, samp, input, textarea, .cm-editor) {
+  text-autospace: no-autospace;
+}
+
 code,
 pre,
 .mono {
