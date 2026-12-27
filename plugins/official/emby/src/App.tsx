@@ -1,5 +1,5 @@
 import { createZoetHost, type HubPreviewItem, type PluginSearchItem } from "@zoet/plugin-sdk";
-import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { EmbyApiClient, EmbyApiError, isVideoLibrary } from "./api/client.ts";
 import type { MediaItem, MediaLibrary, PluginPreferences, ServerProfile } from "./api/types.ts";
 import { ChevronLeftIcon, RefreshIcon } from "./components/Icons.tsx";
@@ -34,6 +34,8 @@ export function App() {
   });
   const [connectionStatus, setConnectionStatus] = createSignal<"online" | "offline">("online");
   const [addingServer, setAddingServer] = createSignal(false);
+  const [editingServer, setEditingServer] = createSignal<ServerProfile | null>(null);
+  const [savingServer, setSavingServer] = createSignal(false);
   const [loginPrefill, setLoginPrefill] = createSignal<{
     serverUrl?: string;
     username?: string;
@@ -65,8 +67,14 @@ export function App() {
 
   const isRefreshing = () => homeLoading() || refreshSpinning();
 
+  // Display-name edits should not recreate the API or reload the current view.
+  const connection = createMemo(session, null, {
+    equals: (a, b) => a?.token === b?.token && a?.profile.id === b?.profile.id &&
+      a?.profile.serverUrl === b?.profile.serverUrl && a?.profile.userId === b?.profile.userId &&
+      a?.profile.trustSelfSigned === b?.profile.trustSelfSigned,
+  });
   const apiClient = createMemo<EmbyApiClient | null>(() => {
-    const active = session();
+    const active = connection();
     if (!active) return null;
     return new EmbyApiClient(host, {
       serverUrl: active.profile.serverUrl,
@@ -93,17 +101,31 @@ export function App() {
     toastTimer = setTimeout(() => setToast(""), 2400);
   };
 
-  const syncRouteState = (scrollTop?: number) => {
-    setRoute(nav.current().route);
-    setCanGoBack(nav.canGoBack());
-    setSection(nav.section());
-    setBackRoute(nav.previous()?.route ?? null);
+  const restoreScroll = (entry = nav.current()) => {
     requestAnimationFrame(() => {
-      if (scrollEl) scrollEl.scrollTop = scrollTop ?? nav.current().scrollTop;
+      if (!scrollEl || entry !== nav.current()) return;
+      scrollEl.scrollTop = entry.scrollTop;
+      const strip = scrollEl.querySelector(".cast-strip");
+      if (strip) strip.scrollLeft = entry.castOffset ?? 0;
     });
   };
 
+  const syncRouteState = (scrollTop?: number) => {
+    const entry = nav.current();
+    if (scrollTop !== undefined) entry.scrollTop = scrollTop;
+    setRoute(entry.route);
+    setCanGoBack(nav.canGoBack());
+    setSection(nav.section());
+    setBackRoute(nav.previous()?.route ?? null);
+    restoreScroll(entry);
+  };
+
   const pushRoute = (next: Route) => {
+    const current = nav.current();
+    if (current.route.kind === "detail") {
+      current.castOffset = scrollEl?.querySelector(".cast-strip")?.scrollLeft;
+      current.overviewExpanded = Boolean(scrollEl?.querySelector('.detail-hero .overview-toggle[aria-expanded="true"]'));
+    }
     nav.push(next, scrollEl?.scrollTop ?? 0);
     syncRouteState(0);
   };
@@ -226,6 +248,8 @@ export function App() {
         return t("nav.favorites");
       case "library":
         return prev.title;
+      case "person":
+        return prev.person.name;
       case "detail":
         return prev.titleHint || t("nav.back");
       default:
@@ -249,6 +273,7 @@ export function App() {
 
   const detailTitleHint = createMemo(() => {
     const cur = route();
+    if (cur.kind === "person") return t("detail.castAndCrew");
     return cur.kind === "detail" ? (cur.titleHint ?? "") : "";
   });
 
@@ -257,7 +282,7 @@ export function App() {
   );
 
   const focusLibrarySearch = () => {
-    if (librarySearchEl) {
+    if (librarySearchEl?.isConnected) {
       librarySearchEl.focus();
       librarySearchEl.select();
     }
@@ -266,6 +291,7 @@ export function App() {
   const handleSignIn = async (params: SignInParams) => {
     const nextSession = await sessionStore.signIn(params);
     imageCache.clear();
+    lastSearchItems.clear();
     setServers(sessionStore.getServers());
     setSession(nextSession);
     setAddingServer(false);
@@ -276,9 +302,46 @@ export function App() {
     await loadWorkspaceData();
   };
 
+  const handleEditServer = async (params: SignInParams) => {
+    const original = editingServer();
+    if (!original || savingServer()) return;
+    setSavingServer(true);
+    try {
+      await sessionStore.editServer(original.id, params);
+      const updated = sessionStore.getActiveSession();
+      const active = session();
+      const editingActive = active?.profile.id === original.id && updated?.profile.id === original.id;
+      const connectionChanged = editingActive && (
+        updated.profile.serverUrl !== original.serverUrl ||
+        updated.profile.userId !== original.userId ||
+        updated.profile.trustSelfSigned !== original.trustSelfSigned ||
+        updated.token !== active.token
+      );
+      batch(() => {
+        setServers(sessionStore.getServers());
+        setEditingServer(null);
+        if (editingActive) setSession(updated);
+        if (connectionChanged) {
+          homeLoadSeq++;
+          imageCache.clear();
+          lastSearchItems.clear();
+          setLastLibraryId(null);
+          setLibraries([]);
+          setHomeData(null);
+          resetToHome();
+        }
+      });
+      showToast(t("login.saved"));
+      if (connectionChanged) void loadWorkspaceData();
+    } finally {
+      setSavingServer(false);
+    }
+  };
+
   const handleSwitchServer = async (serverId: string) => {
     const nextSession = await sessionStore.switchServer(serverId);
     imageCache.clear();
+    lastSearchItems.clear();
     setServers(sessionStore.getServers());
     if (!nextSession) {
       setSession(null);
@@ -295,6 +358,7 @@ export function App() {
   const handleSignOut = async () => {
     const fallbackSession = await sessionStore.signOut();
     imageCache.clear();
+    lastSearchItems.clear();
     setServers(sessionStore.getServers());
     setHomeData(null);
     setLibraries([]);
@@ -524,6 +588,7 @@ export function App() {
       const api = apiClient();
       if (!api) return [];
       const res = await api.search({ term: query, limit });
+      if (api !== apiClient()) return [];
       lastSearchItems.clear();
       const items: PluginSearchItem[] = res.items.map((item) => {
         lastSearchItems.set(item.id, item);
@@ -570,7 +635,8 @@ export function App() {
         target?.tagName === "SELECT" ||
         Boolean(target?.isContentEditable);
 
-      if (e.key === "/" && !inInput && session() && !addingServer() && librarySearchEl) {
+      if (editingServer()) return;
+      if (e.key === "/" && !inInput && session() && !addingServer() && librarySearchEl?.isConnected) {
         e.preventDefault();
         focusLibrarySearch();
         return;
@@ -667,6 +733,7 @@ export function App() {
                 onSelectFavorites={() => selectSection({ kind: "favorites" })}
                 onSelectMedia={selectMedia}
                 onSwitchServer={(id) => void handleSwitchServer(id)}
+                onEditServer={setEditingServer}
                 onAddServer={() => {
                   setLoginPrefill({});
                   setAddingServer(true);
@@ -883,6 +950,33 @@ export function App() {
                     />
                   </Match>
 
+                  <Match when={route().kind === "person" && apiClient()}>
+                    {(_) => {
+                      const person = () => (route() as Extract<Route, { kind: "person" }>).person;
+                      const entry = nav.current();
+                      return (
+                        <LibraryView
+                          api={apiClient()!}
+                          person={person()}
+                          historyEntry={entry}
+                          libraryId=""
+                          title={t("person.works", { name: person().name })}
+                          collectionType="mixed"
+                          compact={sidebar.compact()}
+                          refreshToken={refreshToken()}
+                          searchInputRef={(el) => { librarySearchEl = el; }}
+                          onReady={() => restoreScroll(entry)}
+                          onOpenItem={handleOpenItem}
+                          onQuickPlay={(item) => void handlePlayItem(item)}
+                          onUnauthorized={handleUnauthorized}
+                          proxyCache={imageCache}
+                          proxyHeaders={proxyHeaders()}
+                          useProxy={useProxy()}
+                        />
+                      );
+                    }}
+                  </Match>
+
                   <Match when={route().kind === "detail" && apiClient()}>
                     {(_) => {
                       const r = () => route() as Extract<Route, { kind: "detail" }>;
@@ -890,6 +984,9 @@ export function App() {
                         <DetailView
                           api={apiClient()!}
                           itemId={r().itemId}
+                          initialExpanded={nav.current().overviewExpanded}
+                          onReady={() => restoreScroll()}
+                          onOpenPerson={(person) => pushRoute({ kind: "person", person })}
                           refreshToken={refreshToken()}
                           defaultPlayMethod={preferences().playMethod}
                           onPlayItem={(item, playlist, opts) =>
@@ -920,6 +1017,7 @@ export function App() {
                 preferences={preferences()}
                 onClose={() => setServerSheetOpen(false)}
                 onSwitchServer={(id) => void handleSwitchServer(id)}
+                onEditServer={setEditingServer}
                 onAddServer={() => {
                   setLoginPrefill({});
                   setAddingServer(true);
@@ -933,6 +1031,29 @@ export function App() {
             )}
           </Show>
         </Show>
+      </Show>
+
+      <Show when={editingServer()} keyed>
+        {(profile) => (
+          <dialog
+            ref={(dialog) => queueMicrotask(() => { if (dialog.isConnected) dialog.showModal(); })}
+            class="server-editor"
+            aria-label={t("login.editServerTitle")}
+            onCancel={(event) => {
+              event.preventDefault();
+              if (!savingServer()) setEditingServer(null);
+            }}
+          >
+            <LoginView
+              editing={profile}
+              canCancel
+              savedServers={[]}
+              compact={sidebar.compact()}
+              onSignIn={handleEditServer}
+              onCancel={() => setEditingServer(null)}
+            />
+          </dialog>
+        )}
       </Show>
 
       <Show when={toast()}>

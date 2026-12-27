@@ -1,6 +1,6 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import type { EmbyApiClient } from "../api/client.ts";
-import type { MediaItem, MediaStreamInfo, PreferredPlayMethod } from "../api/types.ts";
+import type { MediaItem, MediaStreamInfo, PersonInfo, PreferredPlayMethod } from "../api/types.ts";
 import {
   formatEpisodeCode,
   formatMediaBadges,
@@ -10,6 +10,7 @@ import {
 } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import { Overview } from "../components/Overview.tsx";
 import { ArtworkImage } from "../components/ArtworkImage.tsx";
 import { EpisodeRow } from "../components/EpisodeRow.tsx";
 import { CheckIcon, HeartIcon, PlayIcon, RefreshIcon, StarIcon } from "../components/Icons.tsx";
@@ -18,6 +19,8 @@ import { MediaCard } from "../components/MediaCard.tsx";
 interface DetailViewProps {
   api: EmbyApiClient;
   itemId: string;
+  initialExpanded?: boolean;
+  onReady: () => void;
   refreshToken: number;
   defaultPlayMethod: PreferredPlayMethod;
   onPlayItem: (
@@ -32,6 +35,7 @@ interface DetailViewProps {
     },
   ) => void;
   onOpenItem: (item: MediaItem) => void;
+  onOpenPerson: (person: PersonInfo) => void;
   onNotify: (message: string) => void;
   onMutated?: () => void;
   onUnauthorized: () => void;
@@ -83,6 +87,7 @@ export function DetailView(props: DetailViewProps) {
 
   let loadSeq = 0;
   let epSeq = 0;
+  onCleanup(() => { loadSeq++; epSeq++; });
   // Bumped around every played/favorite change. A load that started before the
   // change finished may carry the old flags, so it keeps the ones on screen.
   let userDataEpoch = 0;
@@ -144,7 +149,10 @@ export function DetailView(props: DetailViewProps) {
     const seq = ++loadSeq;
     const epoch = userDataEpoch;
     if (!silent) {
+      epSeq++;
       setLoading(true);
+      setItem(null);
+      setEpisodesLoading(false);
       setError("");
       setLogoFailed(false);
       setSeasons([]);
@@ -201,14 +209,17 @@ export function DetailView(props: DetailViewProps) {
         setError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      if (seq === loadSeq) setLoading(false);
+      if (seq === loadSeq) {
+        setLoading(false);
+        if (!silent) props.onReady();
+      }
     }
   };
 
   createEffect(() => {
     const id = props.itemId;
     const token = props.refreshToken;
-    const isSilentRefresh = id === loadedItemId && token > 0 && item() !== null;
+    const isSilentRefresh = id === loadedItemId && token > 0 && untrack(item) !== null;
     void loadDetail(isSilentRefresh);
   });
 
@@ -350,7 +361,7 @@ export function DetailView(props: DetailViewProps) {
                   </Show>
 
                   <Show when={detail().overview}>
-                    <p class="detail-hero-overview">{detail().overview}</p>
+                    <Overview class="detail-hero-overview" text={detail().overview} lines={3} initialExpanded={props.initialExpanded} />
                   </Show>
 
                   <div class="detail-meta-strip tabular-nums">
@@ -623,13 +634,23 @@ export function DetailView(props: DetailViewProps) {
                   const directors = () =>
                     detail()
                       .people.filter((p) => p.type === "Director")
-                      .map((p) => p.name)
                       .slice(0, 2);
                   const castNames = () =>
                     detail()
                       .people.filter((p) => p.type === "Actor")
-                      .map((p) => p.name)
                       .slice(0, 3);
+                  const names = (people: PersonInfo[]) => (
+                    <For each={people}>
+                      {(person, index) => (
+                        <>
+                          {index() ? ", " : ""}
+                          <button type="button" class="credit-person"
+                            aria-label={t("person.works", { name: person.name })}
+                            onClick={() => props.onOpenPerson(person)}>{person.name}</button>
+                        </>
+                      )}
+                    </For>
+                  );
                   const hasCredits = () =>
                     directors().length > 0 ||
                     castNames().length > 0 ||
@@ -639,14 +660,14 @@ export function DetailView(props: DetailViewProps) {
                       <aside class="detail-hero-credits">
                         <Show when={directors().length > 0}>
                           <div class="hero-credit-row">
-                            <span class="hero-credit-label">Director</span>
-                            <span class="hero-credit-value">{directors().join(", ")}</span>
+                            <span class="hero-credit-label">{t("detail.director")}</span>
+                            <span class="hero-credit-value">{names(directors())}</span>
                           </div>
                         </Show>
                         <Show when={castNames().length > 0}>
                           <div class="hero-credit-row">
-                            <span class="hero-credit-label">Starring</span>
-                            <span class="hero-credit-value">{castNames().join(", ")}</span>
+                            <span class="hero-credit-label">{t("detail.starring")}</span>
+                            <span class="hero-credit-value">{names(castNames())}</span>
                           </div>
                         </Show>
                         <Show when={detail().studios.length > 0}>
@@ -754,7 +775,13 @@ export function DetailView(props: DetailViewProps) {
                 <div class="cast-strip">
                   <For each={detail().people}>
                     {(person) => (
-                      <div class="cast-card">
+                      <button
+                        type="button"
+                        class="cast-card"
+                        title={t("person.works", { name: person.name })}
+                        aria-label={t("person.works", { name: person.name })}
+                        onClick={() => props.onOpenPerson(person)}
+                      >
                         <div class="cast-avatar">
                           <ArtworkImage
                             image={person.image}
@@ -772,9 +799,9 @@ export function DetailView(props: DetailViewProps) {
                         </div>
                         <div class="cast-name">{person.name}</div>
                         <Show when={person.role || person.type}>
-                          <div class="cast-role">{person.role || person.type}</div>
+                          <div class="cast-role">{person.type === "Director" && (!person.role || person.role === "Director") ? t("detail.director") : person.role || person.type}</div>
                         </Show>
-                      </div>
+                      </button>
                     )}
                   </For>
                 </div>

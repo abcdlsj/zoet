@@ -8,6 +8,7 @@ import {
 } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import { Overview } from "../components/Overview.tsx";
 import { ArtworkImage } from "../components/ArtworkImage.tsx";
 import { PlayIcon, RefreshIcon, StarIcon } from "../components/Icons.tsx";
 import { MediaRow } from "../components/MediaRow.tsx";
@@ -194,7 +195,7 @@ export function HomeView(props: HomeViewProps) {
                         </Show>
                       </div>
                       <Show when={item().overview}>
-                        <p class="home-hero-overview">{item().overview}</p>
+                        <Overview class="home-hero-overview" text={item().overview} lines={2} />
                       </Show>
                       <Show when={progressPct() > 0 && progressPct() < 98}>
                         <div class="home-hero-progress">

@@ -34,6 +34,8 @@ export interface ServerProfile {
   username: string;
   trustSelfSigned: boolean;
   serverVersion?: string;
+  /** Opaque secret slot. Older profiles use their own id. */
+  credentialId?: string;
   lastUsedAt: number;
 }
 
@@ -89,7 +91,8 @@ export interface MediaSourceInfo {
 }
 
 export interface PersonInfo {
-  id: string;
+  /** Older servers may only return a name. Never send a synthetic ID as PersonIds. */
+  id?: string;
   name: string;
   role?: string;
   type: string;
@@ -156,6 +159,7 @@ export type SortOrder = "Ascending" | "Descending";
 export type LibraryFilterMode = "all" | "unplayed" | "played" | "favorites";
 
 export interface LibraryQuery {
+  person?: Pick<PersonInfo, "id" | "name">;
   parentId?: string;
   collectionType?: LibraryCollectionType;
   includeItemTypes?: string[];

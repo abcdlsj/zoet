@@ -11,6 +11,7 @@ import { type I18nKey, t } from "../lib/i18n.ts";
 import type { Route } from "../state/router.ts";
 import {
   CheckIcon,
+  EditIcon,
   ChevronDownIcon,
   CollectionIcon,
   FilmIcon,
@@ -48,6 +49,7 @@ interface SidebarProps {
   onSelectMedia: () => void;
   onSwitchServer: (serverId: string) => void;
   onAddServer: () => void;
+  onEditServer: (profile: ServerProfile) => void;
   onRefresh: () => void;
   onToggleAutoPlayNext: () => void;
   onChangePlayMethod: (method: "direct" | "transcode") => void;
@@ -202,29 +204,43 @@ export function Sidebar(props: SidebarProps) {
                     {(srv) => {
                       const isCurrent = () => srv.id === props.activeServer.id;
                       return (
-                        <button
-                          type="button"
-                          class="popover-item"
-                          classList={{ "is-selected": isCurrent() }}
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            if (!isCurrent()) props.onSwitchServer(srv.id);
-                          }}
-                        >
-                          <div class="popover-item-main">
-                            <ServerIcon size={14} />
-                            <div class="popover-item-copy">
-                              <span class="popover-item-title">{srv.name}</span>
-                              <span class="popover-item-sub">
-                                {srv.username} · {formatHostLabel(srv.serverUrl)}
-                              </span>
+                        <div class="server-option">
+                          <button
+                            type="button"
+                            class="popover-item"
+                            classList={{ "is-selected": isCurrent() }}
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              if (!isCurrent()) props.onSwitchServer(srv.id);
+                            }}
+                          >
+                            <div class="popover-item-main">
+                              <ServerIcon size={14} />
+                              <div class="popover-item-copy">
+                                <span class="popover-item-title">{srv.name}</span>
+                                <span class="popover-item-sub">
+                                  {srv.username} · {formatHostLabel(srv.serverUrl)}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                          <Show when={isCurrent()}>
-                            <CheckIcon size={14} />
-                          </Show>
-                        </button>
+                            <Show when={isCurrent()}>
+                              <CheckIcon size={14} />
+                            </Show>
+                          </button>
+                          <button
+                            type="button" role="menuitem"
+                            class="server-edit"
+                            title={t("login.editServer", { name: srv.name })}
+                            aria-label={t("login.editServer", { name: srv.name })}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              props.onEditServer(srv);
+                            }}
+                          >
+                            <EditIcon size={15} />
+                          </button>
+                        </div>
                       );
                     }}
                   </For>

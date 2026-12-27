@@ -37,7 +37,7 @@ The plugin operates strictly within Zoet's sandboxed plugin architecture (`docs/
 The plugin uses a **sidebar + main column** layout (like Apple Music or Infuse on macOS). The sidebar and its CSS are shared with the Podcasts plugin through `@zoet/plugin-sdk/sidebar` and `@zoet/plugin-sdk/sidebar.css`. It sits next to Zoet's own 56 px app rail (`BrowseView`).
 
 ### Sidebar
-- **Server switcher** (top): server initial, server name, signed-in user (or "Offline"). Clicking opens the popover with saved servers (one-click switch), **Add Server**, **Refresh Library**, playback preferences, and **Sign Out**.
+- **Server switcher** (top): server initial, server name, signed-in user (or "Offline"). Clicking opens the popover with saved servers (click a row to switch or its pencil to edit), **Add Server**, **Refresh Library**, playback preferences, and **Sign Out**.
 - **Search** field (focus with `/`; typing opens Search, `Esc` clears).
 - **Home** (Continue Watching, Next Up, Latest) and **Favorites** (items marked as favorite across all libraries, via `Filters=IsFavorite`).
 - **Libraries** section: one entry per video library with an icon for its collection type (movies, TV shows, collections, home videos, music videos, other).
@@ -115,6 +115,10 @@ Every authenticated API call sends:
 
 During pre-login requests (`/Users/AuthenticateByName`, `/System/Info/Public`), the `Token` attribute and `X-Emby-Token` header are omitted.
 
+Editing a server keeps its profile ID. A display name change works offline. When the server URL, username or password changes, Zoet signs in again before saving. A failed edit leaves the previous connection available. Editing another profile does not switch servers.
+
+Long summaries expand in place on Home, item details and episode rows. The cast strip and featured credits link to movies and shows available to the current account.
+
 ### Endpoint Matrix
 
 | Feature | Method & Path | Notes / Compatibility |
@@ -124,6 +128,7 @@ During pre-login requests (`/Users/AuthenticateByName`, `/System/Info/Public`), 
 | Verify Session | `GET /Users/{userId}` | Confirms stored token is still valid (`401` triggers re-auth prompt). |
 | Logout | `POST /Sessions/Logout` | Best-effort token revocation on sign-out. |
 | User Libraries | `GET /Users/{userId}/Views` | Returns top-level libraries with `CollectionType` (`movies`, `tvshows`, `boxsets`, `homevideos`, etc.). |
+| Cast and crew | `GET /Users/{userId}/Items` | Query all video libraries by `PersonIds`, or `Person` when the server only supplied a name. Sort by release date and retain filters on return. |
 | Continue Watching | `GET /Users/{userId}/Items/Resume` | Params: `Limit`, `Recursive=true`, `MediaTypes=Video`, `Fields`, `EnableImageTypes`. |
 | Next Up | `GET /Shows/NextUp` | Params: `UserId`, `Limit`, `Fields`, `EnableImageTypes`. |
 | Latest per Library | `GET /Users/{userId}/Items/Latest` | Params: `ParentId`, `Limit`, `Fields`, `EnableImageTypes`. **Quirk**: returns a raw JSON array `MediaItem[]` (handled alongside `{ Items }` defensively). |

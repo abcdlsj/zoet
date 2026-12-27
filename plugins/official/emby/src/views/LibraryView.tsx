@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import type { HistoryEntry } from "../state/router.ts";
 import type { EmbyApiClient } from "../api/client.ts";
 import type {
   GenreInfo,
@@ -7,6 +8,7 @@ import type {
   LibrarySortField,
   MediaItem,
   MediaLibrary,
+  PersonInfo,
   SortOrder,
 } from "../api/types.ts";
 import {
@@ -105,6 +107,9 @@ interface LibraryViewProps {
   onSelectLibrary?: (lib: MediaLibrary) => void;
   /** Lists favorites across all libraries (no parent, filter fixed to favorites). */
   favoritesOnly?: boolean;
+  person?: PersonInfo;
+  onReady?: () => void;
+  historyEntry?: HistoryEntry;
   compact?: boolean;
   refreshToken: number;
   searchInputRef?: (el: HTMLInputElement) => void;
@@ -117,8 +122,11 @@ interface LibraryViewProps {
 }
 
 export function LibraryView(props: LibraryViewProps) {
-  const [sortBy, setSortBy] = createSignal<LibrarySortField>("DateCreated");
-  const [sortOrder, setSortOrder] = createSignal<SortOrder>("Descending");
+  const initial = props.historyEntry?.worksQuery;
+  const [sortBy, setSortBy] = createSignal<LibrarySortField>(
+    initial?.sortBy ?? (props.person ? "PremiereDate" : "DateCreated"),
+  );
+  const [sortOrder, setSortOrder] = createSignal<SortOrder>(initial?.sortOrder ?? "Descending");
   const [filter, setFilter] = createSignal<LibraryFilterMode>(
     props.favoritesOnly ? "favorites" : "all",
   );
@@ -135,11 +143,13 @@ export function LibraryView(props: LibraryViewProps) {
   const [openMenu, setOpenMenu] = createSignal<"none" | "filter" | "sort">("none");
 
   let requestSeq = 0;
+  let restored = false;
   let lastQuerySignature = "";
   let sentinelEl: HTMLDivElement | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   onCleanup(() => {
+    requestSeq++;
     if (searchTimer) clearTimeout(searchTimer);
   });
 
@@ -147,18 +157,30 @@ export function LibraryView(props: LibraryViewProps) {
   createEffect(() => {
     const libId = props.libraryId;
     const isFav = Boolean(props.favoritesOnly);
-    setGenre("");
-    setMinRating(0);
-    setSearchInput("");
-    setSearchTerm("");
+    setGenre(initial?.genre ?? "");
+    setMinRating(initial?.minCommunityRating ?? 0);
+    setSearchInput(initial?.searchTerm ?? "");
+    setSearchTerm(initial?.searchTerm ?? "");
     setOpenMenu("none");
-    setFilter(isFav ? "favorites" : "all");
-    void props.api.getGenres(libId || undefined).then((list) => {
-      if (props.libraryId === libId) {
+    setFilter(initial?.filter ?? (isFav ? "favorites" : "all"));
+    const api = props.api;
+    void api.getGenres(libId || undefined).then((list) => {
+      if (props.libraryId === libId && api === props.api) {
         setGenres(list);
       }
     });
   });
+
+  const openItem = (item: MediaItem) => {
+    if (props.historyEntry) {
+      props.historyEntry.worksQuery = {
+        searchTerm: searchTerm(), sortBy: sortBy(), sortOrder: sortOrder(),
+        genre: genre(), minCommunityRating: minRating(), filter: filter(),
+        limit: Math.max(PAGE_SIZE, items().length),
+      };
+    }
+    props.onOpenItem(item);
+  };
 
   const handleSearchInput = (value: string) => {
     setSearchInput(value);
@@ -188,12 +210,17 @@ export function LibraryView(props: LibraryViewProps) {
   const loadPage = async (startIndex: number, append: boolean, silent = false) => {
     const seq = ++requestSeq;
     if (append) setLoadingMore(true);
-    else if (!silent) setLoading(true);
+    else if (!silent) {
+      setLoading(true);
+      setItems([]);
+      setTotalCount(0);
+    }
     if (!silent) setError("");
 
     try {
       const res = await props.api.getLibraryItems({
         parentId: props.libraryId || undefined,
+        person: props.person,
         collectionType: props.collectionType,
         searchTerm: searchTerm() || undefined,
         sortBy: sortBy(),
@@ -202,11 +229,11 @@ export function LibraryView(props: LibraryViewProps) {
         genre: genre() || undefined,
         minCommunityRating: minRating() > 0 ? minRating() : undefined,
         startIndex,
-        limit: PAGE_SIZE,
+        limit: !restored && !append ? initial?.limit ?? PAGE_SIZE : PAGE_SIZE,
       });
       if (seq !== requestSeq) return;
       setItems((prev) => (append ? [...prev, ...res.items] : res.items));
-      setTotalCount(res.totalCount);
+      setTotalCount(res.items.length === 0 ? startIndex : res.totalCount);
     } catch (err) {
       if (seq !== requestSeq) return;
       if (
@@ -225,14 +252,18 @@ export function LibraryView(props: LibraryViewProps) {
       if (seq === requestSeq) {
         setLoading(false);
         setLoadingMore(false);
+        if (!restored && !error()) {
+          restored = true;
+          props.onReady?.();
+        }
       }
     }
   };
 
   createEffect(() => {
-    const sig = `${props.libraryId}|${props.collectionType}|${searchTerm()}|${sortBy()}|${sortOrder()}|${filter()}|${genre()}|${minRating()}`;
+    const sig = `${props.person?.id || props.person?.name || ""}|${props.libraryId}|${props.collectionType}|${searchTerm()}|${sortBy()}|${sortOrder()}|${filter()}|${genre()}|${minRating()}`;
     const token = props.refreshToken;
-    const isSilent = sig === lastQuerySignature && token > 0 && items().length > 0;
+    const isSilent = sig === lastQuerySignature && token > 0 && untrack(items).length > 0;
     lastQuerySignature = sig;
     void loadPage(0, false, isSilent);
   });
@@ -242,6 +273,7 @@ export function LibraryView(props: LibraryViewProps) {
     const hasMore = items().length < totalCount();
     if (
       !hasMore ||
+      error() ||
       loading() ||
       loadingMore() ||
       !sentinelEl ||
@@ -383,7 +415,7 @@ export function LibraryView(props: LibraryViewProps) {
                 autocapitalize="off"
                 spellcheck={false}
                 class="library-search-input"
-                placeholder={t("library.searchPlaceholder", { title: props.title })}
+                placeholder={props.person ? t("person.search") : t("library.searchPlaceholder", { title: props.title })}
                 aria-label={t("library.searchAria", { title: props.title })}
                 value={searchInput()}
                 onInput={(e) => handleSearchInput(e.currentTarget.value)}
@@ -670,18 +702,22 @@ export function LibraryView(props: LibraryViewProps) {
         <Show
           when={items().length > 0}
           fallback={
-            <div class="empty-state">
+            <div class="empty-state" hidden={Boolean(error())}>
               <h2 class="empty-title">
                 {searchTerm()
                   ? t("library.emptySearchTitle", { title: props.title })
-                  : props.favoritesOnly && activeFilterCount() === 0
+                  : props.person && activeFilterCount() === 0
+                    ? t("person.empty", { name: props.person.name })
+                    : props.favoritesOnly && activeFilterCount() === 0
                     ? t("library.emptyFavoritesTitle")
                     : t("library.emptyFilterTitle")}
               </h2>
               <p class="empty-copy">
                 {searchTerm()
                   ? t("library.emptySearchCopy", { term: searchTerm(), title: props.title })
-                  : props.favoritesOnly && activeFilterCount() === 0
+                  : props.person && activeFilterCount() === 0
+                    ? t("person.emptyCopy")
+                    : props.favoritesOnly && activeFilterCount() === 0
                     ? t("library.emptyFavoritesCopy")
                     : t("library.emptyFilterCopy")}
               </p>
@@ -706,7 +742,7 @@ export function LibraryView(props: LibraryViewProps) {
                 <MediaCard
                   item={item}
                   variant="poster"
-                  onOpen={props.onOpenItem}
+                  onOpen={openItem}
                   onQuickPlay={props.onQuickPlay}
                   proxyCache={props.proxyCache}
                   proxyHeaders={props.proxyHeaders}

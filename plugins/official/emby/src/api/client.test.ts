@@ -205,6 +205,41 @@ describe("EmbyApiClient HTTP operations", () => {
     expect(headers.Authorization).toContain('Token="secret-tok"');
   });
 
+  it("preserves late credits and combines person, filter, search and pagination parameters", async () => {
+    const { host, requests } = createFakeHost((req) => ({
+      status: 200,
+      headers: {},
+      body: JSON.stringify(req.url.includes("/Items/movie?")
+        ? {
+          Id: "movie",
+          People: [
+            ...Array.from({ length: 20 }, (_, index) => ({ Id: String(index), Name: "Cast" })),
+            { Id: "dir-1", Name: "Director", Type: "Director" },
+            { Name: "林 & 王", Type: "Actor" },
+          ],
+        }
+        : { Items: [], TotalRecordCount: 0 }),
+    }));
+    const api = new EmbyApiClient(host, {
+      serverUrl: "https://video.test/emby", userId: "viewer", token: "placeholder", deviceId: "device",
+    });
+    const { people } = await api.getItem("movie");
+    expect(people).toHaveLength(22);
+    await api.getLibraryItems({ person: people[20], startIndex: 60, filter: "favorites", searchTerm: "film" });
+    const director = new URL(requests[1].url).searchParams;
+    expect(director.get("PersonIds")).toBe("dir-1");
+    expect(director.has("Person")).toBe(false);
+    expect(director.has("ParentId")).toBe(false);
+    expect(director.get("Filters")).toBe("IsFavorite");
+    expect(director.get("SearchTerm")).toBe("film");
+    expect(director.get("StartIndex")).toBe("60");
+    expect(director.get("IncludeItemTypes")).toContain("Series");
+    await api.getLibraryItems({ person: people[21] });
+    const actor = new URL(requests[2].url).searchParams;
+    expect(actor.get("Person")).toBe("林 & 王");
+    expect(actor.has("PersonIds")).toBe(false);
+  });
+
   it("scopes per-media-type library searches with ParentId, IncludeItemTypes, and SearchTerm", async () => {
     const { host, requests } = createFakeHost(() => ({
       status: 200,

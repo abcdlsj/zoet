@@ -150,6 +150,89 @@ describe("EmbySessionStore", () => {
     expect(store.getServers()).toHaveLength(1);
   });
 
+  it("renames offline, reauthenticates changed addresses and never switches an inactive server", async () => {
+    const env = createTestHost((req) => {
+      expect(req.headers?.["X-Emby-Token"]).toBeUndefined();
+      const url = new URL(req.url);
+      const username = JSON.parse(req.body || "{}").Username;
+      return { status: 200, headers: {}, body: JSON.stringify({
+        AccessToken: url.hostname, User: { Id: username, Name: username },
+      }) };
+    });
+    const store = new EmbySessionStore(env.host);
+    const login = { serverUrl: "https://one.test", username: "viewer", password: "" };
+    const { profile } = await store.signIn(login);
+    await store.editServer(profile.id, { ...login, customName: "Home" });
+    expect(env.httpRequests).toHaveLength(2);
+    expect(store.getActiveSession()?.profile.name).toBe("Home");
+    const second = await store.signIn({ ...login, serverUrl: "https://two.test" });
+    await expect(store.editServer(profile.id, { ...login, serverUrl: second.profile.serverUrl })).rejects.toThrow();
+    expect(store.getServers()).toHaveLength(2);
+    await store.editServer(profile.id, {
+      ...login, serverUrl: "https://three.test/emby/", username: "guest", password: "new", trustSelfSigned: true,
+    });
+    expect(store.getActiveSession()?.profile.id).toBe(second.profile.id);
+    expect(env.trustedOrigins.has("https://three.test")).toBe(true);
+    expect(env.secrets.has(tokenSecretKey(profile.id))).toBe(false);
+    const relaunched = new EmbySessionStore(env.host);
+    expect((await relaunched.restore())?.profile.id).toBe(second.profile.id);
+    const updated = await relaunched.switchServer(profile.id);
+    expect(updated?.profile).toMatchObject({ id: profile.id, username: "guest", serverUrl: "https://three.test/emby" });
+    expect(updated?.token).toBe("three.test");
+    expect(relaunched.getServers()).toHaveLength(2);
+    await relaunched.editServer(profile.id, { ...updated!.profile, password: "", trustSelfSigned: false });
+    expect(env.trustedOrigins.has("https://three.test")).toBe(false);
+    await relaunched.signOut();
+    expect(env.secrets.size).toBe(1);
+  });
+
+  it("serializes edits and leaves the authenticated profile unchanged until commit", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const env = createTestHost(async (req) => {
+      const host = new URL(req.url).hostname;
+      if (host === "new.test") await pending;
+      return { status: 200, headers: {}, body: JSON.stringify({
+        AccessToken: host, User: { Id: "viewer", Name: "viewer" },
+      }) };
+    });
+    const store = new EmbySessionStore(env.host);
+    const old = await store.signIn({ serverUrl: "https://old.test", username: "viewer", password: "" });
+    const params = { serverUrl: "https://new.test", username: "viewer", password: "" };
+    const edit = store.editServer(old.profile.id, params);
+    await expect(store.editServer(old.profile.id, params)).rejects.toThrow();
+    expect(store.getActiveSession()).toEqual(old);
+    expect(store.getServers()[0].serverUrl).toBe("https://old.test");
+    finish();
+    await edit;
+    expect(store.getActiveSession()).toMatchObject({
+      profile: { id: old.profile.id, serverUrl: "https://new.test" }, token: "new.test",
+    });
+    expect(store.getServers()).toHaveLength(1);
+  });
+
+  it("keeps the previous login and trust when authentication or storage fails", async () => {
+    const env = createTestHost((req) => ({
+      status: req.url.includes("denied") ? 401 : 200,
+      headers: {},
+      body: JSON.stringify({ AccessToken: "old", User: { Id: "user", Name: "viewer" } }),
+    }));
+    const store = new EmbySessionStore(env.host);
+    const login = { serverUrl: "https://one.test", username: "viewer", password: "", trustSelfSigned: true };
+    const active = await store.signIn(login);
+    const attempt = (url: string) => store.editServer(active.profile.id, { ...login, serverUrl: url });
+    await expect(attempt("https://denied.test")).rejects.toThrow();
+    expect(store.getActiveSession()).toEqual(active);
+    expect([...env.trustedOrigins]).toEqual(["https://one.test"]);
+    env.host.storage.set = async () => { throw new Error("disk full"); };
+    await expect(attempt("https://new.test")).rejects.toThrow("disk full");
+    expect(store.getActiveSession()).toEqual(active);
+    expect(store.getServers()).toEqual([active.profile]);
+    expect(env.secrets.size).toBe(1);
+    expect([...env.trustedOrigins]).toEqual(["https://one.test"]);
+    expect(env.secrets.get(tokenSecretKey(active.profile.id))).toBe("old");
+  });
+
   it("migrates legacy v0.1 single-server storage keys seamlessly", async () => {
     const env = createTestHost(() => ({ status: 200, headers: {}, body: "{}" }));
     env.storage.set("emby.serverConfig", {
@@ -378,6 +461,13 @@ describe("NavigationStack", () => {
     expect(nav.section()).toMatchObject({ kind: "library", libraryId: "lib-2" });
     expect(nav.previous()?.route).toEqual({ kind: "detail", itemId: "s-1", titleHint: "Andor" });
 
+    nav.push({ kind: "person", person: { name: "Same Name", type: "Actor", id: "one" } }, 141);
+    nav.push({ kind: "person", person: { name: "Same Name", type: "Actor", id: "two" } }, 290);
+    nav.push({ kind: "detail", itemId: "movie" });
+    expect(nav.section().kind).toBe("library");
+    expect(nav.back().route).toMatchObject({ kind: "person", person: { id: "two" } });
+    expect(nav.back().scrollTop).toBe(290);
+    expect(nav.back().scrollTop).toBe(141);
     nav.reset({ kind: "favorites" });
     nav.push({ kind: "favorites" });
     expect(nav.depth()).toBe(1);

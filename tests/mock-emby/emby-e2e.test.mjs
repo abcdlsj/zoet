@@ -199,6 +199,14 @@ describe("Emby plugin end-to-end flows against mock Emby server", () => {
 
     // 4. Item detail (Movie + Series/Seasons/Episodes) & Search
     const movieDetail = await api.getItem("movie-1");
+    const director = movieDetail.people.find((p) => p.type === "Director");
+    assert.equal(director.id, "per-4");
+    const credits = await api.getLibraryItems({ person: director, sortBy: "PremiereDate", sortOrder: "Descending" });
+    assert.deepEqual(credits.items.map((item) => item.id), ["movie-2", "movie-1"]);
+    const actor = await api.getLibraryItems({ person: { name: "Ryan Gosling" } });
+    assert.deepEqual(actor.items.map((item) => item.id), ["movie-1"]);
+    const unknown = await api.getLibraryItems({ person: { name: "Unknown", id: "missing" } });
+    assert.equal(unknown.totalCount, 0);
     assert.equal(movieDetail.mediaSources.length, 2);
     assert.ok(movieDetail.people.length >= 3);
     assert.ok(movieDetail.logo?.url.includes("/Images/Logo"));

@@ -1,14 +1,18 @@
-import type { LibraryCollectionType } from "../api/types.ts";
+import type { LibraryCollectionType, LibraryQuery, PersonInfo } from "../api/types.ts";
 
 export type Route =
   | { kind: "home" }
   | { kind: "library"; libraryId: string; title: string; collectionType: LibraryCollectionType }
   | { kind: "favorites" }
+  | { kind: "person"; person: PersonInfo }
   | { kind: "detail"; itemId: string; titleHint?: string };
 
 export interface HistoryEntry {
   route: Route;
   scrollTop: number;
+  castOffset?: number;
+  overviewExpanded?: boolean;
+  worksQuery?: Pick<LibraryQuery, "searchTerm" | "genre" | "minCommunityRating" | "sortBy" | "sortOrder" | "filter" | "limit">;
 }
 
 export class NavigationStack {
@@ -32,13 +36,12 @@ export class NavigationStack {
   }
 
   /**
-   * The sidebar section the current page belongs to: the nearest non-detail
-   * route from the top of the stack (detail pages highlight their parent).
+   * Details and filmographies keep the originating sidebar section highlighted.
    */
   section(): Route {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const route = this.entries[i].route;
-      if (route.kind !== "detail") return route;
+      if (route.kind !== "detail" && route.kind !== "person") return route;
     }
     return { kind: "home" };
   }
@@ -80,6 +83,10 @@ export function routesEqual(a: Route, b: Route): boolean {
       return true;
     case "library":
       return b.kind === "library" && a.libraryId === b.libraryId;
+    case "person":
+      return b.kind === "person" && (a.person.id
+        ? a.person.id === b.person.id
+        : !b.person.id && a.person.name === b.person.name);
     case "detail":
       return b.kind === "detail" && a.itemId === b.itemId;
   }

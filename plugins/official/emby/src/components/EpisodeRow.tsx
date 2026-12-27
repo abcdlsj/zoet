@@ -3,6 +3,7 @@ import type { MediaItem } from "../api/types.ts";
 import { formatEpisodeCode, formatRating, formatRuntime, formatTimecode } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import type { ProxiedImageCache } from "../lib/imageLoader.ts";
+import { Overview } from "./Overview.tsx";
 import { ArtworkImage } from "./ArtworkImage.tsx";
 import { CheckIcon, PlayIcon } from "./Icons.tsx";
 
@@ -75,7 +76,7 @@ export function EpisodeRow(props: EpisodeRowProps) {
         </div>
 
         <Show when={props.episode.overview}>
-          <p class="episode-overview">{props.episode.overview}</p>
+          <Overview class="episode-overview" text={props.episode.overview} lines={2} />
         </Show>
       </div>
 

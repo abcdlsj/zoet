@@ -726,7 +726,13 @@ export class EmbyApiClient {
     if (query.parentId) {
       params.set("ParentId", query.parentId);
     }
-    const types = query.includeItemTypes ?? defaultItemTypesForLibrary(query.collectionType);
+    if (query.person) {
+      if (query.person.id) params.set("PersonIds", query.person.id);
+      else params.set("Person", query.person.name);
+    }
+    const types = query.includeItemTypes ?? (query.person
+      ? ["Movie", "Series", "Video", "MusicVideo"]
+      : defaultItemTypesForLibrary(query.collectionType));
     if (types.length > 0) {
       params.set("IncludeItemTypes", types.join(","));
     }
@@ -1112,9 +1118,8 @@ export class EmbyApiClient {
 
     const people: PersonInfo[] = (raw.People ?? [])
       .filter((p): p is Required<Pick<typeof p, "Name">> & typeof p => Boolean(p.Name))
-      .slice(0, 20)
-      .map((p, i) => ({
-        id: p.Id || `${raw.Id}-person-${i}`,
+      .map((p) => ({
+        id: p.Id || undefined,
         name: p.Name,
         role: p.Role,
         type: p.Type || "Actor",

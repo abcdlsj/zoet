@@ -510,6 +510,38 @@ button svg {
   gap: 2px;
 }
 
+.server-option, .server-option.zs-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  min-width: 0;
+}
+.server-option .popover-item, .server-option .server-select {
+  flex: 1;
+  min-width: 0;
+}
+.server-option .popover-item { border-radius: 10px; }
+.server-option .popover-item-main > svg { flex-shrink: 0; }
+.server-option .popover-item.is-selected { background: rgba(255, 255, 255, 0.1); }
+.server-edit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--zoet-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.server-edit:hover, .server-edit:focus-visible {
+  color: var(--zoet-text);
+  background: var(--zoet-surface-hover);
+}
+.zs-sheet-row .server-edit { width: 44px; height: 44px; margin-right: 5px; }
+
 .popover-section-label {
   font-size: 10.5px;
   font-weight: 600;
@@ -612,6 +644,27 @@ button svg {
 }
 
 /* ---------- Login / Server Setup ---------- */
+
+.server-editor {
+  width: min(440px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100% - 32px);
+  border: none;
+  border-radius: 22px;
+  padding: 0;
+  color: var(--zoet-text);
+  background: var(--emby-elevated-bg);
+  box-shadow: var(--emby-shadow-popover);
+  overscroll-behavior: contain;
+}
+.server-editor::backdrop {
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+.server-editor .login-card { box-shadow: none; }
+.server-editor .login-stage { display: block; padding: 0; overflow: visible; }
+.server-editor .login-card .field-row { min-width: 0; }
 
 .login-stage {
   flex: 1;
@@ -1300,6 +1353,7 @@ button svg {
 
 .library-heading {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -1727,10 +1781,49 @@ button svg {
   line-height: 1.56;
   color: rgba(245, 245, 247, 0.80);
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: var(--overview-lines);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.overview-block {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview-block p { white-space: pre-line; }
+.overview-block p.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+.overview-block .is-expanded { user-select: text; -webkit-user-select: text; }
+.overview-toggle, .credit-person, .cast-card {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.overview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 -3px;
+  padding-block: 4px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.overview-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.overview-toggle:hover, .credit-person:hover { text-decoration: underline; text-underline-offset: 3px; }
+.credit-person { max-width: 100%; overflow-wrap: anywhere; text-align: inherit; }
+@media (pointer: coarse) {
+  .overview-toggle { min-height: 36px; margin-block: 0 -5px; }
+  .credit-person { min-height: 28px; }
+}
+.cast-card:hover .cast-name, .cast-card:focus-visible .cast-name { text-decoration: underline; text-underline-offset: 2px; }
+.cast-card:hover .cast-avatar { border-color: var(--zoet-text-secondary); }
+.cast-card:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; border-radius: 10px; }
 
 .detail-hero-credits {
   flex: 0 1 280px;
@@ -2117,7 +2210,7 @@ button svg {
   line-height: 1.5;
   color: var(--zoet-text-secondary);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--overview-lines);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2672,7 +2765,7 @@ button svg {
   line-height: 1.56;
   color: rgba(255, 255, 255, 0.72);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--overview-lines);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2832,6 +2925,9 @@ button svg {
     inset 0 0.5px 0 rgba(255, 255, 255, 0.22),
     0 24px 64px rgba(0, 0, 0, 0.72);
 }
+
+.server-popover { background: rgb(24, 24, 27); }
+.library-stage .empty-state[hidden] { display: none; }
 
 /* Detail View Pure Glass Cinema Hero & Episode Rows */
 .detail-hero {

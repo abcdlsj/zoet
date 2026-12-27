@@ -19,6 +19,10 @@ export function tokenSecretKey(serverId: string): string {
   return `emby.token.${serverId}`;
 }
 
+function secretFor(profile: ServerProfile): string {
+  return tokenSecretKey(profile.credentialId ?? profile.id);
+}
+
 function generateId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -44,6 +48,7 @@ export class EmbySessionStore {
   private deviceId = "zoet-emby-desktop";
   private servers: ServerProfile[] = [];
   private activeSession: ActiveSession | null = null;
+  private editing = false;
   private preferences: PluginPreferences = {
     autoPlayNext: true,
     playMethod: "direct",
@@ -191,7 +196,7 @@ export class EmbySessionStore {
   }
 
   private async activateProfile(profile: ServerProfile): Promise<ActiveSession | null> {
-    const token = await this.host.secrets.get(tokenSecretKey(profile.id));
+    const token = await this.host.secrets.get(secretFor(profile));
     if (!token) {
       this.activeSession = null;
       return null;
@@ -201,8 +206,12 @@ export class EmbySessionStore {
     return this.activeSession;
   }
 
-  async signIn(params: SignInParams): Promise<ActiveSession> {
+  private validate(params: SignInParams) {
     const cleanUrl = normalizeServerUrl(params.serverUrl);
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(params.serverUrl.trim()) &&
+        !/^https?:\/\//i.test(params.serverUrl.trim())) {
+      throw new Error(t("auth.errUrlProtocol"));
+    }
     if (!cleanUrl) {
       throw new Error(t("auth.errUrlRequired"));
     }
@@ -221,9 +230,13 @@ export class EmbySessionStore {
       throw new Error(t("auth.errUsernameRequired"));
     }
 
-    const trustSelfSigned = Boolean(params.trustSelfSigned);
-    await this.ensureTrustedOrigin(cleanUrl, trustSelfSigned);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error(t("auth.errUrlInvalid"));
+    }
+    return { cleanUrl, username, trustSelfSigned: Boolean(params.trustSelfSigned) && parsed.protocol === "https:" };
+  }
 
+  private async authenticate(cleanUrl: string, username: string, password: string) {
     const api = new EmbyApiClient(this.host, {
       serverUrl: cleanUrl,
       deviceId: this.deviceId,
@@ -231,8 +244,88 @@ export class EmbySessionStore {
 
     const [publicInfo, auth] = await Promise.all([
       api.getPublicSystemInfo(),
-      api.authenticateByName(username, params.password),
+      api.authenticateByName(username, password),
     ]);
+    return { publicInfo, auth };
+  }
+
+  /** Commit the profile and its new secret together without ever sending the old
+   * token to an edited URL. A rename stays local, including on an offline server. */
+  async editServer(id: string, params: SignInParams): Promise<void> {
+    const snapshot = this.servers;
+    const previous = snapshot.find((server) => server.id === id);
+    if (!previous || this.editing) throw new Error(t("login.changed"));
+    const { cleanUrl, username, trustSelfSigned } = this.validate(params);
+    const reauthenticate = cleanUrl !== previous.serverUrl || username !== previous.username ||
+      params.password !== "";
+    const oldOrigin = new URL(previous.serverUrl).origin;
+    const newOrigin = new URL(cleanUrl).origin;
+    const changedTrust: Array<[string, boolean]> = [];
+    let pendingKey: string | undefined;
+    this.editing = true;
+    try {
+      const profile: ServerProfile = {
+        ...previous,
+        serverUrl: cleanUrl,
+        username,
+        trustSelfSigned,
+        name: params.customName?.trim() || formatHostLabel(cleanUrl),
+      };
+      const next = this.servers.map((server) => server.id === id ? profile : server);
+      // Trust is per origin, so retain it if another saved account still needs it.
+      if (previous.trustSelfSigned !== trustSelfSigned ||
+          (oldOrigin !== newOrigin && (previous.trustSelfSigned || trustSelfSigned))) {
+        const trusted = new Set(await this.host.http.listTrustedOrigins());
+        const origins = new Set<string>();
+        if (previous.trustSelfSigned) origins.add(oldOrigin);
+        if (trustSelfSigned) origins.add(newOrigin);
+        for (const origin of origins) {
+          const wanted = next.some((s) => s.trustSelfSigned && new URL(s.serverUrl).origin === origin);
+          if (wanted === trusted.has(origin)) continue;
+          await this.host.http.setTrustedOrigin(origin, wanted);
+          changedTrust.push([origin, !wanted]);
+        }
+      }
+
+      let token: string | undefined;
+      if (reauthenticate) {
+        const { publicInfo, auth } = await this.authenticate(cleanUrl, username, params.password);
+        if (this.servers.some((s) => s.id !== id && s.serverUrl === cleanUrl && s.userId === auth.userId)) {
+          throw new Error(t("login.duplicate"));
+        }
+        profile.userId = auth.userId;
+        profile.username = auth.username;
+        profile.serverVersion = publicInfo?.version;
+        if (!params.customName?.trim() && publicInfo?.name) profile.name = publicInfo.name;
+        // One storage write switches the URL and secret reference as a unit.
+        profile.credentialId = generateId("credential");
+        pendingKey = secretFor(profile);
+        token = auth.accessToken;
+        await this.host.secrets.set(pendingKey, token);
+      }
+      if (this.servers !== snapshot) throw new Error(t("login.changed"));
+      await this.host.storage.set(STORAGE_SERVERS_KEY, next);
+      this.servers = next;
+      if (this.activeSession?.profile.id === id) {
+        this.activeSession = { profile, token: token ?? this.activeSession.token };
+      }
+      if (pendingKey) await this.host.secrets.delete(secretFor(previous)).catch(() => {});
+    } catch (err) {
+      if (pendingKey) await this.host.secrets.delete(pendingKey).catch(() => {});
+      for (const [origin, oldValue] of changedTrust) {
+        await this.host.http.setTrustedOrigin(origin, oldValue).catch(() => {});
+      }
+      throw err;
+    } finally {
+      this.editing = false;
+    }
+  }
+
+  async signIn(params: SignInParams): Promise<ActiveSession> {
+    if (this.editing) throw new Error(t("login.changed"));
+    const { cleanUrl, username, trustSelfSigned } = this.validate(params);
+    await this.ensureTrustedOrigin(cleanUrl, trustSelfSigned);
+    const { publicInfo, auth } = await this.authenticate(cleanUrl, username, params.password);
 
     const existing = this.servers.find(
       (s) => s.serverUrl === cleanUrl && s.userId === auth.userId,
@@ -252,6 +345,7 @@ export class EmbySessionStore {
       username: auth.username,
       trustSelfSigned,
       serverVersion: publicInfo?.version ?? existing?.serverVersion,
+      credentialId: existing?.credentialId,
       lastUsedAt: Date.now(),
     };
 
@@ -261,13 +355,14 @@ export class EmbySessionStore {
     await Promise.all([
       this.host.storage.set(STORAGE_SERVERS_KEY, this.servers),
       this.host.storage.set(STORAGE_ACTIVE_ID_KEY, profile.id),
-      this.host.secrets.set(tokenSecretKey(profile.id), auth.accessToken),
+      this.host.secrets.set(secretFor(profile), auth.accessToken),
     ]);
 
     return this.activeSession;
   }
 
   async switchServer(serverId: string): Promise<ActiveSession | null> {
+    if (this.editing) return this.activeSession;
     const profile = this.servers.find((s) => s.id === serverId);
     if (!profile) return null;
 
@@ -281,14 +376,16 @@ export class EmbySessionStore {
   }
 
   async signOut(serverId?: string): Promise<ActiveSession | null> {
+    if (this.editing) return this.activeSession;
     const targetId = serverId ?? this.activeSession?.profile.id;
     if (!targetId) return null;
 
     const target = this.servers.find((s) => s.id === targetId);
+    if (!target) return this.activeSession;
     const token =
       this.activeSession?.profile.id === targetId
         ? this.activeSession.token
-        : await this.host.secrets.get(tokenSecretKey(targetId));
+        : await this.host.secrets.get(secretFor(target));
 
     if (target && token) {
       const api = new EmbyApiClient(this.host, {
@@ -301,7 +398,7 @@ export class EmbySessionStore {
     }
 
     this.servers = this.servers.filter((s) => s.id !== targetId);
-    await this.host.secrets.delete(tokenSecretKey(targetId));
+    await this.host.secrets.delete(secretFor(target));
 
     const nextProfile = this.getServers()[0] ?? null;
     await Promise.all([

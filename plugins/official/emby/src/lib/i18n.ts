@@ -35,6 +35,15 @@ const EN = {
   // Login View
   "login.connectTitle": "Connect to Emby",
   "login.addServerTitle": "Add Emby Server",
+  "login.editServerTitle": "Edit Emby Server",
+  "login.editServer": "Edit {name}",
+  "login.editHint": "Leave the password blank to keep this sign-in. If the URL or username changes, sign in again.",
+  "login.keepPassword": "Keep current sign-in",
+  "login.save": "Save",
+  "login.saving": "Saving…",
+  "login.saved": "Server updated",
+  "login.duplicate": "This account is already saved for that server.",
+  "login.changed": "The saved server changed. Reopen the editor and try again.",
   "login.subtitle":
     "Works with Emby and compatible Jellyfin servers. Credentials stay in Zoet's isolated storage.",
   "login.serverUrlLabel": "Server URL",
@@ -178,6 +187,14 @@ const EN = {
   "detail.noEpisodes": "No episodes found for this season.",
   "detail.inCollection": "In This Collection",
   "detail.castAndCrew": "Cast & Crew",
+  "detail.more": "Read more",
+  "detail.less": "Show less",
+  "detail.director": "Director",
+  "detail.starring": "Starring",
+  "person.works": "Filmography · {name}",
+  "person.search": "Search titles…",
+  "person.empty": "No titles for {name}",
+  "person.emptyCopy": "No movies or series are linked to this person on this server.",
 
   // Media Cards, Rows & Episodes
   "media.viewDetails": "View Details",
@@ -243,6 +260,15 @@ const ZH: Record<I18nKey, string> = {
   // Login View
   "login.connectTitle": "连接 Emby",
   "login.addServerTitle": "添加 Emby 服务器",
+  "login.editServerTitle": "编辑 Emby 服务器",
+  "login.editServer": "编辑 {name}",
+  "login.editHint": "只改名称时密码留空即可。更改地址或用户名后，需要重新登录。",
+  "login.keepPassword": "留空保留当前登录",
+  "login.save": "保存",
+  "login.saving": "正在保存…",
+  "login.saved": "服务器已更新",
+  "login.duplicate": "这台服务器的该账号已经保存。",
+  "login.changed": "服务器信息已变化，请重新打开编辑窗口。",
   "login.subtitle":
     "支持 Emby 及兼容的 Jellyfin 服务器，账号凭据仅保存在 Zoet 隔离存储中。",
   "login.serverUrlLabel": "服务器地址",
@@ -384,6 +410,14 @@ const ZH: Record<I18nKey, string> = {
   "detail.noEpisodes": "本季暂无剧集。",
   "detail.inCollection": "合集内容",
   "detail.castAndCrew": "演职员",
+  "detail.more": "展开全文",
+  "detail.less": "收起",
+  "detail.director": "导演",
+  "detail.starring": "主演",
+  "person.works": "{name} 的作品",
+  "person.search": "搜索作品…",
+  "person.empty": "暂无 {name} 的作品",
+  "person.emptyCopy": "当前服务器里没有关联这位演职员的影片或剧集。",
 
   // Media Cards, Rows & Episodes
   "media.viewDetails": "查看详情",

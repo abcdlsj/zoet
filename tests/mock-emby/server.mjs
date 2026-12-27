@@ -842,6 +842,12 @@ export async function startMockEmbyServer({
             String(item.Overview ?? "").toLowerCase().includes(searchTerm),
         );
       }
+      const personIds = url.searchParams.get("PersonIds")?.split(",");
+      const personName = url.searchParams.get("Person");
+      if (personIds || personName) {
+        pool = pool.filter((item) => item.People?.some((p) =>
+          personIds ? personIds.includes(p.Id) : p.Name === personName));
+      }
       if (genreFilter) {
         pool = pool.filter((item) => (item.Genres ?? []).includes(genreFilter));
       }

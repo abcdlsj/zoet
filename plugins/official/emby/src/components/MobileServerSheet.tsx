@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import type { PluginPreferences, ServerProfile } from "../api/types.ts";
 import { formatHostLabel } from "../lib/format.ts";
 import { type I18nKey, t } from "../lib/i18n.ts";
-import { CheckIcon, LogOutIcon, PlusIcon, RefreshIcon, ServerIcon } from "./Icons.tsx";
+import { CheckIcon, EditIcon, LogOutIcon, PlusIcon, RefreshIcon, ServerIcon } from "./Icons.tsx";
 
 const BITRATE_OPTIONS: Array<{ label?: string; labelKey?: I18nKey; value: number }> = [
   { labelKey: "sidebar.bitrateAuto", value: 0 },
@@ -19,6 +19,7 @@ interface MobileServerSheetProps {
   onClose: () => void;
   onSwitchServer: (serverId: string) => void;
   onAddServer: () => void;
+  onEditServer: (profile: ServerProfile) => void;
   onRefresh: () => void;
   onToggleAutoPlayNext: () => void;
   onChangePlayMethod: (method: "direct" | "transcode") => void;
@@ -61,29 +62,43 @@ export function MobileServerSheet(props: MobileServerSheetProps) {
               {(srv) => {
                 const isCurrent = () => srv.id === props.activeServer.id;
                 return (
-                  <button
-                    type="button"
-                    class="zs-sheet-row"
-                    onClick={() => {
-                      props.onClose();
-                      if (!isCurrent()) props.onSwitchServer(srv.id);
-                    }}
-                  >
-                    <span class="zs-sheet-row-main">
-                      <span class="zs-sheet-row-icon">
-                        <ServerIcon size={15} />
-                      </span>
-                      <span class="zs-sheet-row-copy">
-                        <span class="zs-sheet-row-title">{srv.name}</span>
-                        <span class="zs-sheet-row-sub">
-                          {srv.username} · {formatHostLabel(srv.serverUrl)}
+                  <div class="zs-sheet-row server-option is-static">
+                    <button
+                      type="button"
+                      class="zs-sheet-row server-select"
+                      onClick={() => {
+                        props.onClose();
+                        if (!isCurrent()) props.onSwitchServer(srv.id);
+                      }}
+                    >
+                      <span class="zs-sheet-row-main">
+                        <span class="zs-sheet-row-icon">
+                          <ServerIcon size={15} />
+                        </span>
+                        <span class="zs-sheet-row-copy">
+                          <span class="zs-sheet-row-title">{srv.name}</span>
+                          <span class="zs-sheet-row-sub">
+                            {srv.username} · {formatHostLabel(srv.serverUrl)}
+                          </span>
                         </span>
                       </span>
-                    </span>
-                    <Show when={isCurrent()}>
-                      <CheckIcon size={16} />
-                    </Show>
-                  </button>
+                      <Show when={isCurrent()}>
+                        <CheckIcon size={16} />
+                      </Show>
+                    </button>
+                    <button
+                      type="button"
+                      class="server-edit"
+                      title={t("login.editServer", { name: srv.name })}
+                      aria-label={t("login.editServer", { name: srv.name })}
+                      onClick={() => {
+                        props.onClose();
+                        props.onEditServer(srv);
+                      }}
+                    >
+                      <EditIcon size={15} />
+                    </button>
+                  </div>
                 );
               }}
             </For>

@@ -105,6 +105,14 @@ export function HeartIcon(props: IconProps) {
   );
 }
 
+export function EditIcon(props: IconProps) {
+  return (
+    <svg {...kubai(props.size ?? 16, props.class)}>
+      <path d="M4.691 21.38C3.361 21.855 2.723 22.083 2.32 21.68C1.917 21.277 2.145 20.639 2.62 19.309L3.591 16.59L16.984 3.198C17.548 2.634 18.148 2.034 18.893 2.034C19.639 2.034 20.238 2.634 20.802 3.198L20.802 3.198C21.366 3.762 21.966 4.361 21.966 5.107C21.966 5.852 21.366 6.452 20.802 7.016L7.41 20.409Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.683 4.499L19.501 8.317" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  );
+}
+
 export function ServerIcon(props: IconProps) {
   return (
     <svg {...kubai(props.size ?? 15, props.class)}>
