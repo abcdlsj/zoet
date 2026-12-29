@@ -2,10 +2,13 @@
 
 All notable changes to Zoet are documented in this file.
 
-## [Unreleased]
+## [0.6.7] - 2026-12-29
 
 ### Added
 - **Encrypted account sync (`id-client`):** optional end-to-end encrypted sync (`zoet/default`) for desktop/mobile player preferences and sanitized local recent playback metadata (excluding remote stream URLs and media files), with `zoet://` callback deep-link support, browser/device-QR/recovery-key flows, active session management, and a pure-local default where Account UI stays hidden until connected via `Connect server…`.
+
+### Improved
+- **Emby details and saved servers:** clipped summaries expand inline, cast credits open into filmography, and saved servers can be renamed offline or have changed connections verified before the profile is updated; filmography filters and detail scroll positions are kept on return.
 
 ## [0.6.6] - 2026-12-26
 
