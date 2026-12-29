@@ -4,6 +4,9 @@ All notable changes to Zoet are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Encrypted account sync (`id-client`):** optional end-to-end encrypted sync (`zoet/default`) for desktop/mobile player preferences and sanitized local recent playback metadata (excluding remote stream URLs and media files), with `zoet://` callback deep-link support, browser/device-QR/recovery-key flows, active session management, and a pure-local default where Account UI stays hidden until connected via `Connect server…`.
+
 ## [0.6.6] - 2026-12-26
 
 Zoet 0.6.6 stops the play/pause and other player toggles from flickering after a click, stops Emby/WebDAV played, favorite and autoplay toggles from snapping back, and refreshes every desktop and plugin icon with the Kubai line icon set.

@@ -82,6 +82,12 @@ import {
   type ContextMenuNode,
 } from "./lib/playerContextMenuModel";
 import { parsePlayerMenuAction, type PlayerMenuAction } from "./lib/playerMenu";
+import {
+  applyRemoteSyncPayload,
+  clearRecentRemovalMark,
+  markRecentRemovedForSync,
+  pushLocalAccountSnapshot,
+} from "./lib/accountSync";
 import { PluginHostBridge } from "./lib/pluginBridge";
 import {
   clearRecentMedia,
@@ -790,24 +796,35 @@ export function App() {
     ) {
       return;
     }
-    setRecentItems((prev) =>
-      upsertRecentMedia(prev, {
+    setRecentItems((prev) => {
+      clearRecentRemovalMark(snap.path!);
+      const next = upsertRecentMedia(prev, {
         path: snap.path!,
         title: snap.title || deriveFilename(snap.path!),
         lastPosition: snap.position,
         duration: snap.duration,
         updatedAt: Date.now(),
-      }),
-    );
+      });
+      pushLocalAccountSnapshot(null, next);
+      return next;
+    });
   }
 
   function handleRemoveRecent(path: string) {
-    setRecentItems((prev) => removeRecentMedia(prev, path));
+    setRecentItems((prev) => {
+      const next = removeRecentMedia(prev, path);
+      markRecentRemovedForSync([path]);
+      pushLocalAccountSnapshot(null, next);
+      return next;
+    });
   }
 
   function handleClearRecent() {
+    const removedPaths = recentItems().map((item) => item.path);
     clearRecentMedia();
+    markRecentRemovedForSync(removedPaths);
     setRecentItems([]);
+    pushLocalAccountSnapshot(null, []);
     showBrowseToast(t("browse.toastClearedRecent"));
   }
 
@@ -937,6 +954,7 @@ export function App() {
   function handleUpdateMobileSettings(patch: Partial<AppSettings>) {
     const next = saveAppSettings({ ...appSettings(), ...patch });
     applyExternalSettings(next);
+    pushLocalAccountSnapshot(next, recentItems());
   }
 
   const backgroundAudioBanner = createMemo<BackgroundAudioBanner | null>(() => {
@@ -1154,15 +1172,18 @@ export function App() {
         await ipc.setSpeed(targetSpeed);
       }
       if (appSettings().rememberRecent && isLocalMediaPath(path)) {
-        setRecentItems((prev) =>
-          upsertRecentMedia(prev, {
+        setRecentItems((prev) => {
+          clearRecentRemovalMark(path);
+          const next = upsertRecentMedia(prev, {
             path,
             title,
             lastPosition: startPosition ?? 0,
             duration: 0,
             updatedAt: Date.now(),
-          }),
-        );
+          });
+          pushLocalAccountSnapshot(null, next);
+          return next;
+        });
       }
     } catch (err) {
       showOsd(t("osd.failedToOpen"), String(err));
@@ -2031,6 +2052,7 @@ export function App() {
           const next = saveAppSettings({ ...appSettings(), language: pref });
           applyExternalSettings(next);
           void ipc.broadcastSettings(next);
+          pushLocalAccountSnapshot(next, recentItems());
         },
       });
     }
@@ -2478,6 +2500,7 @@ export function App() {
     let unlistenPluginDataCleared: (() => void) | undefined;
     let unlistenIosRemote: (() => void) | undefined;
     let unlistenWindowHidden: (() => void) | undefined;
+    let unlistenAccountSync: (() => void) | undefined;
     let disposed = false;
 
     void (async () => {
@@ -2493,6 +2516,7 @@ export function App() {
         pluginDataClearedCleanup,
         iosRemoteCleanup,
         windowHiddenCleanup,
+        accountSyncCleanup,
       ] = await Promise.all([
         ipc.listenFileDrop(
           (hovering) => setDragOver(hovering),
@@ -2557,6 +2581,16 @@ export function App() {
             void stopAndReturnToBrowse();
           }
         }),
+        ipc.listenAccountSyncApplied((payload) => {
+          const applied = applyRemoteSyncPayload(payload);
+          if (applied.settings) {
+            applyExternalSettings(applied.settings);
+            void ipc.broadcastSettings(applied.settings);
+          }
+          if (applied.recentItems) {
+            setRecentItems(applied.recentItems);
+          }
+        }),
       ]);
 
       if (disposed) {
@@ -2571,6 +2605,7 @@ export function App() {
         pluginDataClearedCleanup();
         iosRemoteCleanup();
         windowHiddenCleanup();
+        accountSyncCleanup();
         return;
       }
       unlistenMenu = menuCleanup;
@@ -2584,6 +2619,9 @@ export function App() {
       unlistenPluginDataCleared = pluginDataClearedCleanup;
       unlistenIosRemote = iosRemoteCleanup;
       unlistenWindowHidden = windowHiddenCleanup;
+      unlistenAccountSync = accountSyncCleanup;
+
+      pushLocalAccountSnapshot(appSettings(), recentItems());
 
       const [info, pluginList, initialSummaries, initialUpscale, initialSnap] = await Promise.all([
         ipc.getPlatformInfo(),
@@ -2722,6 +2760,7 @@ export function App() {
       unlistenPluginDataCleared?.();
       unlistenIosRemote?.();
       unlistenWindowHidden?.();
+      unlistenAccountSync?.();
       pluginBridge.dispose();
       cancelHideTimer();
       if (osdTimer) clearTimeout(osdTimer);

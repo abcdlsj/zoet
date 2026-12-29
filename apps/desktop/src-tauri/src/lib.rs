@@ -1,3 +1,4 @@
+mod account;
 mod clipboard;
 mod commands;
 mod compositor;
@@ -22,6 +23,7 @@ use zoet_plugin_runtime::{
     PluginCatalog, PluginHttpProxy, PluginSearchDir, PluginSource, PluginStorage,
 };
 
+use crate::account::ZoetAccount;
 use crate::commands::{AppState, CommandCore};
 use crate::compositor::NativeCompositor;
 #[cfg(target_os = "ios")]
@@ -286,6 +288,10 @@ pub fn run() {
                 .app_cache_dir()
                 .or_else(|_| app.path().app_data_dir())
                 .unwrap_or_else(|_| std::env::temp_dir().join("zoet"));
+            let account = ZoetAccount::init(&app_data_dir, Some(app.handle().clone()))?;
+            #[cfg(desktop)]
+            account::ensure_windows_url_scheme_registered();
+            account::process_startup_deep_links(&account, std::env::args().skip(1));
             let updater = Arc::new(UpdateManager::new(HOST_VERSION, app_data_dir, app_cache_dir));
 
             // Restore window geometry before reveal when relaunched from an auto-update.
@@ -462,6 +468,7 @@ pub fn run() {
                 app_exiting,
                 upscale_apply_gen,
                 updater: Arc::clone(&updater),
+                account,
             });
 
             #[cfg(desktop)]
@@ -562,6 +569,21 @@ pub fn run() {
             commands::updater_take_handoff,
             commands::updater_request_restart,
             commands::open_external_url,
+            account::account_get_status,
+            account::account_get_local_state,
+            account::account_connect_server,
+            account::account_disconnect_server,
+            account::account_sign_out,
+            account::account_start_browser_sign_in,
+            account::account_start_device_sign_in,
+            account::account_cancel_device_sign_in,
+            account::account_login_with_recovery_key,
+            account::account_unlock_with_recovery_key,
+            account::account_refresh_status,
+            account::account_revoke_session,
+            account::account_set_sync_paused,
+            account::account_sync_now,
+            account::account_update_local_state,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Zoet desktop application")
@@ -591,6 +613,7 @@ pub fn run() {
                     }
                 }
                 tauri::RunEvent::Opened { urls } => {
+                    account::handle_app_deep_links(app, &urls);
                     let first_path = urls
                         .into_iter()
                         .filter_map(|u| u.to_file_path().ok())

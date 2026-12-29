@@ -337,3 +337,95 @@ export const INITIAL_UPDATE_STATUS: UpdateStatus = {
   progress: 0,
   can_apply: false,
 };
+
+export interface AccountUser {
+  id: string;
+  email: string;
+  handle: string;
+  displayName: string;
+  plan: string;
+  isOwner: boolean;
+  status: string;
+}
+
+export interface AccountSession {
+  id: string;
+  appId: string;
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  appVersion: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+export interface PendingDeviceFlow {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  qrSvg: string;
+  expiresIn: number;
+  interval: number;
+  expiresAt: number;
+}
+
+export interface AccountStatus {
+  configured: boolean;
+  serverUrl: string;
+  appId: string;
+  namespace: string;
+  signedIn: boolean;
+  vaultUnlocked: boolean;
+  vaultInitialized: boolean;
+  syncPaused: boolean;
+  includeSecrets: boolean;
+  syncing: boolean;
+  pendingSync: boolean;
+  revision: number;
+  lastSyncAt: string;
+  lastError: string;
+  deviceId: string;
+  deviceName: string;
+  user: AccountUser | null;
+  pendingDevice: PendingDeviceFlow | null;
+  sessions: AccountSession[];
+}
+
+export interface SyncedRecentItem {
+  fileName: string;
+  title: string;
+  lastPosition: number;
+  duration: number;
+  updatedAt: number;
+  removedAt?: number;
+}
+
+export interface ZoetSyncPayload {
+  settings?: Record<string, unknown> | null;
+  settingsUpdatedAt: number;
+  recentMedia: SyncedRecentItem[];
+}
+
+export const INITIAL_ACCOUNT_STATUS: AccountStatus = {
+  configured: false,
+  serverUrl: "",
+  appId: "zoet",
+  namespace: "default",
+  signedIn: false,
+  vaultUnlocked: false,
+  vaultInitialized: false,
+  syncPaused: false,
+  includeSecrets: false,
+  syncing: false,
+  pendingSync: false,
+  revision: 0,
+  lastSyncAt: "",
+  lastError: "",
+  deviceId: "",
+  deviceName: "",
+  user: null,
+  pendingDevice: null,
+  sessions: [],
+};

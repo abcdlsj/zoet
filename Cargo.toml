@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "apps/desktop/src-tauri",
+    "crates/id-client",
     "crates/player-core",
     "crates/plugin-runtime",
     "crates/ai-pipeline",

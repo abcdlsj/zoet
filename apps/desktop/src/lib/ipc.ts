@@ -9,8 +9,10 @@ import type {
   PluginHubSummary,
 } from "@zoet/plugin-sdk";
 import type {
+  AccountStatus,
   HudEvent,
   HudGlassSurface,
+  PendingDeviceFlow,
   PlatformInfo,
   PlaybackSnapshot,
   PlaybackStatsReport,
@@ -18,15 +20,17 @@ import type {
   PluginDescriptor,
   PluginLoadError,
   PluginProgressSnapshot,
+  SyncedRecentItem,
   UpdateHandoffPayload,
   UpdateStatus,
   UpscalePreset,
   UpscaleStatus,
   ViewportRect,
   WindowMode,
+  ZoetSyncPayload,
 } from "./types";
 import type { AppSettings } from "./settingsStore";
-import { INITIAL_UPDATE_STATUS, INITIAL_UPSCALE_STATUS } from "./types";
+import { INITIAL_ACCOUNT_STATUS, INITIAL_UPDATE_STATUS, INITIAL_UPSCALE_STATUS } from "./types";
 
 export const VIDEO_EXTENSIONS = [
   "mp4",
@@ -740,4 +744,112 @@ export async function openExternalUrl(url: string): Promise<void> {
     return;
   }
   await invoke("open_external_url", { url });
+}
+
+// ---------- Encrypted Account & Sync ----------
+
+export async function accountGetStatus(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_get_status");
+}
+
+export async function accountGetLocalState(): Promise<ZoetSyncPayload> {
+  if (!isTauriRuntime()) return { settingsUpdatedAt: 0, recentMedia: [] };
+  return invoke<ZoetSyncPayload>("account_get_local_state");
+}
+
+export async function accountConnectServer(serverUrl: string): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_connect_server", { serverUrl });
+}
+
+export async function accountDisconnectServer(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_disconnect_server");
+}
+
+export async function accountSignOut(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_sign_out");
+}
+
+export async function accountStartBrowserSignIn(): Promise<string> {
+  if (!isTauriRuntime()) return "";
+  return invoke<string>("account_start_browser_sign_in");
+}
+
+export async function accountStartDeviceSignIn(): Promise<PendingDeviceFlow> {
+  if (!isTauriRuntime()) {
+    throw new Error("Account sign-in is only available in the desktop runtime.");
+  }
+  return invoke<PendingDeviceFlow>("account_start_device_sign_in");
+}
+
+export async function accountCancelDeviceSignIn(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_cancel_device_sign_in");
+}
+
+export async function accountLoginWithRecoveryKey(
+  handle: string,
+  recoveryKey: string,
+): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_login_with_recovery_key", { handle, recoveryKey });
+}
+
+export async function accountUnlockWithRecoveryKey(recoveryKey: string): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_unlock_with_recovery_key", { recoveryKey });
+}
+
+export async function accountRefreshStatus(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_refresh_status");
+}
+
+export async function accountRevokeSession(sessionId: string): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_revoke_session", { sessionId });
+}
+
+export async function accountSetSyncPaused(paused: boolean): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_set_sync_paused", { paused });
+}
+
+export async function accountSyncNow(): Promise<AccountStatus> {
+  if (!isTauriRuntime()) return INITIAL_ACCOUNT_STATUS;
+  return invoke<AccountStatus>("account_sync_now");
+}
+
+export async function accountUpdateLocalState(
+  settings: AppSettings | null,
+  settingsUpdatedAt: number,
+  recentMedia: SyncedRecentItem[],
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("account_update_local_state", {
+    settings,
+    settingsUpdatedAt,
+    recentMedia,
+  });
+}
+
+export async function listenAccountStatus(
+  onStatus: (status: AccountStatus) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<AccountStatus>("zoet://account-status", (ev) => {
+    onStatus(ev.payload);
+  });
+}
+
+export async function listenAccountSyncApplied(
+  onApplied: (payload: ZoetSyncPayload) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ZoetSyncPayload>("zoet://account-sync-applied", (ev) => {
+    onApplied(ev.payload);
+  });
 }

@@ -10,7 +10,12 @@ import {
 import * as ipc from "../lib/ipc";
 import type { DefaultMediaHandlerStatus } from "../lib/ipc";
 import { describePermissions } from "../lib/pluginPermissions";
-import { clearRecentMedia } from "../lib/recentStore";
+import { clearRecentMedia, loadRecentMedia } from "../lib/recentStore";
+import {
+  applyRemoteSyncPayload,
+  markRecentRemovedForSync,
+  pushLocalAccountSnapshot,
+} from "../lib/accountSync";
 import {
   applyWindowOpacity,
   DEFAULT_APP_SETTINGS,
@@ -29,7 +34,9 @@ import {
   type HudAutoHideMs,
 } from "../lib/settingsStore";
 import {
+  INITIAL_ACCOUNT_STATUS,
   INITIAL_UPDATE_STATUS,
+  type AccountStatus,
   type PluginDescriptor,
   type PluginLoadError,
   type UpdateStatus,
@@ -138,6 +145,14 @@ export function SettingsWindow() {
   const [pluginLoadErrors, setPluginLoadErrors] = createSignal<PluginLoadError[]>([]);
   const [busyPluginId, setBusyPluginId] = createSignal<string | null>(null);
   const [armedClearPluginId, setArmedClearPluginId] = createSignal<string | null>(null);
+  const [accountStatus, setAccountStatus] = createSignal<AccountStatus>(INITIAL_ACCOUNT_STATUS);
+  const [showConnectForm, setShowConnectForm] = createSignal(false);
+  const [serverInput, setServerInput] = createSignal("");
+  const [showRecoveryForm, setShowRecoveryForm] = createSignal(false);
+  const [handleInput, setHandleInput] = createSignal("");
+  const [recoveryInput, setRecoveryInput] = createSignal("");
+  const [accountBusy, setAccountBusy] = createSignal(false);
+  const [accountError, setAccountError] = createSignal<string | null>(null);
   let clearArmTimer: ReturnType<typeof setTimeout> | undefined;
   let clearedTimer: ReturnType<typeof setTimeout> | undefined;
   let clearPluginArmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -172,6 +187,7 @@ export function SettingsWindow() {
       void ipc.setAutoFitWindow(next.autoFitWindow);
     }
     void ipc.broadcastSettings(next);
+    pushLocalAccountSnapshot(next, loadRecentMedia());
   }
 
   async function handleSetDefaultPlayer() {
@@ -192,7 +208,10 @@ export function SettingsWindow() {
     if (clearArmTimer) clearTimeout(clearArmTimer);
     if (armedClearHistory()) {
       setArmedClearHistory(false);
+      const removedPaths = loadRecentMedia().map((item) => item.path);
       clearRecentMedia();
+      markRecentRemovedForSync(removedPaths);
+      pushLocalAccountSnapshot(null, []);
       void ipc.broadcastSettings({ ...settings() });
       setClearedNotice(true);
       if (clearedTimer) clearTimeout(clearedTimer);
@@ -311,20 +330,133 @@ export function SettingsWindow() {
     clearPluginArmTimer = setTimeout(() => setArmedClearPluginId(null), 3000);
   }
 
+  function formatLastSynced(iso: string): string {
+    if (!iso) return t("account.neverSynced");
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return t("account.neverSynced");
+    const formatted = parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return t("account.lastSynced", { time: formatted });
+  }
+
+  async function withAccountAction<T>(fn: () => Promise<T>): Promise<T | null> {
+    if (accountBusy()) return null;
+    setAccountBusy(true);
+    setAccountError(null);
+    try {
+      return await fn();
+    } catch (err) {
+      setAccountError(String(err));
+      return null;
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function handleConnectServer(e: Event) {
+    e.preventDefault();
+    const trimmed = serverInput().trim();
+    if (!trimmed) return;
+    const status = await withAccountAction(() => ipc.accountConnectServer(trimmed));
+    if (status) {
+      setAccountStatus(status);
+      setShowConnectForm(false);
+    }
+  }
+
+  async function handleDisconnectServer() {
+    const status = await withAccountAction(() => ipc.accountDisconnectServer());
+    if (status) {
+      setAccountStatus(status);
+      setShowConnectForm(false);
+      setShowRecoveryForm(false);
+      setRecoveryInput("");
+    }
+  }
+
+  async function handleBrowserSignIn() {
+    const authUrl = await withAccountAction(() => ipc.accountStartBrowserSignIn());
+    if (authUrl) {
+      await ipc.openExternalUrl(authUrl).catch(() => {});
+    }
+  }
+
+  async function handleDeviceSignIn() {
+    await withAccountAction(async () => {
+      await ipc.accountStartDeviceSignIn();
+      const status = await ipc.accountGetStatus();
+      setAccountStatus(status);
+    });
+  }
+
+  async function handleCancelDeviceSignIn() {
+    const status = await withAccountAction(() => ipc.accountCancelDeviceSignIn());
+    if (status) setAccountStatus(status);
+  }
+
+  async function handleRecoveryLogin(e: Event) {
+    e.preventDefault();
+    const handle = handleInput().trim();
+    const key = recoveryInput().trim();
+    if (!handle || !key) return;
+    const status = await withAccountAction(() => ipc.accountLoginWithRecoveryKey(handle, key));
+    if (status) {
+      setAccountStatus(status);
+      setShowRecoveryForm(false);
+      setRecoveryInput("");
+    }
+  }
+
+  async function handleUnlockVault(e: Event) {
+    e.preventDefault();
+    const key = recoveryInput().trim();
+    if (!key) return;
+    const status = await withAccountAction(() => ipc.accountUnlockWithRecoveryKey(key));
+    if (status) {
+      setAccountStatus(status);
+      setRecoveryInput("");
+    }
+  }
+
+  async function handleSyncNow() {
+    const status = await withAccountAction(() => ipc.accountSyncNow());
+    if (status) setAccountStatus(status);
+  }
+
+  async function handleToggleSyncPaused() {
+    const nextPaused = !accountStatus().syncPaused;
+    const status = await withAccountAction(() => ipc.accountSetSyncPaused(nextPaused));
+    if (status) setAccountStatus(status);
+  }
+
+  async function handleSignOut() {
+    const status = await withAccountAction(() => ipc.accountSignOut());
+    if (status) {
+      setAccountStatus(status);
+      setRecoveryInput("");
+    }
+  }
+
+  async function handleRevokeSession(sessionId: string) {
+    const status = await withAccountAction(() => ipc.accountRevokeSession(sessionId));
+    if (status) setAccountStatus(status);
+  }
+
   onMount(() => {
     void (async () => {
-      const [info, handlerStatus, updStatus, pluginList, loadErrors] = await Promise.all([
+      const [info, handlerStatus, updStatus, pluginList, loadErrors, accStatus] = await Promise.all([
         ipc.getPlatformInfo(),
         ipc.getDefaultMediaHandlerStatus().catch(() => null),
         ipc.updaterGetStatus().catch(() => INITIAL_UPDATE_STATUS),
         ipc.listPlugins().catch(() => [] as PluginDescriptor[]),
         ipc.listPluginLoadErrors().catch(() => [] as PluginLoadError[]),
+        ipc.accountGetStatus().catch(() => INITIAL_ACCOUNT_STATUS),
       ]);
       setOs(info.os);
       setDefaultHandler(handlerStatus);
       setUpdateStatus(updStatus);
       setPlugins(pluginList);
       setPluginLoadErrors(loadErrors);
+      setAccountStatus(accStatus);
       document.documentElement.dataset.glass = info.glassMaterial;
       requestAnimationFrame(() => {
         void ipc.revealSettingsWindow();
@@ -369,6 +501,8 @@ export function SettingsWindow() {
     let unlistenShown: (() => void) | undefined;
     let unlistenUpdater: (() => void) | undefined;
     let unlistenPlugins: (() => void) | undefined;
+    let unlistenAccount: (() => void) | undefined;
+    let unlistenAccountSync: (() => void) | undefined;
     let disposed = false;
     void ipc.listenSettingsChanged((incoming) => {
       setSettings(normalizeAppSettings(incoming));
@@ -408,9 +542,27 @@ export function SettingsWindow() {
         (list) => setPlugins(list),
         () => {},
       );
+      void ipc.accountGetStatus().then(
+        (status) => setAccountStatus(status),
+        () => {},
+      );
     }).then((fn) => {
       if (disposed) fn();
       else unlistenShown = fn;
+    });
+    void ipc.listenAccountStatus((status) => {
+      setAccountStatus(status);
+      if (status.configured) setShowConnectForm(false);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenAccount = fn;
+    });
+    void ipc.listenAccountSyncApplied((payload) => {
+      const applied = applyRemoteSyncPayload(payload);
+      if (applied.settings) setSettings(applied.settings);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenAccountSync = fn;
     });
 
     onCleanup(() => {
@@ -419,6 +571,8 @@ export function SettingsWindow() {
       unlistenShown?.();
       unlistenUpdater?.();
       unlistenPlugins?.();
+      unlistenAccount?.();
+      unlistenAccountSync?.();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("keydown", onKeyDown);
       if (clearArmTimer) clearTimeout(clearArmTimer);
@@ -988,22 +1142,364 @@ export function SettingsWindow() {
             </div>
           </section>
 
+          <Show when={accountStatus().configured || showConnectForm()}>
+            <section class="settings-section">
+              <h2 class="settings-group-title">{t("account.group")}</h2>
+              <div class="settings-card account-card">
+                <Show
+                  when={accountStatus().configured}
+                  fallback={
+                    <form class="account-inline-form" onSubmit={(e) => void handleConnectServer(e)}>
+                      <div class="settings-row-text">
+                        <span class="settings-row-label">{t("account.connectTitle")}</span>
+                        <span class="settings-row-desc">{t("account.connectDesc")}</span>
+                      </div>
+                      <div class="account-input-row">
+                        <input
+                          type="url"
+                          class="account-input account-mono"
+                          placeholder={t("account.serverPlaceholder")}
+                          value={serverInput()}
+                          onInput={(e) => setServerInput(e.currentTarget.value)}
+                          disabled={accountBusy()}
+                        />
+                        <button
+                          type="submit"
+                          class="ghost-btn"
+                          disabled={accountBusy() || !serverInput().trim()}
+                        >
+                          {t("account.connectBtn")}
+                        </button>
+                        <button
+                          type="button"
+                          class="ghost-btn"
+                          disabled={accountBusy()}
+                          onClick={() => {
+                            setShowConnectForm(false);
+                            setAccountError(null);
+                          }}
+                        >
+                          {t("account.cancelBtn")}
+                        </button>
+                      </div>
+                    </form>
+                  }
+                >
+                  <Show when={accountStatus().pendingDevice}>
+                    {(pending) => (
+                      <div class="account-device-panel">
+                        <div class="account-device-copy">
+                          <span class="settings-row-desc">
+                            {t("account.deviceCodeHint", { uri: pending().verificationUri })}
+                          </span>
+                          <span class="account-device-code">{pending().userCode}</span>
+                          <div class="account-inline-actions">
+                            <button
+                              type="button"
+                              class="ghost-btn"
+                              onClick={() =>
+                                void ipc.openExternalUrl(
+                                  pending().verificationUriComplete ?? pending().verificationUri,
+                                )
+                              }
+                            >
+                              {t("account.openVerifyPage")}
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost-btn"
+                              disabled={accountBusy()}
+                              onClick={() => void handleCancelDeviceSignIn()}
+                            >
+                              {t("account.cancelBtn")}
+                            </button>
+                          </div>
+                        </div>
+                        <Show when={pending().qrSvg.trimStart().startsWith("<svg")}>
+                          <img
+                            class="account-qr-svg"
+                            src={`data:image/svg+xml;utf8,${encodeURIComponent(pending().qrSvg)}`}
+                            alt="Device login QR"
+                          />
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+
+                  <Show
+                    when={accountStatus().signedIn}
+                    fallback={
+                      <Show when={!accountStatus().pendingDevice}>
+                        <div class="settings-row">
+                          <div class="settings-row-text">
+                            <span class="settings-row-label">{t("account.signedOutTitle")}</span>
+                            <span class="settings-row-desc account-mono">
+                              {accountStatus().serverUrl}
+                            </span>
+                          </div>
+                          <div class="account-inline-actions">
+                            <button
+                              type="button"
+                              class="ghost-btn"
+                              disabled={accountBusy()}
+                              onClick={() => void handleBrowserSignIn()}
+                            >
+                              {t("account.browserSignIn")}
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost-btn"
+                              disabled={accountBusy()}
+                              onClick={() => void handleDeviceSignIn()}
+                            >
+                              {t("account.deviceSignIn")}
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost-btn"
+                              disabled={accountBusy()}
+                              onClick={() => setShowRecoveryForm((prev) => !prev)}
+                            >
+                              {t("account.recoverySignIn")}
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost-btn is-danger"
+                              disabled={accountBusy()}
+                              onClick={() => void handleDisconnectServer()}
+                            >
+                              {t("account.disconnectBtn")}
+                            </button>
+                          </div>
+                        </div>
+                        <Show when={showRecoveryForm()}>
+                          <form
+                            class="account-inline-form"
+                            onSubmit={(e) => void handleRecoveryLogin(e)}
+                          >
+                            <div class="account-input-row">
+                              <input
+                                type="text"
+                                class="account-input"
+                                placeholder={t("account.handlePlaceholder")}
+                                value={handleInput()}
+                                onInput={(e) => setHandleInput(e.currentTarget.value)}
+                                disabled={accountBusy()}
+                              />
+                              <input
+                                type="password"
+                                class="account-input account-mono"
+                                placeholder={t("account.recoveryPlaceholder")}
+                                value={recoveryInput()}
+                                onInput={(e) => setRecoveryInput(e.currentTarget.value)}
+                                disabled={accountBusy()}
+                              />
+                              <button
+                                type="submit"
+                                class="ghost-btn"
+                                disabled={accountBusy() || !handleInput().trim() || !recoveryInput().trim()}
+                              >
+                                {t("account.recoverySubmit")}
+                              </button>
+                            </div>
+                          </form>
+                        </Show>
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={!accountStatus().vaultUnlocked}
+                      fallback={
+                        <>
+                          <div class="settings-row">
+                            <div class="settings-row-text">
+                              <div class="settings-row-heading">
+                                <span class="settings-row-label">
+                                  {accountStatus().user?.handle ||
+                                    accountStatus().user?.email ||
+                                    accountStatus().user?.id ||
+                                    t("account.group")}
+                                </span>
+                                <span class="account-meta-pill account-mono">
+                                  {accountStatus().serverUrl}
+                                </span>
+                                <Show when={accountStatus().syncPaused}>
+                                  <span class="account-meta-pill">{t("account.syncPausedBadge")}</span>
+                                </Show>
+                                <Show when={accountStatus().pendingSync && !accountStatus().syncPaused}>
+                                  <span class="account-meta-pill">{t("account.syncPending")}</span>
+                                </Show>
+                              </div>
+                              <span class="settings-row-desc">
+                                {t("account.syncSummary", {
+                                  revision: accountStatus().revision,
+                                  count: loadRecentMedia().length,
+                                })}{" "}
+                                · {formatLastSynced(accountStatus().lastSyncAt)}
+                              </span>
+                            </div>
+                            <div class="account-inline-actions">
+                              <button
+                                type="button"
+                                class="ghost-btn"
+                                disabled={accountBusy() || accountStatus().syncing}
+                                onClick={() => void handleSyncNow()}
+                              >
+                                {accountStatus().syncing
+                                  ? t("account.syncingBtn")
+                                  : t("account.syncNowBtn")}
+                              </button>
+                              <button
+                                type="button"
+                                class="ghost-btn"
+                                disabled={accountBusy()}
+                                onClick={() => void handleToggleSyncPaused()}
+                              >
+                                {accountStatus().syncPaused
+                                  ? t("account.resumeSyncBtn")
+                                  : t("account.pauseSyncBtn")}
+                              </button>
+                              <button
+                                type="button"
+                                class="ghost-btn"
+                                disabled={accountBusy()}
+                                onClick={() => void handleSignOut()}
+                              >
+                                {t("account.signOutBtn")}
+                              </button>
+                              <button
+                                type="button"
+                                class="ghost-btn is-danger"
+                                disabled={accountBusy()}
+                                onClick={() => void handleDisconnectServer()}
+                              >
+                                {t("account.disconnectBtn")}
+                              </button>
+                            </div>
+                          </div>
+                          <Show when={accountStatus().sessions.length > 0}>
+                            <div class="account-sessions-block">
+                              <span class="account-sessions-heading">
+                                {t("account.sessionsTitle", {
+                                  count: accountStatus().sessions.length,
+                                })}
+                              </span>
+                              <div class="account-sessions-list">
+                                <For each={accountStatus().sessions}>
+                                  {(sess) => (
+                                    <div class="account-session-row">
+                                      <span class="account-session-name">
+                                        <span>{sess.deviceName || sess.id}</span>
+                                        <Show when={sess.current}>
+                                          <span class="account-meta-pill">
+                                            {t("account.currentSession")}
+                                          </span>
+                                        </Show>
+                                      </span>
+                                      <Show when={!sess.current}>
+                                        <button
+                                          type="button"
+                                          class="ghost-btn"
+                                          disabled={accountBusy()}
+                                          onClick={() => void handleRevokeSession(sess.id)}
+                                        >
+                                          {t("account.revokeBtn")}
+                                        </button>
+                                      </Show>
+                                    </div>
+                                  )}
+                                </For>
+                              </div>
+                            </div>
+                          </Show>
+                        </>
+                      }
+                    >
+                      <form
+                        class="account-inline-form"
+                        onSubmit={(e) => void handleUnlockVault(e)}
+                      >
+                        <div class="settings-row-text">
+                          <span class="settings-row-label">{t("account.unlockTitle")}</span>
+                          <span class="settings-row-desc">{t("account.unlockDesc")}</span>
+                        </div>
+                        <div class="account-input-row">
+                          <input
+                            type="password"
+                            class="account-input account-mono"
+                            placeholder={t("account.recoveryPlaceholder")}
+                            value={recoveryInput()}
+                            onInput={(e) => setRecoveryInput(e.currentTarget.value)}
+                            disabled={accountBusy()}
+                          />
+                          <button
+                            type="submit"
+                            class="ghost-btn"
+                            disabled={accountBusy() || !recoveryInput().trim()}
+                          >
+                            {t("account.unlockBtn")}
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost-btn"
+                            disabled={accountBusy()}
+                            onClick={() => void handleSignOut()}
+                          >
+                            {t("account.signOutBtn")}
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost-btn is-danger"
+                            disabled={accountBusy()}
+                            onClick={() => void handleDisconnectServer()}
+                          >
+                            {t("account.disconnectBtn")}
+                          </button>
+                        </div>
+                      </form>
+                    </Show>
+                  </Show>
+                </Show>
+
+                <Show when={accountError() || accountStatus().lastError}>
+                  <div class="account-error-note">
+                    {accountError() ?? accountStatus().lastError}
+                  </div>
+                </Show>
+              </div>
+            </section>
+          </Show>
+
           <footer class="settings-footer">
             <span class="settings-footer-note">
               {resetNotice() ? t("settings.footerRestored") : t("settings.footerLive")}
             </span>
-            <button
-              type="button"
-              class="ghost-btn"
-              classList={{ "is-danger": armedReset() }}
-              onClick={handleResetDefaults}
-            >
-              {resetNotice()
-                ? t("settings.resetDone")
-                : armedReset()
-                  ? t("settings.resetConfirm")
-                  : t("settings.resetDefaults")}
-            </button>
+            <div class="settings-footer-actions">
+              <Show when={!accountStatus().configured && !showConnectForm()}>
+                <button
+                  type="button"
+                  class="account-footer-link"
+                  onClick={() => {
+                    setAccountError(null);
+                    setShowConnectForm(true);
+                  }}
+                >
+                  {t("account.connectFooter")}
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="ghost-btn"
+                classList={{ "is-danger": armedReset() }}
+                onClick={handleResetDefaults}
+              >
+                {resetNotice()
+                  ? t("settings.resetDone")
+                  : armedReset()
+                    ? t("settings.resetConfirm")
+                    : t("settings.resetDefaults")}
+              </button>
+            </div>
             </footer>
           </div>
           </Match>

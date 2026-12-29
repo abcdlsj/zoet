@@ -590,6 +590,7 @@ pub struct AppState {
     pub app_exiting: Arc<AtomicBool>,
     pub upscale_apply_gen: Arc<AtomicU64>,
     pub updater: Arc<UpdateManager>,
+    pub account: Arc<crate::account::ZoetAccount>,
 }
 
 #[derive(Debug, Serialize)]
